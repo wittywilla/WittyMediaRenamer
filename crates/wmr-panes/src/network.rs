@@ -226,9 +226,9 @@ impl Network {
                 }
                 let p = ui.painter().with_clip_rect(r.shrink2(vec2(6.0, 0.0)));
                 let at = r.left_top() + vec2(8.0, 5.0);
-                p.text(at, egui::Align2::LEFT_TOP, name, font(12.5), k.text);
+                p.text(at, egui::Align2::LEFT_TOP, name, font(13.0), k.text);
                 let below = format!("{} · {}", s.scheme.key().to_uppercase(), s.host);
-                p.text(at + vec2(0.0, 15.0), egui::Align2::LEFT_TOP, below, font(10.5), k.faint);
+                p.text(at + vec2(0.0, 15.0), egui::Align2::LEFT_TOP, below, font(12.0), k.faint);
                 if resp.clicked() {
                     go = Some(i);
                 }
@@ -482,9 +482,9 @@ impl Network {
                                 icon(ui.painter(), pic, Icon::Play, k.faint);
                             }
                             let p = ui.painter().with_clip_rect(r.with_max_x(r.right() - 80.0));
-                            p.text(r.left_center() + vec2(48.0, 0.0), egui::Align2::LEFT_CENTER, &row.name, font(12.5), k.text);
+                            p.text(r.left_center() + vec2(48.0, 0.0), egui::Align2::LEFT_CENTER, &row.name, font(13.0), k.text);
                             if !row.dir {
-                                ui.painter().text(r.right_center() - vec2(8.0, 0.0), egui::Align2::RIGHT_CENTER, size(row.len), font(11.0), k.faint);
+                                ui.painter().text(r.right_center() - vec2(8.0, 0.0), egui::Align2::RIGHT_CENTER, size(row.len), font(12.0), k.faint);
                             }
                             if hit.clicked() || (resp.clicked() && !row.dir) {
                                 row.on = !row.on;
@@ -513,7 +513,7 @@ impl Network {
                         _ => vec![b.dir.clone()],
                     };
                 }
-                cut(ui, RichText::new("Folders are searched with everything in them").size(11.0).color(k.faint));
+                cut(ui, RichText::new("Folders are searched with everything in them").size(12.0).color(k.faint));
             });
         });
         if let Some(d) = go {

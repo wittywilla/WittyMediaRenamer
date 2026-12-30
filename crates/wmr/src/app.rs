@@ -342,7 +342,7 @@ impl App {
             follow: false,
             scrolled: 0.0,
             split: [0.43, 0.36, 0.55],
-            laid: Shape::Workbench,
+            laid: Shape::Covers,
             groups: Default::default(),
             facets: Default::default(),
             kind_only: None,
@@ -976,7 +976,7 @@ impl App {
         }
         self.view = view;
         self.counts = c;
-        if self.st.layout == Shape::Titles {
+        if self.st.layout == Shape::Covers {
             self.gather();
         }
     }
@@ -1029,7 +1029,11 @@ impl App {
     pub fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         ctx.set_theme(if self.st.light { egui::Theme::Light } else { egui::Theme::Dark });
-        if self.laid == Shape::Titles && !matches!(self.tab, Tab::Prefs | Tab::History | Tab::Auto | Tab::Tools) {
+        let size = if self.st.text_size.is_finite() { self.st.text_size.clamp(0.8, 2.0) } else { 1.0 };
+        if (ctx.zoom_factor() - size).abs() > 0.01 {
+            ctx.set_zoom_factor(size);
+        }
+        if self.laid == Shape::Covers && !matches!(self.tab, Tab::Prefs | Tab::History | Tab::Auto | Tab::Tools) {
             self.title_keys(&ctx);
         }
         self.tour_keys(&ctx);
@@ -1086,19 +1090,19 @@ impl App {
                 (Tab::Subtitles, "Subtitles"),
                 (Tab::Chapters, "Chapters"),
                 (Tab::Convert, "Convert"),
-                (Tab::History, "History"),
-                (Tab::Auto, "Automatic"),
                 (Tab::Tools, "Library tools"),
+                (Tab::Auto, "Automatic"),
+                (Tab::History, "History"),
             ] {
                 let on = self.tab == t;
-                let g = ui.painter().layout_no_wrap(name.into(), if on { bold(12.5) } else { wmr_ui::theme::font(12.5) }, if on { k.text } else { k.dim });
+                let g = ui.painter().layout_no_wrap(name.into(), if on { bold(13.0) } else { wmr_ui::theme::font(13.0) }, if on { k.text } else { k.dim });
                 let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0, 26.0), egui::Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, name));
                 if resp.hovered() || resp.has_focus() {
                     ui.painter().rect_filled(r, 5.0, k.hover);
                 }
                 if on {
-                    ui.painter().line_segment([r.left_bottom() + vec2(10.0, -1.0), r.right_bottom() + vec2(-10.0, -1.0)], egui::Stroke::new(2.0, k.accent));
+                    ui.painter().line_segment([r.left_bottom() + vec2(10.0, -1.0), r.right_bottom() + vec2(-10.0, -1.0)], egui::Stroke::new(2.0, k.text));
                 }
                 ui.painter().galley(r.center() - g.size() / 2.0, g, k.text);
                 if resp.clicked() {
@@ -1200,7 +1204,7 @@ impl App {
                 note(ui, &format!("{} folder{} here keep a .wittymediarenamer file, with {n} renames your history doesn't have. Added to the history, they can be searched and put back.", dirs.len(), if dirs.len() == 1 { "" } else { "s" }));
                 egui::ScrollArea::vertical().max_height(90.0).show(ui, |ui| {
                     for d in dirs.iter().take(200) {
-                        wmr_ui::widgets::cut(ui, RichText::new(d.display().to_string()).size(11.0).color(colors(ui).faint));
+                        wmr_ui::widgets::cut(ui, RichText::new(d.display().to_string()).size(12.0).color(colors(ui).faint));
                     }
                 });
                 wmr_ui::widgets::check(ui, &mut keep, "Do the same from now on, without asking");

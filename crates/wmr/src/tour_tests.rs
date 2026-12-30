@@ -73,7 +73,7 @@ fn chosen_in_the_first_run() {
 
 #[test]
 fn every_one_starts_in_every_layout() {
-    for (l, name) in [(Layout::Workbench, "a"), (Layout::Wide, "b"), (Layout::Titles, "c")] {
+    for (l, name) in [(Layout::Covers, "covers"), (Layout::Compact, "compact")] {
         let mut h = harness(vec2(960.0, 620.0), false, vec![]);
         app(&mut h).setup = None;
         app(&mut h).st.layout = l;

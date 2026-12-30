@@ -83,9 +83,9 @@ pub fn page(ui: &mut Ui, cx: &mut Cx<'_>) {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(name).font(bold(12.5)));
+                    ui.label(RichText::new(name).font(bold(13.0)));
                     if cx.st.tutorials_seen.contains(key) {
-                        ui.label(RichText::new("seen or skipped").size(11.0).color(k.dim));
+                        ui.label(RichText::new("seen or skipped").size(12.0).color(k.dim));
                     }
                 });
                 note(ui, about);

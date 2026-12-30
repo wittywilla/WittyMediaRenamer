@@ -933,7 +933,7 @@ impl Auto {
         }
         if !j.error.is_empty() {
             callout(ui, if j.state == State::Failed { k.bad } else { k.warn }, |ui| {
-                ui.label(RichText::new(if j.state == State::Failed { "It failed" } else { "It waits" }).font(bold(12.5)));
+                ui.label(RichText::new(if j.state == State::Failed { "It failed" } else { "It waits" }).font(bold(13.0)));
                 note(ui, &j.error);
                 if j.state == State::Waiting && j.after > wmr_flow::now() {
                     note(ui, &format!("Tried again after {}", day(j.after)));
@@ -1293,7 +1293,7 @@ impl Auto {
                 let (keep, back) = keep_row(ui, changed, problem.is_none());
                 ui.add_space(4.0);
                 callout(ui, k.info, |ui| {
-                    ui.label(RichText::new("Other computers: later").font(bold(12.5)));
+                    ui.label(RichText::new("Other computers: later").font(bold(13.0)));
                     note(ui, "They will be able to take conversions from this queue. That isn't made yet, so none can be added, and nothing listens on the network.");
                 });
                 self.rules = if keep && self.change(|o| o.set_rules(&r)).is_some() {

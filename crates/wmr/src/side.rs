@@ -24,7 +24,7 @@ fn line<R>(ui: &mut Ui, label: &str, k: &Colors, add: impl FnOnce(&mut Ui) -> R)
     ui.horizontal(|ui| {
         ui.allocate_ui_with_layout(vec2(62.0, 24.0), Layout::left_to_right(Align::Center), |ui| {
             ui.set_min_width(62.0);
-            ui.label(RichText::new(label).size(11.5).color(k.dim));
+            ui.label(RichText::new(label).size(12.0).color(k.dim));
         });
         add(ui)
     })
@@ -234,7 +234,7 @@ impl App {
             for d in r.doubts.iter().take(6) {
                 note(ui, &d.what);
                 if !d.value.is_empty() {
-                    cut(ui, RichText::new(&d.value).monospace().size(10.5).color(k.faint));
+                    cut(ui, RichText::new(&d.value).monospace().size(12.0).color(k.faint));
                 }
             }
             if r.doubts.len() > 6 {
@@ -333,7 +333,7 @@ impl App {
         let (a, b, c) = (end - 146.0, end - 100.0, end - 56.0);
         let (r, _) = ui.allocate_exact_size(vec2(w, 16.0), egui::Sense::hover());
         for (x, s) in [(a, "In files"), (b + 6.0, "Write"), (c, "This one")].into_iter().take(if sample { 3 } else { 2 }) {
-            ui.painter().text(r.left_center() + vec2(x, 0.0), egui::Align2::LEFT_CENTER, s, font(10.5), k.faint);
+            ui.painter().text(r.left_center() + vec2(x, 0.0), egui::Align2::LEFT_CENTER, s, font(12.0), k.faint);
         }
         ui.spacing_mut().item_spacing.y = 0.0;
         let known = |key: &str| if orders.iter().any(|o| o.key == *key) { key.to_owned() } else { orders[0].key.clone() };
@@ -362,7 +362,7 @@ impl App {
                 }
             }
             if let Some(e) = ep.as_ref().filter(|_| sample).and_then(|id| o.eps.iter().find(|e| e.id == *id)) {
-                ui.painter().text(r.left_center() + vec2(c, 0.0), egui::Align2::LEFT_CENTER, format!("S{:02}E{:02}", e.season, e.number), egui::FontId::monospace(11.0), k.dim);
+                ui.painter().text(r.left_center() + vec2(c, 0.0), egui::Align2::LEFT_CENTER, format!("S{:02}E{:02}", e.season, e.number), egui::FontId::monospace(12.0), k.dim);
             }
             whole.on_hover_text(format!("{name}, {} episodes", o.eps.len()));
         }
@@ -393,7 +393,7 @@ impl App {
 
     pub fn side_found(&mut self, ui: &mut Ui, i: usize, _: &Colors) {
         // By title has it at the top. Elsewhere it is large in the list, unless it came without a search.
-        if self.laid != Shape::Titles && !self.is_listed(i) {
+        if self.laid != Shape::Covers && !self.is_listed(i) {
             self.chosen_card(ui, i);
         }
         head(ui, "Wrong title? Search again");
@@ -447,7 +447,7 @@ impl App {
             };
             let (new, name) = App::short(r);
             let (b, _) = ui.allocate_exact_size(vec2(w, 18.0), egui::Sense::hover());
-            let mono = egui::FontId::monospace(11.0);
+            let mono = egui::FontId::monospace(12.0);
             let put = |x: f32, s: &str, f, c, room: f32| {
                 let g = crate::table::text(ui, s, f, c, room);
                 ui.painter().galley(b.left_center() + vec2(x, -g.size().y / 2.0), g, c);
@@ -455,7 +455,7 @@ impl App {
             put(2.0, &old, mono.clone(), k.dim, 46.0);
             icon(ui.painter(), egui::Rect::from_center_size(b.left_center() + vec2(56.0, 0.0), vec2(9.0, 9.0)), Icon::To, k.faint);
             put(68.0, &new, mono, k.accent_text, 56.0);
-            put(122.0, &name, font(11.5), k.text, w - 124.0);
+            put(122.0, &name, font(12.0), k.text, w - 124.0);
         }
         ui.spacing_mut().item_spacing.y = 4.0;
         if self.sel.len() > 12 {
@@ -491,7 +491,7 @@ impl App {
                     });
                 });
                 for d in doubts.iter().take(3) {
-                    ui.colored_label(k.warn, RichText::new(format!("Odd data: {}", d.what)).size(11.5));
+                    ui.colored_label(k.warn, RichText::new(format!("Odd data: {}", d.what)).size(12.0));
                 }
             });
         }

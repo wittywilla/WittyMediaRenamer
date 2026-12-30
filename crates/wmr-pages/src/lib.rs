@@ -248,7 +248,7 @@ impl Prefs {
                 if last != Some(p) {
                     last = Some(p);
                     let c = colors(ui).faint;
-                    ui.label(RichText::new(p.label()).size(11.0).color(c));
+                    ui.label(RichText::new(p.label()).size(12.0).color(c));
                 }
                 if ui.add(Button::selectable(false, (l, egui::Atom::grow())).min_size(row).truncate()).clicked() {
                     go = Some((p, l));

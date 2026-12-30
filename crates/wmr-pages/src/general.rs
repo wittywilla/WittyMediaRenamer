@@ -23,6 +23,12 @@ pub fn look(ui: &mut Ui, cx: &mut Cx<'_>) {
             cx.changed();
         }
     });
+    spot(ui, "Text size", |ui| {
+        let all = [(1.0, "Normal", ""), (1.15, "Larger", ""), (1.3, "Large", ""), (1.5, "Very large", "")];
+        if pick(ui, "Text size", &mut cx.st.text_size, &all) {
+            cx.changed();
+        }
+    });
     spot(ui, "Titles in", |ui| {
         field(ui, "Titles in", |ui| {
             let was = cx.st.title_style;
@@ -39,16 +45,16 @@ pub fn look(ui: &mut Ui, cx: &mut Cx<'_>) {
     });
 }
 
-/// The three layouts as small drawings of the window.
+/// The layouts as small drawings of the window.
 fn layouts(ui: &mut Ui, cx: &mut Cx<'_>) {
     let k = colors(ui);
     let gap = 8.0;
-    let w = ((ui.available_width() - gap * 2.0) / 3.0).min(230.0);
+    let w = ((ui.available_width() - gap) / Layout::ALL.len().max(2) as f32).min(230.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
         for l in Layout::ALL {
             let on = cx.st.layout == l;
-            let about = ui.painter().layout(l.about().to_owned(), font(11.0), k.dim, w - 16.0);
+            let about = ui.painter().layout(l.about().to_owned(), font(12.0), k.dim, w - 16.0);
             let (r, resp) = ui.allocate_exact_size(vec2(w, 134.0), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, l.label()));
             let p = ui.painter();
@@ -62,7 +68,7 @@ fn layouts(ui: &mut Ui, cx: &mut Cx<'_>) {
             if on {
                 p.circle_filled(c, 3.0, k.accent);
             }
-            p.text(r.min + vec2(26.0, 91.0), egui::Align2::LEFT_CENTER, l.label(), bold(12.5), k.text);
+            p.text(r.min + vec2(26.0, 91.0), egui::Align2::LEFT_CENTER, l.label(), bold(13.0), k.text);
             p.galley(r.min + vec2(8.0, 101.0), about, k.dim);
             if resp.clicked() && !on {
                 cx.st.layout = l;
@@ -80,48 +86,32 @@ fn sketch(p: &egui::Painter, r: Rect, l: Layout, k: &wmr_ui::theme::Colors) {
         p.rect_filled(Rect::from_min_size(at, vec2(w * r.width(), h * r.height())), 1.5, c);
     };
     match l {
-        Layout::Workbench => {
-            part(0.0, 0.0, 1.0, 0.13, k.raised);
-            for n in 0..6 {
-                let y = 0.2 + n as f32 * 0.1;
-                part(0.03, y, 0.26, 0.045, k.faint);
-                part(0.33, y, 0.32, 0.045, k.accent_text);
-            }
-            part(0.7, 0.13, 0.3, 0.71, k.raised);
-            part(0.73, 0.18, 0.24, 0.27, k.faint);
-            part(0.0, 0.84, 1.0, 0.16, k.raised);
-            part(0.8, 0.88, 0.17, 0.08, k.accent);
-        }
-        Layout::Wide => {
+        Layout::Covers => {
             part(0.0, 0.0, 1.0, 0.1, k.raised);
-            for n in 0..5 {
-                let y = 0.16 + n as f32 * 0.09;
-                part(0.03, y, 0.36, 0.045, k.faint);
-                part(0.43, y, 0.53, 0.045, k.accent_text);
+            for n in 0..12 {
+                part(0.02 + (n % 4) as f32 * 0.06, 0.15 + (n / 4) as f32 * 0.23, 0.05, 0.19, [k.accent_text, k.faint, k.accent][n % 3]);
             }
-            part(0.0, 0.62, 1.0, 0.38, k.raised);
-            part(0.02, 0.67, 0.2, 0.28, k.faint);
-            for x in [0.26, 0.5] {
-                part(x, 0.67, 0.2, 0.05, k.dim);
-                part(x, 0.77, 0.2, 0.05, k.faint);
+            part(0.3, 0.15, 0.08, 0.3, k.accent);
+            for n in 0..7 {
+                part(0.41, 0.17 + n as f32 * 0.09, if n % 2 == 0 { 0.42 } else { 0.34 }, 0.045, if n == 0 { k.text } else { k.faint });
             }
-            part(0.76, 0.86, 0.24, 0.14, k.accent);
+            part(0.0, 0.86, 1.0, 0.14, k.raised);
+            part(0.8, 0.89, 0.17, 0.08, k.accent);
         }
-        Layout::Titles => {
-            part(0.0, 0.0, 0.17, 1.0, k.raised);
+        Layout::Compact => {
+            part(0.0, 0.0, 1.0, 0.1, k.raised);
             for n in 0..6 {
-                part(0.03, 0.07 + n as f32 * 0.1, 0.11, 0.045, if n == 0 { k.accent } else { k.faint });
+                let y = 0.15 + n as f32 * 0.08;
+                part(0.0, y, 0.012, 0.07, k.accent);
+                part(0.03, y, 0.24, 0.04, k.dim);
+                part(0.31, y, 0.3, 0.04, k.accent_text);
+                part(0.66, y, 0.24, 0.04, k.faint);
             }
-            for n in 0..5 {
-                let y = 0.03 + n as f32 * 0.16;
-                part(0.2, y, 0.49, 0.13, k.raised);
-                part(0.22, y + 0.025, 0.07, 0.08, k.accent_text);
-                part(0.31, y + 0.04, 0.25, 0.05, k.dim);
-            }
-            part(0.72, 0.0, 0.28, 0.82, k.raised);
-            part(0.75, 0.05, 0.22, 0.27, k.faint);
-            part(0.2, 0.86, 0.8, 0.14, k.raised);
-            part(0.82, 0.89, 0.15, 0.08, k.accent);
+            part(0.03, 0.67, 0.09, 0.16, k.accent_text);
+            part(0.16, 0.68, 0.5, 0.05, k.faint);
+            part(0.16, 0.77, 0.6, 0.05, k.accent_text);
+            part(0.0, 0.86, 1.0, 0.14, k.raised);
+            part(0.8, 0.89, 0.17, 0.08, k.accent);
         }
     }
 }

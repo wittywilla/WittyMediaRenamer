@@ -212,7 +212,7 @@ impl App {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.label(RichText::new(a).font(bold(12.0)).color(if s.saves() < 0.0 { k.warn } else { k.text })).on_hover_text(tip);
-            ui.add(egui::Label::new(RichText::new(b).font(font(11.0)).color(k.dim)).truncate());
+            ui.add(egui::Label::new(RichText::new(b).font(font(12.0)).color(k.dim)).truncate());
         });
     }
 
@@ -265,7 +265,7 @@ impl App {
         let Some(h) = self.rows[i].held.clone() else { return };
         let id = self.rows[i].id;
         callout(ui, k.warn, |ui| {
-            ui.label(RichText::new("Held back").font(bold(12.5)));
+            ui.label(RichText::new("Held back").font(bold(13.0)));
             for d in &h.made.doubts {
                 note(ui, d);
             }

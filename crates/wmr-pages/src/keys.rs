@@ -103,7 +103,7 @@ pub fn opensubtitles(ui: &mut Ui, cx: &mut Cx<'_>) {
             }
             line(ui, "Account", |ui| sign_in(ui, cx));
             if let Some(Err(e)) = &cx.held.signed {
-                let t = RichText::new(format!("Not signed in: {e}")).size(11.5).color(colors(ui).bad);
+                let t = RichText::new(format!("Not signed in: {e}")).size(12.0).color(colors(ui).bad);
                 under(ui, |ui| {
                     ui.add(eframe::egui::Label::new(t).wrap());
                 });

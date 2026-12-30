@@ -11,7 +11,7 @@ pub const LABEL: f32 = 150.0;
 pub fn primary(ui: &mut Ui, text: &str, on: bool) -> Response {
     let k = colors(ui);
     let fill = if on { k.accent } else { k.raised };
-    let t = RichText::new(text).font(bold(12.5)).color(if on { Color32::WHITE } else { k.faint });
+    let t = RichText::new(text).font(bold(13.0)).color(if on { Color32::WHITE } else { k.faint });
     ui.add_enabled(on, egui::Button::new(t).fill(fill).min_size(vec2(0.0, 26.0)))
 }
 
@@ -66,7 +66,7 @@ pub fn icon_button_in(ui: &mut Ui, i: Icon, name: &str, color: Option<Color32>) 
 /// A picture and a word.
 pub fn icon_text(ui: &mut Ui, i: Icon, text: &str) -> Response {
     let k = colors(ui);
-    let g = ui.painter().layout_no_wrap(text.to_owned(), font(12.5), k.text);
+    let g = ui.painter().layout_no_wrap(text.to_owned(), font(13.0), k.text);
     let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 34.0, 26.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
     let fill = if resp.hovered() || resp.has_focus() { k.line } else { k.raised };
@@ -87,13 +87,13 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, now: &mut T, all: &[(T, &str,
         ui.horizontal(|ui| {
             for (v, label, about) in all {
                 let on = *now == *v;
-                let g = ui.painter().layout_no_wrap((*label).to_owned(), font(12.0), if on { Color32::WHITE } else { k.dim });
+                let g = ui.painter().layout_no_wrap((*label).to_owned(), if on { bold(12.0) } else { font(12.0) }, if on { k.text } else { k.dim });
                 let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 16.0, 20.0), Sense::click());
                 resp.widget_info(|| {
                     egui::WidgetInfo::selected(egui::Role::RadioButton, ui.is_enabled(), on, *label)
                 });
                 if on || resp.hovered() || resp.has_focus() {
-                    ui.painter().rect_filled(r, 4.0, if on { k.accent } else { k.raised });
+                    ui.painter().rect_filled(r, 4.0, if on { k.line } else { k.raised });
                 }
                 if resp.has_focus() {
                     ui.painter().rect_stroke(r, 4.0, Stroke::new(1.0, k.accent_text), StrokeKind::Inside);
@@ -108,6 +108,100 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, now: &mut T, all: &[(T, &str,
         });
     });
     changed
+}
+
+/// What became of a piece of a name.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Piece {
+    Kept,
+    Cut,
+    Added,
+}
+
+/// A name in its words and what is between them.
+fn words(s: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    let mut was = None;
+    for (i, c) in s.char_indices() {
+        let kind = c.is_alphanumeric() || c == '\'' || c == '’';
+        if was.is_some_and(|w| w != kind || !kind) {
+            out.push(&s[from..i]);
+            from = i;
+        }
+        was = Some(kind);
+    }
+    if from < s.len() {
+        out.push(&s[from..]);
+    }
+    out
+}
+
+/// What of the old name was kept and cut, and what of the new one was kept and added: the longest run of words both have,
+/// in order. Only words count: what is between them goes with the word before it.
+pub fn pieces(old: &str, new: &str) -> (Vec<(String, Piece)>, Vec<(String, Piece)>) {
+    let (a, b) = (words(old), words(new));
+    let word = |s: &str| s.chars().next().is_some_and(char::is_alphanumeric);
+    // "1x04" and "S01E04" say the same in other letters: only the same letters count as kept.
+    let same = |x: &str, y: &str| word(x) && x.to_lowercase() == y.to_lowercase();
+    let mut best = vec![vec![0u16; b.len() + 1]; a.len() + 1];
+    for i in (0..a.len()).rev() {
+        for j in (0..b.len()).rev() {
+            best[i][j] = if same(a[i], b[j]) { best[i + 1][j + 1] + 1 } else { best[i + 1][j].max(best[i][j + 1]) };
+        }
+    }
+    let (mut ka, mut kb) = (vec![false; a.len()], vec![false; b.len()]);
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        if same(a[i], b[j]) {
+            (ka[i], kb[j]) = (true, true);
+            (i, j) = (i + 1, j + 1);
+        } else if best[i + 1][j] >= best[i][j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    let join = |w: &[&str], kept: &[bool], other: Piece| {
+        let mut out: Vec<(String, Piece)> = Vec::new();
+        for (n, s) in w.iter().enumerate() {
+            let p = if word(s) {
+                if kept[n] { Piece::Kept } else { other }
+            } else {
+                // Between two of a kind it is of that kind, else it belongs to what is kept.
+                let next = (n + 1..w.len()).find(|m| word(w[*m])).map_or(Piece::Kept, |m| if kept[m] { Piece::Kept } else { other });
+                let last = out.last().map_or(next, |l| l.1);
+                if last == next { next } else { Piece::Kept }
+            };
+            match out.last_mut() {
+                Some((t, q)) if *q == p => t.push_str(s),
+                _ => out.push(((*s).to_owned(), p)),
+            }
+        }
+        out
+    };
+    (join(&a, &ka, Piece::Cut), join(&b, &kb, Piece::Added))
+}
+
+/// A name with its pieces marked: cut ones struck through, added ones in the accent. Cut off at `w`.
+pub fn marked(ui: &Ui, parts: &[(String, Piece)], f: egui::FontId, kept: Color32, w: f32) -> std::sync::Arc<egui::Galley> {
+    let k = colors(ui);
+    let mut j = egui::text::LayoutJob::default();
+    for (s, p) in parts {
+        let c = match p {
+            Piece::Kept => kept,
+            Piece::Cut => k.faint,
+            Piece::Added => k.accent_text,
+        };
+        let mut t = egui::TextFormat::simple(f.clone(), c);
+        if *p == Piece::Cut {
+            t.strikethrough = Stroke::new(1.0, c);
+        }
+        j.append(s, 0.0, t);
+    }
+    j.break_on_newline = false;
+    j.wrap = egui::text::TextWrapping::truncate_at_width(w.max(0.0));
+    ui.painter().layout_job(j)
 }
 
 /// A heading over a group of rows.
@@ -130,7 +224,7 @@ pub fn named(r: &Response, name: &str) {
 /// Small explaining text that wraps.
 pub fn note(ui: &mut Ui, text: &str) -> Response {
     let c = colors(ui).dim;
-    ui.add(egui::Label::new(RichText::new(text).size(11.5).color(c)).wrap())
+    ui.add(egui::Label::new(RichText::new(text).size(12.0).color(c)).wrap())
 }
 
 /// Something that has to be seen: a heading and words in a frame of their own.
@@ -172,7 +266,7 @@ pub fn secret(ui: &mut Ui, id: &str, text: &mut String, hint: &str, width: f32) 
 pub fn badge(ui: &mut Ui, text: &str, color: Color32) -> Response {
     // On a light ground the word itself is dark: the color is around it.
     let ink = if ui.visuals().dark_mode { color } else { colors(ui).text };
-    let g = ui.painter().layout_no_wrap(text.to_owned(), font(11.0), ink);
+    let g = ui.painter().layout_no_wrap(text.to_owned(), font(12.0), ink);
     let (r, resp) = ui.allocate_exact_size(g.size() + vec2(10.0, 4.0), Sense::hover());
     ui.painter().rect_filled(r, CornerRadius::same(4), color.gamma_multiply(if ui.visuals().dark_mode { 0.14 } else { 0.24 }));
     ui.painter().galley(r.center() - g.size() / 2.0, g, ink);
@@ -204,5 +298,20 @@ pub fn progress(ui: &mut Ui, done: f32, text: &str, width: f32) {
     let mut f = r;
     f.set_width(r.width() * done.clamp(0.0, 1.0));
     p.rect_filled(f, 4.0, k.accent.gamma_multiply(0.55));
-    p.text(r.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, text, font(11.0), k.text);
+    p.text(r.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, text, font(12.0), k.text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Piece::*, pieces};
+
+    #[test]
+    fn what_was_kept_cut_and_added() {
+        let (a, b) = pieces("saltmarsh.signal.s01e03.1080p.web.x264-GRP.mkv", "Saltmarsh Signal (2021) - S01E03 - The Drowned Bell.mkv");
+        let of = |v: &[(String, super::Piece)], p| v.iter().filter(|x| x.1 == p).map(|x| x.0.as_str()).collect::<Vec<_>>().join("|");
+        assert_eq!(of(&a, Cut), "1080p.web.x264-GRP");
+        assert_eq!((of(&b, Added), of(&b, Cut)), ("2021|The Drowned Bell".to_owned(), String::new()));
+        assert_eq!(a.iter().map(|x| x.0.as_str()).collect::<String>(), "saltmarsh.signal.s01e03.1080p.web.x264-GRP.mkv");
+        assert_eq!(pieces("", "").0.len(), 0);
+    }
 }

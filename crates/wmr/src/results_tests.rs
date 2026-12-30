@@ -141,7 +141,7 @@ fn open(size: Vec2, light: bool, l: Option<Layout>) -> (tempfile::TempDir, H) {
 
 #[test]
 fn drawn_in_each_layout() {
-    for (l, tag) in [(Layout::Workbench, "a"), (Layout::Wide, "b"), (Layout::Titles, "c")] {
+    for (l, tag) in [(Layout::Covers, "covers"), (Layout::Compact, "compact")] {
         for (size, light, how) in [(vec2(1280.0, 800.0), false, "dark"), (vec2(1280.0, 800.0), true, "light"), (vec2(900.0, 560.0), false, "small")] {
             let (_d, mut h) = open(size, light, Some(l));
             shot(&mut h, &format!("{tag}-results-{how}"));
@@ -237,7 +237,7 @@ fn the_panel_stays_as_wide() {
 fn the_foot_of_by_title_fits() {
     for w in [900.0, 1000.0, 1100.0, 1200.0, 1280.0, 1400.0, 1500.0, 1700.0] {
         for folder in ["", "/Volumes/Archive/A long name for a folder"] {
-            let (_d, mut h) = open(vec2(w, 700.0), false, Some(Layout::Titles));
+            let (_d, mut h) = open(vec2(w, 700.0), false, Some(Layout::Covers));
             app(&mut h).st.output = folder.into();
             app(&mut h).guesses_too = true;
             (0..4).for_each(|_| h.step());
@@ -246,7 +246,7 @@ fn the_foot_of_by_title_fits() {
             assert!(last.right() <= end, "{w} {folder}: {last:?} and the button at {end}");
         }
     }
-    let (_d, mut h) = open(vec2(900.0, 560.0), false, Some(Layout::Titles));
+    let (_d, mut h) = open(vec2(900.0, 560.0), false, Some(Layout::Covers));
     h.get_by_label("More to save").click();
     h.step();
     h.step();

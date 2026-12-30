@@ -83,7 +83,7 @@ fn packed_and_put_back() {
 
 #[test]
 fn specials_in_each_layout() {
-    for (l, tag) in Layout::ALL.into_iter().zip(["a", "b", "c"]) {
+    for (l, tag) in Layout::ALL.into_iter().zip(["covers", "compact"]) {
         let d = tempfile::tempdir().unwrap();
         library(d.path());
         let mut h = harness(vec2(1280.0, 800.0), false, vec![]);

@@ -82,7 +82,7 @@ fn table(ui: &mut Ui, cx: &mut Cx<'_>) {
             for (i, t) in
                 ["Place", "Wait after a file", "Rest after", "Rest for", "1,000 files"].into_iter().enumerate()
             {
-                cell(ui, if i == 0 { first } else { w }, |ui| ui.label(RichText::new(t).size(11.5).color(k.faint)));
+                cell(ui, if i == 0 { first } else { w }, |ui| ui.label(RichText::new(t).size(12.0).color(k.faint)));
             }
         });
     });

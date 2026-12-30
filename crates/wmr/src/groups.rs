@@ -472,7 +472,7 @@ impl App {
         let mut x = r.right() - 12.0;
         let row = &self.rows[self.view[t.from]];
         let one = |x: &mut f32, i: Icon, c: Color32, s: String| {
-            let g = p.layout_no_wrap(s, font(11.5), c);
+            let g = p.layout_no_wrap(s, font(12.0), c);
             *x -= g.size().x;
             p.galley(pos2(*x, y - g.size().y / 2.0), g, c);
             *x -= 10.0;
@@ -492,7 +492,7 @@ impl App {
                 one(&mut x, i, c, crate::table::word(row).into());
             }
             if r.width() > 520.0 && let Some(o) = t.show.as_ref().and_then(|s| self.order_words(s)) {
-                let g = p.layout_no_wrap(o, font(11.0), k.dim);
+                let g = p.layout_no_wrap(o, font(12.0), k.dim);
                 let b = Rect::from_min_size(pos2(x - g.size().x - 14.0, y - 9.0), vec2(g.size().x + 14.0, 18.0));
                 p.rect_stroke(b, 4.0, Stroke::new(1.0, k.line), StrokeKind::Inside);
                 p.galley(b.center() - g.size() / 2.0, g, k.dim);
@@ -524,7 +524,7 @@ impl App {
                     (g, b) => (format!("{} done, {} not", thousands(g), thousands(b)), k.warn),
                 }
             };
-            let g = text(ui, &s, font(11.5), c, room);
+            let g = text(ui, &s, font(12.0), c, room);
             x -= g.size().x;
             p.galley(pos2(x, y - g.size().y / 2.0), g, c);
             x -= 10.0;
@@ -537,12 +537,12 @@ impl App {
             x -= 10.0;
             (b, c)
         });
-        let year = p.layout_no_wrap(t.year.clone(), font(11.5), k.dim);
-        let name = text(ui, &t.title, bold(12.5), k.text, x - left - year.size().x - 6.0);
+        let year = p.layout_no_wrap(t.year.clone(), font(12.0), k.dim);
+        let name = text(ui, &t.title, bold(13.0), k.text, x - left - year.size().x - 6.0);
         let nw = name.size().x;
         p.galley(pos2(left, r.top() + 3.0), name, k.text);
         p.galley(pos2(left + nw + 5.0, r.top() + 4.0), year, k.dim);
-        p.galley(pos2(left, r.top() + 18.5), text(ui, &t.sub, font(11.0), k.dim, x - left), k.dim);
+        p.galley(pos2(left, r.top() + 18.5), text(ui, &t.sub, font(12.0), k.dim, x - left), k.dim);
         let pos = resp.interact_pointer_pos().map(|p| p.x - r.left());
         if resp.clicked() {
             match pos {
@@ -608,12 +608,12 @@ impl App {
                     self.settle_odd(i, true);
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.add(egui::Label::new(egui::RichText::new(says).size(11.5).color(k.warn)).truncate());
+                    ui.add(egui::Label::new(egui::RichText::new(says).size(12.0).color(k.warn)).truncate());
                 });
             });
             return;
         }
-        ui.colored_label(k.warn, egui::RichText::new("Which one?").size(11.5));
+        ui.colored_label(k.warn, egui::RichText::new("Which one?").size(12.0));
         let cands = row.cands.clone();
         let mut pick = None;
         let free = free && !self.is_busy(crate::work::Lane::Other);
@@ -625,7 +625,7 @@ impl App {
             }
             let b = format!("{t}{year}");
             // Only whole buttons: the rest are in the panel at the side.
-            let w = ui.painter().layout_no_wrap(b.clone(), font(12.5), k.text).size().x + 16.0;
+            let w = ui.painter().layout_no_wrap(b.clone(), font(13.0), k.text).size().x + 16.0;
             if w > ui.available_width() - 130.0 {
                 break;
             }

@@ -255,7 +255,7 @@ pub fn at_right<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 pub fn strong(ui: &mut Ui, text: &str) -> Response {
-    ui.label(RichText::new(text).font(bold(12.5)).color(colors(ui).text))
+    ui.label(RichText::new(text).font(bold(13.0)).color(colors(ui).text))
 }
 
 /// Something that is as wide as it is told, whatever is in it.
@@ -277,7 +277,7 @@ pub fn tag(ui: &mut Ui, text: &str, color: Color32) {
 
 /// How wide a button with these words is.
 pub fn button_width(ui: &Ui, text: &str) -> f32 {
-    let g = ui.painter().layout_no_wrap(text.to_owned(), font(12.5), Color32::WHITE);
+    let g = ui.painter().layout_no_wrap(text.to_owned(), font(13.0), Color32::WHITE);
     g.size().x + ui.spacing().button_padding.x * 2.0
 }
 

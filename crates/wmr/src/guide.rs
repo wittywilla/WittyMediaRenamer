@@ -168,7 +168,7 @@ impl App {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 1.0;
                             cut(ui, RichText::new(&said.head).font(bold(13.0)).color(k.text)).on_hover_text(&said.head);
-                            cut(ui, RichText::new(&said.more).size(11.5).color(k.dim)).on_hover_text(&said.more);
+                            cut(ui, RichText::new(&said.more).size(12.0).color(k.dim)).on_hover_text(&said.more);
                         });
                     });
                 });
@@ -182,7 +182,7 @@ impl App {
         let r = egui::ComboBox::from_id_salt("details").width(w).height(400.0).selected_text(was.label()).show_ui(ui, |ui| {
             ui.set_min_width(330.0);
             for m in Mode::ALL {
-                ui.selectable_value(&mut self.st.metadata, m, RichText::new(m.label()).font(bold(12.5)));
+                ui.selectable_value(&mut self.st.metadata, m, RichText::new(m.label()).font(bold(13.0)));
                 ui.horizontal(|ui| {
                     ui.add_space(8.0);
                     note(ui, m.about());
@@ -250,7 +250,7 @@ impl App {
             }
             ui.label(RichText::new("What will happen:").font(bold(12.0)).color(k.dim));
             let s = self.will_save();
-            cut(ui, RichText::new(&s).size(12.5).color(if warn { k.warn } else { k.text })).on_hover_text(&s);
+            cut(ui, RichText::new(&s).size(13.0).color(if warn { k.warn } else { k.text })).on_hover_text(&s);
         });
     }
 

@@ -620,7 +620,7 @@ impl App {
                 if o.video.is_none() {
                     badge(ui, "Show", k.info);
                 }
-                cut(ui, RichText::new(o.name()).font(bold(12.5))).on_hover_text(o.witty.to_string_lossy());
+                cut(ui, RichText::new(o.name()).font(bold(13.0))).on_hover_text(o.witty.to_string_lossy());
             });
         });
         look
@@ -666,7 +666,7 @@ impl App {
                     State::Same => format!("inside, and in the folder: {file}"),
                     State::Differs => format!("inside, and changed in the folder: {file}"),
                 };
-                cut(ui, RichText::new(place).size(11.5).color(if x.state == State::Differs { k.warn } else { k.faint }));
+                cut(ui, RichText::new(place).size(12.0).color(if x.state == State::Differs { k.warn } else { k.faint }));
             });
         });
     }
@@ -681,13 +681,13 @@ impl App {
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| cut(ui, RichText::new("What's inside").font(bold(13.5))));
             });
         });
-        cut(ui, RichText::new(p.file_name().unwrap_or_default().to_string_lossy()).size(11.5).color(k.dim));
+        cut(ui, RichText::new(p.file_name().unwrap_or_default().to_string_lossy()).size(12.0).color(k.dim));
         ui.add_space(4.0);
         ScrollArea::vertical().id_salt("look-in").auto_shrink([false, false]).show(ui, |ui| match r {
             Ok(l) => {
                 for (name, v) in l {
-                    ui.label(RichText::new(*name).size(11.0).color(k.faint));
-                    ui.add(egui::Label::new(RichText::new(v).size(12.5)).wrap());
+                    ui.label(RichText::new(*name).size(12.0).color(k.faint));
+                    ui.add(egui::Label::new(RichText::new(v).size(13.0)).wrap());
                     ui.add_space(3.0);
                 }
             }
@@ -831,13 +831,13 @@ impl App {
                         let new = s.extras.iter().any(|x| !x.listed);
                         if missing {
                             match (t.checked.get(&s.dir), lacks(s)) {
-                                (_, Some(0)) => drop(ui.label(RichText::new("Complete").size(11.0).color(k.good))),
-                                (_, Some(n)) => drop(ui.label(RichText::new(n.to_string()).size(11.0).color(k.warn)).on_hover_text("Missing")),
-                                (Some(Err(_)), _) => drop(ui.label(RichText::new("?").size(11.0).color(k.warn)).on_hover_text("Couldn't be checked")),
+                                (_, Some(0)) => drop(ui.label(RichText::new("Complete").size(12.0).color(k.good))),
+                                (_, Some(n)) => drop(ui.label(RichText::new(n.to_string()).size(12.0).color(k.warn)).on_hover_text("Missing")),
+                                (Some(Err(_)), _) => drop(ui.label(RichText::new("?").size(12.0).color(k.warn)).on_hover_text("Couldn't be checked")),
                                 _ => {}
                             }
                         } else {
-                        ui.label(RichText::new(s.extras.len().to_string()).size(11.0).color(if new { k.warn } else { k.faint })).on_hover_text(if new { "Some aren't listed in the .wittyinfo yet" } else { "Extras and specials" });
+                        ui.label(RichText::new(s.extras.len().to_string()).size(12.0).color(if new { k.warn } else { k.faint })).on_hover_text(if new { "Some aren't listed in the .wittyinfo yet" } else { "Extras and specials" });
                         }
                         ui.with_layout(Layout::left_to_right(Align::Center).with_main_justify(true).with_main_align(Align::Min), |ui| {
                             if ui.add(egui::Button::selectable(t.at == i, &s.title).truncate()).clicked() {
@@ -1136,7 +1136,7 @@ impl App {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         cut(ui, RichText::new(&x.title).size(13.0));
                         let place = x.file.strip_prefix(&s.dir).unwrap_or(&x.file).to_string_lossy();
-                        cut(ui, RichText::new(format!("{} · {} · {place}", x.sort.label(), belongs(x, s.show))).size(11.0).color(k.faint)).on_hover_text(place);
+                        cut(ui, RichText::new(format!("{} · {} · {place}", x.sort.label(), belongs(x, s.show))).size(12.0).color(k.faint)).on_hover_text(place);
                     });
                 });
             }
@@ -1159,7 +1159,7 @@ impl App {
         ScrollArea::vertical().id_salt("edit-extras").auto_shrink([false, false]).show(ui, |ui| {
             let mut did = false;
             if let Some(i) = one {
-                ui.label(RichText::new("Title").size(11.0).color(k.faint));
+                ui.label(RichText::new("Title").size(12.0).color(k.faint));
                 let r = ui.add(edit(&mut s.extras[i].title).desired_width(f32::INFINITY));
                 named(&r, "Title");
                 did |= r.changed();
@@ -1302,7 +1302,7 @@ impl App {
                     ui.set_max_width(560.0);
                     for x in plan.iter().flatten().take(14) {
                         let rel = |p: &std::path::Path| p.strip_prefix(&s.dir).unwrap_or(p).to_string_lossy().into_owned();
-                        ui.label(RichText::new(rel(&x.from)).size(11.5).color(k.dim));
+                        ui.label(RichText::new(rel(&x.from)).size(12.0).color(k.dim));
                         ui.label(RichText::new(format!("    → {}", rel(&x.to))).size(12.0));
                     }
                 });

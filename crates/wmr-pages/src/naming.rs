@@ -96,7 +96,7 @@ pub fn editor(ui: &mut Ui, st: &mut Settings, t: &mut Typed, info: &Info, old: &
     let mut hit = false;
     let choices = ready_made(kind);
     if !choices.is_empty() {
-        ui.label(RichText::new("Choose how a file is called").font(bold(12.5)));
+        ui.label(RichText::new("Choose how a file is called").font(bold(13.0)));
         for p in choices {
             let text = like(st, p).unwrap_or_else(|e| e);
             if ui.radio(*p == t.name, text).clicked() && *p != t.name {
@@ -106,7 +106,7 @@ pub fn editor(ui: &mut Ui, st: &mut Settings, t: &mut Typed, info: &Info, old: &
         }
         ui.add_space(6.0);
     }
-    ui.label(RichText::new(if choices.is_empty() { "Write how a file is called" } else { "Or write your own" }).font(bold(12.5)));
+    ui.label(RichText::new(if choices.is_empty() { "Write how a file is called" } else { "Or write your own" }).font(bold(13.0)));
     for (label, folder) in [("Folders", true), ("File name", false)] {
         ui.horizontal(|ui| {
             ui.add_sized(vec2(64.0, 24.0), egui::Label::new(RichText::new(label).color(k.dim)).halign(egui::Align::Min));
@@ -178,5 +178,5 @@ pub fn editor(ui: &mut Ui, st: &mut Settings, t: &mut Typed, info: &Info, old: &
 pub fn in_use(ui: &mut Ui, st: &Settings) {
     let own = st.preset().is_some();
     let t = if own { format!("Changes are saved in “{}”.", st.naming()) } else { format!("{} stays as it is: a change makes “{} - Custom”.", st.naming(), st.naming()) };
-    cut(ui, RichText::new(t).size(11.5).color(colors(ui).dim));
+    cut(ui, RichText::new(t).size(12.0).color(colors(ui).dim));
 }

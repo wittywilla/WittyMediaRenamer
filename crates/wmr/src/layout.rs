@@ -31,6 +31,11 @@ const PAGES: [(Tab, Icon, &str, Key); 7] = [
     (Tab::Tools, Icon::Folder, "Library tools", Key::Num7),
 ];
 
+/// The band at the foot, with the one button that does it all.
+fn foot(k: &Colors) -> Frame {
+    Frame::new().fill(k.raised).inner_margin(Margin::symmetric(12, 8))
+}
+
 fn kind_icon(k: Kind) -> Icon {
     match k {
         Kind::Movie | Kind::Episode | Kind::Anime | Kind::MusicVideo => Icon::Film,
@@ -54,7 +59,7 @@ fn block(k: &Colors, inner: Margin, outer: Margin) -> Frame {
 /// A key, drawn as one.
 fn kbd(ui: &mut Ui, s: &str) {
     let k = colors(ui);
-    let g = ui.painter().layout_no_wrap(s.to_owned(), font(10.5), k.dim);
+    let g = ui.painter().layout_no_wrap(s.to_owned(), font(12.0), k.dim);
     let (r, _) = ui.allocate_exact_size(vec2(g.size().x + 8.0, 15.0), Sense::hover());
     ui.painter().rect(r, 3.0, k.raised, Stroke::new(1.0, k.line), StrokeKind::Inside);
     ui.painter().galley(r.center() - g.size() / 2.0, g, k.dim);
@@ -88,10 +93,10 @@ fn rail_row(ui: &mut Ui, i: Icon, name: &str, right: &str, role: egui::Role, on:
         let tip = if right.is_empty() { name.to_owned() } else { format!("{name}  {right}") };
         return resp.on_hover_text(tip);
     }
-    let g = p.layout_no_wrap(right.to_owned(), font(11.0), if white { Color32::from_white_alpha(200) } else { k.faint });
+    let g = p.layout_no_wrap(right.to_owned(), font(12.0), if white { Color32::from_white_alpha(200) } else { k.faint });
     let gw = g.size().x;
     p.galley(pos2(r.right() - 8.0 - gw, r.center().y - g.size().y / 2.0), g, k.faint);
-    let f = if on { bold(12.5) } else { font(12.5) };
+    let f = if on { bold(13.0) } else { font(13.0) };
     let c = if white { Color32::WHITE } else { tint.unwrap_or(k.text) };
     let t = crate::table::text(ui, name, f, c, w - 28.0 - gw - 14.0);
     p.galley(pos2(r.left() + 28.0, r.center().y - t.size().y / 2.0), t, c);
@@ -103,7 +108,7 @@ fn chip(ui: &mut Ui, name: &str, n: usize, on: bool, tint: Option<Color32>) -> b
     let k = colors(ui);
     let c = tint.unwrap_or(if on { k.text } else { k.dim });
     let a = ui.painter().layout_no_wrap(name.to_owned(), if on { bold(12.0) } else { font(12.0) }, c);
-    let b = ui.painter().layout_no_wrap(thousands(n), font(11.0), k.faint);
+    let b = ui.painter().layout_no_wrap(thousands(n), font(12.0), k.faint);
     let (r, resp) = ui.allocate_exact_size(vec2(a.size().x + b.size().x + 17.0, 26.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, format!("{name} {}", thousands(n))));
     let p = ui.painter();
@@ -127,9 +132,9 @@ impl App {
         let c = &self.counts;
         let all = [
             (Filter::All, "All", c.all),
-            (Filter::Go, "Ready", c.go),
+            (Filter::Go, "Matched", c.go),
             (Filter::Guess, "Guesses", c.guess),
-            (Filter::Look, "Need your check", c.look),
+            (Filter::Look, "Needs you", c.look),
             (Filter::Right, "Already correct", c.right),
             (Filter::Done, "Done", c.done),
         ];
@@ -142,7 +147,7 @@ impl App {
     pub fn facets(&self) -> Facets {
         let mut out = Facets::default();
         self.rows.iter().for_each(|r| *out.kinds.entry(r.item.info.kind).or_default() += 1);
-        if self.st.layout != Arrange::Titles {
+        if self.st.layout != Arrange::Covers {
             return out;
         }
         // The folders just below the one they all share.
@@ -178,14 +183,13 @@ impl App {
             self.sift();
         }
         // These two show what a file is all the time, so there is always one.
-        if self.laid != Arrange::Workbench && self.cursor.is_none() && self.sel.is_empty() && !self.view.is_empty() {
+        if self.cursor.is_none() && self.sel.is_empty() && !self.view.is_empty() {
             self.pick(0, false, false);
             self.groups.on_title = self.cursor;
         }
         match self.laid {
-            Arrange::Workbench => self.workbench(ui),
-            Arrange::Wide => self.wide(ui),
-            Arrange::Titles => self.titled(ui),
+            Arrange::Covers => self.covers(ui),
+            Arrange::Compact => self.compact(ui),
         }
     }
 
@@ -210,31 +214,10 @@ impl App {
         }).mark("list");
     }
 
-    fn workbench(&mut self, ui: &mut Ui) {
-        let k = colors(ui);
-        Panel::top("top").frame(bar(&k, 8, 4)).resizable(false).show(ui, |ui| self.top(ui)).mark("pages");
-        match self.tab {
-            Tab::Prefs => return self.preferences(ui, bar(&k, 10, 8)),
-            Tab::History => return self.past_page(ui),
-            Tab::Auto => return self.auto_page(ui),
-            Tab::Tools => return self.tools_page(ui),
-            _ => {}
-        }
-        Panel::top("tools").frame(bar(&k, 8, 4)).resizable(false).show(ui, |ui| self.toolbar(ui)).mark("tools");
-        if !self.rows.is_empty() {
-            Panel::top("guide").frame(bar(&k, 0, 0)).resizable(false).show(ui, |ui| self.guide(ui)).mark("guide");
-            Panel::bottom("keys").frame(bar(&k, 8, 1)).resizable(false).exact_size(22.0).show(ui, |ui| self.key_bar(ui));
-            Panel::bottom("job").frame(bar(&k, 8, 5)).resizable(false).show(ui, |ui| self.job_bar(ui)).mark("do");
-            let narrow = ui.max_rect().width() < 1000.0;
-            Panel::right("side").frame(bar(&k, 8, 6)).resizable(true).default_size(if narrow { 260.0 } else { 320.0 }).size_range(260.0..=520.0).show(ui, |ui| self.side(ui)).mark("details");
-        }
-        self.list_or_empty(ui);
-    }
-
-    fn wide(&mut self, ui: &mut Ui) {
+    fn compact(&mut self, ui: &mut Ui) {
         let k = colors(ui);
         let h = ui.max_rect().height();
-        Panel::top("top-wide").frame(bar(&k, 0, 0)).resizable(false).exact_size(29.0).show(ui, |ui| self.top_wide(ui)).mark("pages");
+        Panel::top("top").frame(bar(&k, 10, 4)).resizable(false).show(ui, |ui| self.top(ui)).mark("pages");
         match self.tab {
             Tab::Prefs => {
                 // The names change as the settings do.
@@ -251,19 +234,18 @@ impl App {
         Panel::top("chips").frame(bar(&k, 6, 0)).resizable(false).exact_size(28.0).show(ui, |ui| self.chips(ui)).mark("tools");
         if !self.rows.is_empty() {
             Panel::top("guide").frame(bar(&k, 0, 0)).resizable(false).show(ui, |ui| self.guide(ui)).mark("guide");
-            Panel::bottom("keys").frame(bar(&k, 8, 1)).resizable(false).exact_size(22.0).show(ui, |ui| self.key_bar(ui));
-            let f = if self.tab == Tab::Rename { bar(&k, 0, 0) } else { bar(&k, 8, 5) };
-            Panel::bottom("job-wide").frame(f).resizable(false).show(ui, |ui| self.job_bar(ui)).mark("do");
+            Panel::bottom("job").frame(foot(&k)).resizable(false).show(ui, |ui| self.job_bar(ui)).mark("do");
             let tall = if h < 640.0 { 150.0 } else { 206.0 };
             Panel::bottom("dock").frame(bar(&k, 0, 0)).resizable(true).default_size(tall).size_range(110.0..=440.0).show(ui, |ui| self.dock(ui)).mark("details");
         }
         self.list_or_empty(ui);
     }
 
-    fn titled(&mut self, ui: &mut Ui) {
+    fn covers(&mut self, ui: &mut Ui) {
         let k = colors(ui);
         let all = ui.max_rect();
         ui.painter().rect_filled(all, 0.0, k.ground);
+        Panel::top("top").frame(bar(&k, 10, 4)).resizable(false).show(ui, |ui| self.top(ui)).mark("pages");
         let small = all.width() < 1000.0;
         let m = |left, right, top, bottom| Margin { left, right, top, bottom };
         Panel::left("rail")
@@ -271,7 +253,7 @@ impl App {
             .resizable(false)
             .show_separator_line(false)
             .exact_size(if small { 49.0 } else { 199.0 })
-            .show(ui, |ui| self.rail(ui, small)).mark("pages");
+            .show(ui, |ui| self.rail(ui, small)).mark("titles");
         let main = m(3, 6, 6, 6);
         match self.tab {
             Tab::Prefs => return self.preferences(ui, block(&k, Margin::symmetric(10, 8), main)),
@@ -294,7 +276,7 @@ impl App {
             return;
         }
         Panel::top("guide").frame(block(&k, Margin::same(0), m(3, 6, 6, 0))).resizable(false).show_separator_line(false).show(ui, |ui| self.guide(ui)).mark("guide");
-        Panel::bottom("job-titles").frame(block(&k, Margin::symmetric(9, 6), m(3, 6, 3, 6))).resizable(false).show_separator_line(false).show(ui, |ui| self.job_bar(ui)).mark("do");
+        Panel::bottom("job").frame(foot(&k)).resizable(false).show_separator_line(false).show(ui, |ui| self.job_bar(ui)).mark("do");
         Panel::right("side-titles")
             .frame(block(&k, Margin::symmetric(10, 8), m(3, 6, 6, 3)))
             .resizable(true)
@@ -312,51 +294,6 @@ impl App {
         if t == Tab::Prefs && new {
             self.check_tools();
         }
-    }
-
-    fn top_wide(&mut self, ui: &mut Ui) {
-        let k = colors(ui);
-        ui.spacing_mut().item_spacing.x = 0.0;
-        ui.horizontal(|ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(38.0, 28.0), Sense::hover());
-            logo(ui.painter(), Rect::from_center_size(r.center(), vec2(20.0, 20.0)));
-            let ctx = ui.ctx().clone();
-            let mut go = None;
-            let pages = PAGES.iter().map(|p| (Some(p.0), p.2, written(&ctx, M::COMMAND, p.3)));
-            let more = [(None, "Network", String::new()), (Some(Tab::Prefs), "Preferences", written(&ctx, M::COMMAND, Key::Comma))];
-            for (t, name, key) in pages.chain(more) {
-                let on = t == Some(self.tab);
-                let g = ui.painter().layout_no_wrap(name.into(), if on { bold(12.5) } else { font(12.5) }, if on { Color32::WHITE } else { k.dim });
-                let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0, 28.0), Sense::click());
-                resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, name));
-                let p = ui.painter();
-                if on || resp.hovered() || resp.has_focus() {
-                    p.rect_filled(r, 0.0, if on { k.accent } else { k.hover });
-                }
-                p.line_segment([r.right_top(), r.right_bottom()], Stroke::new(1.0, k.line));
-                p.galley(r.center() - g.size() / 2.0, g, k.text);
-                let resp = if key.is_empty() { resp } else { resp.on_hover_text(key) };
-                if resp.clicked() {
-                    go = Some(t);
-                }
-            }
-            match go {
-                Some(Some(t)) => self.open_page(t),
-                Some(None) => self.network.open = true,
-                None => {}
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                ui.add_space(6.0);
-                if !matches!(self.tab, Tab::Prefs | Tab::History | Tab::Auto | Tab::Tools) && !self.rows.is_empty() {
-                    let w = (ui.available_width() - 230.0).clamp(110.0, 300.0);
-                    self.find_box(ui, w);
-                }
-                self.tour_button(ui);
-                let w = (ui.available_width() - 110.0).clamp(60.0, 190.0);
-                self.lanes(ui, w);
-            });
-        });
     }
 
     fn chips(&mut self, ui: &mut Ui) {
@@ -404,33 +341,7 @@ impl App {
         let k = colors(ui);
         let ctx = ui.ctx().clone();
         ui.spacing_mut().item_spacing.y = 1.0;
-        ui.horizontal(|ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
-            logo(ui.painter(), Rect::from_center_size(r.center(), vec2(20.0, 20.0)));
-            if !small {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                for (t, c) in [("Witty", k.text), ("Media", k.accent_text), ("Renamer", k.text)] {
-                    ui.label(RichText::new(t).font(bold(12.5)).color(c));
-                }
-            }
-        });
-        let cmd = |key| written(&ctx, M::COMMAND, key).replace("Comma", ",");
-        for (t, i, name, key) in PAGES {
-            if rail_row(ui, i, name, &cmd(key), egui::Role::Tab, self.tab == t, None).clicked() {
-                self.open_page(t);
-            }
-        }
-        if rail_row(ui, Icon::Net, "Network", "", egui::Role::Tab, false, None).clicked() {
-            self.network.open = true;
-        }
-        if rail_row(ui, Icon::Gear, "Preferences", &cmd(Key::Comma), egui::Role::Tab, self.tab == Tab::Prefs, None).clicked() {
-            self.open_page(if self.tab == Tab::Prefs { Tab::Rename } else { Tab::Prefs });
-        }
-        if rail_row(ui, Icon::Play, "Tutorial", "", egui::Role::Button, false, None).clicked() && let Some(k) = self.tour_here() {
-            self.tour = Some((k, 0));
-        }
-        ui.add_space(6.0);
-        if rail_row(ui, Icon::File, "Add files", &cmd(Key::O), egui::Role::Button, false, Some(k.accent_text)).clicked() {
+        if rail_row(ui, Icon::File, "Add files", &written(&ctx, M::COMMAND, Key::O), egui::Role::Button, false, Some(k.accent_text)).clicked() {
             self.ask_files();
         }
         if rail_row(ui, Icon::Folder, "Add folder", &written(&ctx, M::COMMAND | M::SHIFT, Key::O), egui::Role::Button, false, Some(k.accent_text)).clicked() {
@@ -462,7 +373,7 @@ impl App {
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 3.0), Sense::hover());
                 ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0, k.line));
             } else {
-                ui.label(RichText::new(s).font(bold(11.0)).color(k.dim));
+                ui.label(RichText::new(s).font(bold(12.0)).color(k.dim));
             }
         };
         let radio = egui::Role::RadioButton;
@@ -516,7 +427,7 @@ impl App {
             ui.spacing_mut().item_spacing.x = 5.0;
             let n = self.sel.len();
             let s = if n == 0 { files(self.view.len()) } else { format!("{} selected · {}", thousands(n), wmr_panes::network::size(self.weight())) };
-            ui.label(RichText::new(s).size(11.0).color(k.dim));
+            ui.label(RichText::new(s).size(12.0).color(k.dim));
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let mut all = vec![("↑ ↓".to_owned(), "Move"), ("Space".into(), "Tick"), ("Enter".into(), "Change the title"), (cmd(Key::A), "Select all")];
                 if self.tab == Tab::Rename {
@@ -525,16 +436,16 @@ impl App {
                 all.extend([(cmd(Key::I), "Play"), (cmd(Key::F), "Find"), ("Delete".into(), "Take off the list"), (cmd(Key::Enter), "Start")]);
                 for (key, what) in all {
                     // Whole ones only, with room left for the last.
-                    let w = ui.painter().layout_no_wrap(format!("{key}{what}"), font(11.0), k.dim).size().x + 26.0;
+                    let w = ui.painter().layout_no_wrap(format!("{key}{what}"), font(12.0), k.dim).size().x + 26.0;
                     if w > ui.available_width() - 80.0 {
                         break;
                     }
                     kbd(ui, &key);
-                    ui.label(RichText::new(what).size(11.0).color(k.dim));
+                    ui.label(RichText::new(what).size(12.0).color(k.dim));
                     ui.add_space(4.0);
                 }
                 kbd(ui, "F1");
-                if ui.add(egui::Label::new(RichText::new("All keys").size(11.0).color(k.accent_text)).sense(Sense::click())).clicked() {
+                if ui.add(egui::Label::new(RichText::new("All keys").size(12.0).color(k.accent_text)).sense(Sense::click())).clicked() {
                     self.show_keys = true;
                 }
             });
@@ -629,7 +540,7 @@ impl App {
                 ui.add(egui::Label::new(RichText::new(title).font(bold(15.0))).truncate());
                 let mut about: Vec<String> = info.year.map(|y| y.to_string()).into_iter().collect();
                 about.push(info.kind.label().into());
-                ui.label(RichText::new(about.join(" · ")).size(11.5).color(k.dim));
+                ui.label(RichText::new(about.join(" · ")).size(12.0).color(k.dim));
             }
             self.side_says(ui, i, &k);
             if matches!(self.tab, Tab::Rename | Tab::Convert) {
@@ -661,7 +572,7 @@ impl App {
             p.text(c, Align2::CENTER_CENTER, title, bold(13.0), a);
         } else {
             p.text(c - vec2(0.0, 8.0), Align2::CENTER_CENTER, title, bold(13.0), a);
-            let g = crate::table::text(ui, under, font(11.0), b, r.width() - 14.0);
+            let g = crate::table::text(ui, under, font(12.0), b, r.width() - 14.0);
             p.galley(pos2(c.x - g.size().x / 2.0, c.y + 1.5), g, b);
         }
         resp.clicked()

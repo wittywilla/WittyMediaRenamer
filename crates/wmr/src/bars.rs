@@ -110,7 +110,7 @@ impl App {
                 for (f, name, n) in self.states().into_iter().rev() {
                     let on = self.filter == f;
                     let warn = f == Filter::Look && n > 0;
-                    let text = RichText::new(format!("{name} {}", thousands(n))).size(11.5).color(if warn { k.warn } else if on { k.text } else { k.dim });
+                    let text = RichText::new(format!("{name} {}", thousands(n))).size(12.0).color(if warn { k.warn } else if on { k.text } else { k.dim });
                     if ui.add(egui::Button::new(text).fill(if on { k.line } else { egui::Color32::TRANSPARENT })).clicked() {
                         self.filter = f;
                         self.dirty = true;
@@ -184,8 +184,7 @@ impl App {
     }
 
     fn style_pick(&mut self, ui: &mut Ui) {
-        let w = if self.laid == Shape::Titles { 130.0 } else { 170.0 };
-        if wmr_pages::naming::preset_pick(ui, &mut self.st, w, "Names for") {
+        if wmr_pages::naming::preset_pick(ui, &mut self.st, 150.0, "Names for") {
             self.changed();
         }
         self.name_pick(ui);
@@ -224,12 +223,16 @@ impl App {
     }
 
     fn action_pick(&mut self, ui: &mut Ui) {
+        let was = self.action;
         let r = egui::ComboBox::from_id_salt("action").width(110.0).selected_text(self.action.label()).show_ui(ui, |ui| {
             for a in Action::ALL {
                 ui.selectable_value(&mut self.action, a, a.label());
             }
         });
         named(&r.response, "What to do");
+        if was != self.action {
+            self.plan();
+        }
     }
 
     fn pauses(&self, ui: &mut Ui) {
@@ -267,140 +270,79 @@ impl App {
             let text = format!("Only the {} selected", thousands(self.sel.len()));
             wmr_ui::widgets::check(ui, &mut self.only_sel, text).on_hover_text("Otherwise every ticked file is used");
         }
-        if self.tab == Tab::Rename {
-            let free = !self.held_up();
-            let langs: Vec<String> = self.st.subtitle_languages.iter().map(|l| wmr_core::lang::name(l)).collect();
-            let tip = if langs.is_empty() { "Choose languages in Preferences first".to_owned() } else { format!("{}: found and saved right after the names, where a match is sure. The others wait for you on the Subtitles page", langs.join(", ")) };
-            let mut hit = ui.add_enabled_ui(free && !langs.is_empty(), |ui| wmr_ui::widgets::check(ui, &mut self.st.also_subtitles, "Subtitles too").on_hover_text(&tip).on_disabled_hover_text(&tip).changed()).inner;
-            let fit = self.chapters_fit();
-            let tip = if fit { "Intros, credits and chapters are saved inside the .wittyinfo file, where a list surely fits" } else { "Chapters are kept inside a .wittyinfo file: choose “Save info for WittyMediaServer” or “Both” first" };
-            hit |= ui.add_enabled_ui(free && fit, |ui| wmr_ui::widgets::check(ui, &mut self.st.also_chapters, "Chapters too").on_hover_text(tip).on_disabled_hover_text(tip).changed()).inner;
-            if hit {
-                self.changed();
-            }
-        }
         if self.tab == Tab::Rename && self.counts.guessed > 0 {
             let text = format!("Guesses too ({})", thousands(self.counts.guessed));
             wmr_ui::widgets::check(ui, &mut self.guesses_too, text).on_hover_text("Names made only from the old file name, without searching online. They may be wrong");
         }
     }
 
+    /// What the same press gets besides the names.
+    fn also(&mut self, ui: &mut Ui) {
+        let free = !self.held_up();
+        let langs: Vec<String> = self.st.subtitle_languages.iter().map(|l| wmr_core::lang::name(l)).collect();
+        let tip = if langs.is_empty() { "Choose languages in Preferences first".to_owned() } else { format!("{}: found and saved right after the names, where a match is sure. The others wait for you on the Subtitles page", langs.join(", ")) };
+        let mut hit = ui.add_enabled_ui(free && !langs.is_empty(), |ui| wmr_ui::widgets::check(ui, &mut self.st.also_subtitles, "Subtitles too").on_hover_text(&tip).on_disabled_hover_text(&tip).changed()).inner;
+        let fit = self.chapters_fit();
+        let tip = if fit { "Intros, credits and chapters are saved inside the .wittyinfo file, where a list surely fits" } else { "Chapters are kept inside a .wittyinfo file: choose “Save info for WittyMediaServer” or “Both” first" };
+        hit |= ui.add_enabled_ui(free && fit, |ui| wmr_ui::widgets::check(ui, &mut self.st.also_chapters, "Chapters too").on_hover_text(tip).on_disabled_hover_text(tip).changed()).inner;
+        if hit {
+            self.changed();
+        }
+    }
+
+    /// What will be done as a sentence whose parts can be changed, and the one button that does it.
     fn rename_bar(&mut self, ui: &mut Ui) {
         let go = std::mem::take(&mut self.go_now);
         let k = colors(ui);
         let (name, on, left) = self.rename_words();
-        if self.laid == Shape::Workbench {
-            self.save_line(ui);
-            ui.horizontal(|ui| {
-                ui.colored_label(k.dim, "Names for");
-                self.style_pick(ui);
-                self.folder(ui, false);
-                self.action_pick(ui);
-                self.pauses(ui);
-            });
-            ui.horizontal(|ui| {
-                ui.set_min_height(30.0);
-                self.details(ui);
-                self.format_tick(ui);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if primary(ui, &name, on).on_disabled_hover_text("Search online first, or tick “Guesses too”").clicked() || (go && on) {
-                        self.rename();
-                    }
-                    self.reach(ui);
-                    if left > 0 {
-                        cut(ui, RichText::new(format!("{} ticked but held back", thousands(left))).size(11.5).color(k.warn));
-                    }
-                });
-            });
-            return;
-        }
-        // One large button at the end, with what it will take under it.
-        let wide = self.laid == Shape::Wide;
-        if wide {
-            ui.horizontal(|ui| {
-                ui.add_space(8.0);
-                self.save_line(ui);
-            });
-        } else {
-            self.save_line(ui);
-        }
-        let mut under = Vec::new();
-        if left > 0 {
-            under.push(format!("{} held back", thousands(left)));
-        }
-        if self.wait.as_secs() > 0 {
-            under.push(format!("{} of pauses", took(self.wait)));
-        }
-        under.push(crate::keys::written(ui.ctx(), egui::Modifiers::COMMAND, Key::Enter));
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), if wide { 60.0 } else { 42.0 }), Sense::hover());
-        let b = if wide { 210.0 } else { 186.0 };
-        let mut button = r;
-        button.set_left(r.right() - b);
-        if App::big_button(ui, button, &name, &under.join(" · "), on, if wide { 0 } else { 6 }) || (go && on) {
-            self.rename();
-        }
-        let mut rest = r;
-        rest.set_right(r.right() - b - 8.0);
-        if wide {
-            ui.painter().line_segment([r.left_top(), r.right_top()], egui::Stroke::new(1.0, k.line));
-            rest = rest.shrink2(vec2(8.0, 3.0));
-        }
-        let mut ui = ui.new_child(egui::UiBuilder::new().id_salt("job-parts").max_rect(rest));
-        ui.set_clip_rect(rest.expand(2.0).intersect(ui.clip_rect()));
-        if wide {
-            ui.horizontal(|ui| {
-                ui.colored_label(k.dim, "Names for");
-                self.style_pick(ui);
-                self.folder(ui, false);
-                self.action_pick(ui);
-            });
-            ui.horizontal(|ui| {
-                self.details(ui);
-                self.format_tick(ui);
-                self.reach(ui);
-            });
-            return;
-        }
-        // Under a name there is room only for what is chosen most: the rest is in the preferences.
-        // A folder's own name takes more room than "The same folder".
-        let room = rest.width() - if self.st.output.trim().is_empty() { 0.0 } else { 70.0 };
-        let (short, tight, least) = (room < 1060.0, room < 900.0, room < 800.0);
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing = vec2(10.0, 2.0);
-            let part = |ui: &mut Ui, name: &str, add: &mut dyn FnMut(&mut Ui)| {
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(name).size(11.0).color(k.dim));
+        self.save_line(ui);
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            let wide = ui.available_width();
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let g = RichText::new(&name).font(bold(14.0)).color(if on { egui::Color32::WHITE } else { k.dim });
+                let b = egui::Button::new(g).fill(if on { k.accent } else { k.line }).min_size(vec2(150.0, 40.0));
+                let tip = if self.counts.guessed > 0 && !self.guesses_too { "Search online first, or tick “Guesses too”" } else { "Nothing ticked has a new name" };
+                let r = ui.add_enabled(on, b).on_disabled_hover_text(tip);
+                if r.on_hover_text(crate::keys::written(ui.ctx(), egui::Modifiers::COMMAND, Key::Enter)).clicked() || (go && on) {
+                    self.rename();
+                }
+                ui.add_space(6.0);
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        add(ui);
-                    });
-                });
-            };
-            part(ui, "Names for", &mut |ui| self.style_pick(ui));
-            part(ui, "Into", &mut |ui| self.folder_pick(ui, false, if least { 15 } else { 22 }));
-            if !least {
-                part(ui, "How", &mut |ui| self.action_pick(ui));
-            }
-            if !least {
-                part(ui, "Keep", &mut |ui| self.format_tick(ui));
-            }
-            part(ui, "Save info for", &mut |ui| {
-                self.save_for(ui, if short { 130.0 } else { 200.0 });
-                if tight {
-                    // Stays open while more than one is ticked.
-                    let m = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-                    let r = egui::containers::menu::MenuButton::new("More").config(m).ui(ui, |ui| {
-                        self.details_ticks(ui);
-                        if least {
-                            ui.separator();
-                            self.format_tick(ui);
-                            self.action_pick(ui);
+                        self.action_pick(ui);
+                        if self.action != Action::Info {
+                            ui.colored_label(k.dim, "named for");
+                            self.style_pick(ui);
+                            ui.colored_label(k.dim, "into");
+                            self.folder_pick(ui, false, if wide < 1000.0 { 12 } else { 24 });
+                        }
+                        if wide >= 1080.0 {
+                            ui.colored_label(k.dim, "with info for");
+                            self.save_for(ui, 170.0);
                         }
                     });
-                    named(&r.0, "More to save");
-                } else {
-                    self.details_ticks(ui);
-                }
+                    ui.horizontal(|ui| {
+                        self.also(ui);
+                        self.reach(ui);
+                        // Stays open while more than one is ticked.
+                        let m = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+                        egui::containers::menu::MenuButton::new("More…").config(m).ui(ui, |ui| {
+                            if wide < 1080.0 {
+                                ui.label("Save info for");
+                                self.save_for(ui, 200.0);
+                            }
+                            self.details_ticks(ui);
+                            self.format_tick(ui);
+                        });
+                        self.pauses(ui);
+                        if left > 0 {
+                            let t = if left == 1 { "1 file needs you first".to_owned() } else { format!("{} files need you first", thousands(left)) };
+                            cut(ui, RichText::new(t).size(12.0).color(k.warn));
+                        }
+                    });
+                });
             });
         });
     }
@@ -453,7 +395,7 @@ impl App {
                 for (i, p) in self.presets.iter().enumerate() {
                     let g = format!("{} · {}", engine(p.engine), p.group);
                     if g != last {
-                        ui.label(RichText::new(&g).font(bold(11.0)).color(k.accent_text));
+                        ui.label(RichText::new(&g).font(bold(12.0)).color(k.accent_text));
                         last = g;
                     }
                     ui.selectable_value(&mut self.preset, i, &p.name).on_hover_text(&p.about);
@@ -473,7 +415,7 @@ impl App {
             }
             self.folder(ui, true);
             if let Some(p) = self.presets.get(self.preset) {
-                cut(ui, RichText::new(&p.about).size(11.5).color(k.dim));
+                cut(ui, RichText::new(&p.about).size(12.0).color(k.dim));
             }
         });
         ui.horizontal(|ui| {

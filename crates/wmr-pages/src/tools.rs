@@ -97,7 +97,7 @@ fn one(ui: &mut Ui, cx: &mut Cx<'_>, name: &'static str, label: &str, what: &str
                 cut(ui, RichText::new(&p).monospace().color(k.dim)).on_hover_text(&p);
                 if !chosen.is_empty() && t.path != Path::new(&chosen) {
                     ui.label(
-                        RichText::new(format!("{chosen} isn't there, so this one is used.")).size(11.5).color(k.warn),
+                        RichText::new(format!("{chosen} isn't there, so this one is used.")).size(12.0).color(k.warn),
                     );
                 }
             }
@@ -145,7 +145,7 @@ pub fn nonfree(ui: &mut Ui, cx: &mut Cx<'_>) {
             ui.horizontal_top(|ui| {
                 ui.scope(|ui| {
                     ui.spacing_mut().interact_size.y = 14.0;
-                    cell(ui, 146.0, |ui| ui.label(RichText::new(head).size(11.5).color(k.text)));
+                    cell(ui, 146.0, |ui| ui.label(RichText::new(head).size(12.0).color(k.text)));
                 });
                 note(ui, text);
             });

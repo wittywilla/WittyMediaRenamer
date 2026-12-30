@@ -285,7 +285,7 @@ impl App {
             }
             Frame::popup(ui.style()).stroke(Stroke::new(1.0, k.accent)).inner_margin(12).show(ui, |ui| {
                 ui.set_width(348.0);
-                ui.label(RichText::new(format!("{} · {} of {}", label(key), n + 1, all.len())).size(11.0).color(k.accent_text));
+                ui.label(RichText::new(format!("{} · {} of {}", label(key), n + 1, all.len())).size(12.0).color(k.accent_text));
                 ui.label(RichText::new(step.head).font(bold(15.0)));
                 ui.add(egui::Label::new(RichText::new(step.text).size(13.0)).wrap());
                 if at.is_none() {

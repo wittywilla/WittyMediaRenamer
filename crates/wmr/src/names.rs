@@ -260,7 +260,7 @@ fn languages(ui: &mut Ui, id: &str, list: &mut Vec<Title>, can_use: bool) -> Opt
 
 fn head(ui: &mut Ui, s: &str) {
     ui.add_space(4.0);
-    ui.label(RichText::new(s).font(bold(12.5)));
+    ui.label(RichText::new(s).font(bold(13.0)));
 }
 
 impl App {

@@ -234,15 +234,15 @@ impl App {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     badge(ui, f.source.label(), k.info);
                     if f.score > 0.0 {
-                        ui.label(RichText::new(format!("fits {}", fits(f))).size(11.0).color(k.dim));
+                        ui.label(RichText::new(format!("fits {}", fits(f))).size(12.0).color(k.dim));
                     }
                 });
                 let say = about(&facts).join(" · ");
                 if !say.is_empty() {
-                    lines(ui, &say, font(11.5), k.text, 2);
+                    lines(ui, &say, font(12.0), k.text, 2);
                 }
                 if !f.overview.is_empty() {
-                    lines(ui, &f.overview, font(11.5), k.dim, text);
+                    lines(ui, &f.overview, font(12.0), k.dim, text);
                 }
             });
         });
@@ -320,7 +320,7 @@ impl App {
             ui.spacing_mut().item_spacing.x = 6.0;
             badge(ui, source.label(), k.info);
             let n = all.len();
-            ui.label(RichText::new(format!("{n} result{}", if n == 1 { "" } else { "s" })).size(11.0).color(k.dim));
+            ui.label(RichText::new(format!("{n} result{}", if n == 1 { "" } else { "s" })).size(12.0).color(k.dim));
         });
         // The chosen one is always in sight.
         let shown: Vec<&Found> = all.iter().enumerate().filter(|(n, f)| open || *n < FEW || is_on(f)).map(|x| *x.1).collect();
@@ -335,7 +335,7 @@ impl App {
         }
         if left > 0 || (open && all.len() > FEW) {
             let t = if open { "Show fewer".to_owned() } else { format!("{left} more from {}", source.label()) };
-            if ui.add(egui::Button::new(RichText::new(t).size(11.5).color(k.accent_text)).frame(false)).clicked() && !self.results.open.remove(&(id, source)) {
+            if ui.add(egui::Button::new(RichText::new(t).size(12.0).color(k.accent_text)).frame(false)).clicked() && !self.results.open.remove(&(id, source)) {
                 self.results.open.insert((id, source));
             }
         }
@@ -343,7 +343,7 @@ impl App {
     }
 
     fn result(&mut self, ui: &mut Ui, f: &Found, on: bool, free: bool) -> bool {
-        if on && self.laid != Shape::Titles {
+        if on && self.laid != Shape::Covers {
             return self.result_large(ui, f, free);
         }
         let k = colors(ui);
@@ -380,7 +380,7 @@ impl App {
                 x += SMALL.x + 6.0;
             }
             let fit = fits(f);
-            p.text(pos2(b.right() - 4.0, if say.is_empty() { b.center().y } else { b.center().y - 8.0 }), Align2::RIGHT_CENTER, &fit, font(11.0), k.dim);
+            p.text(pos2(b.right() - 4.0, if say.is_empty() { b.center().y } else { b.center().y - 8.0 }), Align2::RIGHT_CENTER, &fit, font(12.0), k.dim);
             let room = b.right() - x - 4.0;
             let put = |y: f32, room: f32, s: &str, size: f32, c: Color32| {
                 let g = crate::table::text(ui, s, font(size), c, room);
@@ -412,7 +412,7 @@ impl App {
         let pic = self.results.has(url);
         let wide = ui.available_width();
         let x = 20.0 + if pic { PIC.x + 8.0 } else { 0.0 };
-        let fit = ui.painter().layout_no_wrap(fits(f), font(11.0), k.dim);
+        let fit = ui.painter().layout_no_wrap(fits(f), font(12.0), k.dim);
         let text = |ui: &Ui, s: &str, f: FontId, c: Color32, room: f32, most: usize| {
             let mut j = egui::text::LayoutJob::simple(s.to_owned(), f, c, room.max(40.0));
             j.wrap.max_rows = most;
@@ -421,13 +421,13 @@ impl App {
         let room = wide - x - 4.0;
         let mut parts = vec![text(ui, &name(f), bold(13.0), k.text, room - fit.size().x - 6.0, 2)];
         if !say.is_empty() {
-            parts.push(text(ui, &say, font(11.5), k.text, room, 2));
+            parts.push(text(ui, &say, font(12.0), k.text, room, 2));
         }
         if !f.overview.is_empty() {
             // As many lines as stand beside the picture, and two at least.
             let used: f32 = parts.iter().map(|g| g.size().y + 2.0).sum();
             let most = ((PIC.y - used) / 14.0).floor().clamp(2.0, 4.0) as usize;
-            parts.push(text(ui, &f.overview, font(11.5), k.dim, room, most));
+            parts.push(text(ui, &f.overview, font(12.0), k.dim, room, most));
         }
         let tall = parts.iter().map(|g| g.size().y + 2.0).sum::<f32>() - 2.0;
         let high = if pic { tall.max(PIC.y) } else { tall } + 8.0;

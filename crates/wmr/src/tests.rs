@@ -307,7 +307,7 @@ fn keyboard_and_mouse() {
         use egui_kittest::kittest::NodeT;
         let line = |h: &H| h.query_all_by_label_contains(name).find(|n| matches!(n.accesskit_node().role(), egui::Role::ListItem | egui::Role::TreeItem)).unwrap().rect();
         let r = line(h);
-        let tick = if app(h).laid == wmr_core::settings::Layout::Titles { 35.0 } else { 15.0 };
+        let tick = if app(h).laid == wmr_core::settings::Layout::Covers { 35.0 } else { 15.0 };
         let at = egui::pos2(r.left() + if x < 20.0 { tick } else { x }, r.center().y);
         h.hover_at(at);
         for pressed in [true, false] {

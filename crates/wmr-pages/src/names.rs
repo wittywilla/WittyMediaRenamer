@@ -263,7 +263,7 @@ fn kinds(ui: &mut Ui, cx: &mut Cx<'_>) {
         ui.spacing_mut().item_spacing.y = 0.0;
         let head = if own { format!("{} · changed", kind.label()) } else { kind.label().to_owned() };
         // Text that can be selected would take the click.
-        for t in [RichText::new(head).size(12.5), RichText::new(name.rsplit('/').next().unwrap_or(&name)).size(11.5).color(k.accent_text)] {
+        for t in [RichText::new(head).size(13.0), RichText::new(name.rsplit('/').next().unwrap_or(&name)).size(12.0).color(k.accent_text)] {
             ui.add(egui::Label::new(t).selectable(false).truncate());
         }
     }
@@ -298,7 +298,7 @@ fn odd(ui: &mut Ui, cx: &mut Cx<'_>) {
                 like.way = way;
                 let t = like.clean(TITLE);
                 let col = if c.way == way { k.accent_text } else { k.dim };
-                cell(ui, w, |ui| cut(ui, RichText::new(t).size(11.5).color(col)));
+                cell(ui, w, |ui| cut(ui, RichText::new(t).size(12.0).color(col)));
             }
         });
     });
@@ -315,7 +315,7 @@ fn odd(ui: &mut Ui, cx: &mut Cx<'_>) {
             let e = wide(edit(&mut t), 42.0)
                 .char_limit(8)
                 .text_color(k.accent_text)
-                .hint_text(RichText::new(hint).size(10.5));
+                .hint_text(RichText::new(hint).size(12.0));
             let r = ui.add(e);
             named(&r, &format!("Instead of {o}"));
             if r.changed() {

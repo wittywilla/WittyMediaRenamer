@@ -460,7 +460,7 @@ impl App {
                                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                                     badge(ui, &s.language.to_uppercase(), k.info);
                                     marks(ui, s, k);
-                                    cut(ui, RichText::new(&s.release).size(11.5)).on_hover_text(told(s));
+                                    cut(ui, RichText::new(&s.release).size(12.0)).on_hover_text(told(s));
                                 });
                             });
                         });
@@ -630,13 +630,13 @@ fn card(ui: &mut Ui, n: usize, s: &mut Slot, all: &[Sub], free: bool, on: Shown<
                 for d in &g.doubts {
                     ui.colored_label(k.warn, RichText::new(d).size(12.0));
                 }
-                cut(ui, RichText::new(format!("{} · {}", g.pick.sub.source.label(), g.pick.sub.release)).size(11.5).color(k.dim)).on_hover_text(told(&g.pick.sub));
+                cut(ui, RichText::new(format!("{} · {}", g.pick.sub.source.label(), g.pick.sub.release)).size(12.0).color(k.dim)).on_hover_text(told(&g.pick.sub));
                 Frame::new().fill(k.bg).corner_radius(4).inner_margin(Margin::symmetric(6, 4)).show(ui, |ui| {
                     (ui.spacing_mut().interact_size.y, ui.spacing_mut().item_spacing.y) = (14.0, 2.0);
                     ScrollArea::vertical().id_salt("read").max_height(112.0).auto_shrink([false, true]).show_rows(ui, 16.0, g.lines.len(), |ui, r| {
                         for l in &g.lines[r] {
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new(clock(l.at * s.timing.rate + s.timing.offset)).monospace().size(11.0).color(k.faint));
+                                ui.label(RichText::new(clock(l.at * s.timing.rate + s.timing.offset)).monospace().size(12.0).color(k.faint));
                                 let r = cut(ui, RichText::new(&l.text).size(12.0)).on_hover_text(&l.text);
                                 if on.can && r.interact(Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                     asked = Some(Asked::Watch(g.pick.sub.id.clone(), Some(g.lines.clone()), l.at * s.timing.rate + s.timing.offset - LEAD));
@@ -682,8 +682,8 @@ fn saved_card(ui: &mut Ui, now: &mut Saved, was: &Saved, free: bool, on: Shown<'
     let k = colors(ui);
     boxed(ui, k.line, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(Want { language: now.language.clone(), kind: now.kind }.label()).font(bold(12.5)));
-            cut(ui, RichText::new(now.file.trim_start_matches("subtitles/")).size(11.0).color(k.faint));
+            ui.label(RichText::new(Want { language: now.language.clone(), kind: now.kind }.label()).font(bold(13.0)));
+            cut(ui, RichText::new(now.file.trim_start_matches("subtitles/")).size(12.0).color(k.faint));
         });
         timing(ui, &mut now.timing);
         let shown = on.key == Some(now.file.as_str());

@@ -279,7 +279,7 @@ impl Preview {
                     }
                 }
                 let times = if s.length > 0 { format!("{} / {}", clock(s.time), clock(s.length)) } else { String::new() };
-                ui.label(RichText::new(&times).size(11.0).color(k.dim));
+                ui.label(RichText::new(&times).size(12.0).color(k.dim));
                 let (b, bar) = ui.allocate_exact_size(vec2(ui.available_width().max(20.0) - 4.0, 20.0), Sense::click_and_drag());
                 let done = if s.length > 0 { (s.time as f32 / s.length as f32).clamp(0.0, 1.0) } else { 0.0 };
                 bar.widget_info(|| egui::WidgetInfo::slider(s.length > 0, f64::from(done), "Place in the video"));
@@ -294,7 +294,7 @@ impl Preview {
                 if s.length > 0 {
                     ui.painter().circle_filled(pos2(b.left() + b.width() * shown, y), 5.0, k.text);
                     if let (Some(at), Some(h)) = (self.drag, bar.interact_pointer_pos()) {
-                        ui.painter().text(h - vec2(0.0, 14.0), Align2::CENTER_BOTTOM, clock((at * s.length as f32) as i64), font(11.0), k.text);
+                        ui.painter().text(h - vec2(0.0, 14.0), Align2::CENTER_BOTTOM, clock((at * s.length as f32) as i64), font(12.0), k.text);
                     }
                 }
                 if (bar.clicked() || bar.drag_stopped()) && let Some(at) = self.drag.take() && let Some(p) = &mut self.player {

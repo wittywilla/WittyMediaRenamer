@@ -33,8 +33,8 @@ pub fn word(r: &Row) -> &'static str {
         Stand::Blocked => "No name",
         Stand::Choose => "Which one?",
         Stand::Looking => "Searching",
-        Stand::Read => "A guess",
-        Stand::Ready => "Ready",
+        Stand::Read => "Guess",
+        Stand::Ready => "Matched",
         Stand::Right => "Already correct",
         Stand::Done => "Renamed",
     }
@@ -64,11 +64,11 @@ pub fn mark(r: &Row, k: &Colors) -> (Icon, Color32) {
     match r.stand() {
         Stand::Done if r.lacks.is_some() => (Icon::Warn, k.warn),
         Stand::Failed | Stand::Blocked => (Icon::Cross, k.bad),
-        Stand::Doubt | Stand::Choose => (Icon::Warn, k.warn),
+        Stand::Doubt | Stand::Choose => (Icon::Need, k.warn),
         Stand::Looking => (Icon::Ring, k.accent_text),
-        Stand::Read => (Icon::Ring, k.faint),
-        Stand::Ready => (Icon::Check, k.good),
-        Stand::Right => (Icon::Dot, k.faint),
+        Stand::Read => (Icon::Guess, k.dim),
+        Stand::Ready => (Icon::Matched, k.text),
+        Stand::Right => (Icon::Same, k.dim),
         Stand::Done => (Icon::Check, k.accent_text),
     }
 }
@@ -160,17 +160,11 @@ impl App {
             ((left, mid), (mid, right))
         };
         match self.laid {
-            Shape::Workbench => {
-                let words = w >= 600.0;
-                let (kind, last) = if words { (88.0, 114.0) } else { (0.0, 28.0) };
-                let (name, new) = two(28.0, w - kind - last);
-                Cols { tick: 15.0, name, new, kind: words.then_some((w - kind - last, w - last)), size: None, state: (w - last, w) }
-            }
-            Shape::Wide => {
+            Shape::Compact => {
                 let (name, new) = two(140.0, w - 68.0);
                 Cols { tick: 15.0, name, new, kind: None, size: Some((w - 68.0, w)), state: (28.0, 140.0) }
             }
-            Shape::Titles => {
+            Shape::Covers => {
                 let last = if w >= 540.0 { 114.0 } else { 28.0 };
                 let size = if w >= 640.0 { 66.0 } else { 0.0 };
                 let (name, new) = two(50.0, w - last - size);
@@ -204,13 +198,12 @@ impl App {
             Tab::Subtitles => "Subtitles",
             Tab::Chapters => "Chapters",
             Tab::Convert => "Space saved",
-            _ if self.laid == Shape::Wide => "New name, with its folders",
+            _ if self.laid == Shape::Compact => "New name, with its folders",
             _ => "New name",
         };
         // Where the list isn't about new names, the place of the state has the size or the kind.
         let last = match (self.listed(), self.laid) {
             (Tab::Rename, _) => ("State", Sort::Stand),
-            (_, Shape::Workbench) => ("Size", Sort::Size),
             _ => ("Kind", Sort::Kind),
         };
         let mut all = vec![(c.name, "Old name", Sort::Name), (c.new, second, Sort::New), (c.state, last.0, last.1)];
@@ -228,7 +221,7 @@ impl App {
                 _ => name.to_owned(),
             };
             let col = if on || resp.hovered() { k.text } else { k.dim };
-            ui.painter().with_clip_rect(c.expand(3.0)).text(c.left_center(), Align2::LEFT_CENTER, label, font(11.0), col);
+            ui.painter().with_clip_rect(c.expand(3.0)).text(c.left_center(), Align2::LEFT_CENTER, label, font(12.0), col);
             if resp.clicked() {
                 // Up, down, then the order they were added in.
                 self.sort = match (on, self.sort.1) {
@@ -285,8 +278,8 @@ impl App {
         // On the lilac of a selected row the faintest color can't be read.
         let faint = if on { k.dim } else { k.faint };
         let fade = if picked { k.text } else { k.dim };
-        let wide = self.laid == Shape::Wide;
-        let names = if wide { FontId::monospace(11.5) } else { font(12.0) };
+        let wide = self.laid == Shape::Compact;
+        let names = if wide { FontId::monospace(12.0) } else { font(12.0) };
         let lay = |x: f32, g: std::sync::Arc<egui::Galley>, c: Color32| {
             let w = g.size().x;
             p.galley(pos2(r.left() + x, r.center().y - g.size().y / 2.0), g, c);
@@ -306,18 +299,12 @@ impl App {
                     let at = s.rfind('/').map_or(0, |i| i + 1);
                     // The name itself is what is read: folders give way first.
                     match self.laid {
-                        Shape::Wide => {
+                        Shape::Compact => {
                             let name = numbered(ui, &s[at..], names.clone(), fade, k.accent_text, room);
                             let dir = lay(mid, text(ui, &s[..at], names, faint, (room - name.size().x).max(0.0)), faint);
                             lay(mid + dir, name, fade);
                         }
-                        Shape::Workbench => {
-                            let w = lay(mid, text(ui, &s[at..], names.clone(), fade, room), fade);
-                            if at > 0 && room - w > 50.0 {
-                                lay(mid + w + 8.0, text(ui, &s[..at - 1], font(11.5), faint, room - w - 8.0), faint);
-                            }
-                        }
-                        Shape::Titles => {
+                        Shape::Covers => {
                             let (num, name) = App::short(row);
                             let mut x = mid;
                             if !num.is_empty() {
@@ -336,19 +323,19 @@ impl App {
                     let b = Rect::from_min_size(pos2(r.left() + mid, r.center().y - 3.0), vec2((room - 40.0).clamp(20.0, 220.0), 6.0));
                     p.rect_filled(b, 3.0, k.line);
                     p.rect_filled(Rect::from_min_size(b.min, vec2(b.width() * f, 6.0)), 3.0, k.accent);
-                    p.text(b.right_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, format!("{:.0}%", f * 100.0), font(11.0), k.dim);
+                    p.text(b.right_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, format!("{:.0}%", f * 100.0), font(12.0), k.dim);
                 } else {
                     let (s, c, more) = self.tells(row, k, faint);
                     let w = put(mid, &s, c, room);
                     if !more.is_empty() && room - w > 60.0 {
-                        lay(mid + w + 8.0, text(ui, &more, font(11.5), faint, room - w - 8.0), faint);
+                        lay(mid + w + 8.0, text(ui, &more, font(12.0), faint, room - w - 8.0), faint);
                     }
                 }
             }
         }
         let size = || wmr_panes::network::size(row.item.size);
         let small = |(a, b): (f32, f32), s: &str| {
-            lay(a + 6.0, text(ui, s, font(11.5), faint, b - a - 8.0), faint);
+            lay(a + 6.0, text(ui, s, font(12.0), faint, b - a - 8.0), faint);
         };
         if let Some(x) = c.kind {
             small(x, row.item.info.kind.label());
@@ -363,7 +350,7 @@ impl App {
                 lay(a + 25.0, text(ui, word(row), font(12.0), col, b - a - 27.0), col);
             }
         } else if b - a > 60.0 {
-            let s = if self.laid == Shape::Workbench { size() } else { row.item.info.kind.label().to_owned() };
+            let s = row.item.info.kind.label().to_owned();
             small(c.state, &s);
         }
         let says = self.tells_all(row);

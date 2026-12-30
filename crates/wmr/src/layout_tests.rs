@@ -63,18 +63,13 @@ fn every_page(l: Layout, tag: &str) {
 }
 
 #[test]
-fn workbench_pages() {
-    every_page(Layout::Workbench, "a");
-}
-
-#[test]
 fn wide_pages() {
-    every_page(Layout::Wide, "b");
+    every_page(Layout::Compact, "compact");
 }
 
 #[test]
 fn title_pages() {
-    every_page(Layout::Titles, "c");
+    every_page(Layout::Covers, "covers");
 }
 
 /// Keys, a filter by kind, and the main button do the same in each.
@@ -106,7 +101,7 @@ fn the_same_work_in_each() {
 
 #[test]
 fn titles_open_and_are_walked_through() {
-    let (_d, mut h) = open(vec2(1240.0, 760.0), false, Layout::Titles, 5);
+    let (_d, mut h) = open(vec2(1240.0, 760.0), false, Layout::Covers, 5);
     let a = app(&mut h);
     // Every file is under exactly one title.
     assert_eq!(a.groups.list.iter().map(|g| g.to - g.from).sum::<usize>(), a.rows.len());
@@ -146,7 +141,7 @@ fn titles_open_and_are_walked_through() {
 
 #[test]
 fn a_question_is_answered_in_the_list() {
-    let (_d, mut h) = open(vec2(1240.0, 760.0), false, Layout::Titles, 0);
+    let (_d, mut h) = open(vec2(1240.0, 760.0), false, Layout::Covers, 0);
     let a = app(&mut h);
     let bad = Arc::new(vec![wmr_core::vet::Doubt { source: "TVmaze".into(), what: "The title has HTML in it".into(), value: "<b>".into() }]);
     a.rows.iter_mut().filter(|r| r.name.contains("arbour")).for_each(|r| r.doubts = bad.clone());
@@ -202,7 +197,7 @@ fn savings_and_held_files() {
     use crate::saves::Held;
     use wmr_core::convert::Made;
     use wmr_core::estimate::{Measured, Sizes};
-    for (l, tag) in [(Layout::Workbench, "a"), (Layout::Wide, "b"), (Layout::Titles, "c")] {
+    for (l, tag) in [(Layout::Covers, "covers"), (Layout::Compact, "compact")] {
         for (size, end) in [(vec2(1280.0, 800.0), "dark"), (vec2(900.0, 560.0), "small")] {
             let d = tempfile::tempdir().unwrap();
             let names = ["Night Ferry (1987).mkv", "The Glass Orchard (2011).mkv", "Harbour Lights - S01E01.mkv", "Harbour Lights - S01E02.mkv", "Harbour Lights - S01E03.mkv"];
@@ -278,7 +273,7 @@ fn savings_and_held_files() {
 fn logos_of_companies() {
     use wmr_core::companies::{Company, Logo};
     use wmr_core::titles::Names;
-    for (l, tag) in [(Layout::Workbench, "a"), (Layout::Wide, "b"), (Layout::Titles, "c")] {
+    for (l, tag) in [(Layout::Covers, "covers"), (Layout::Compact, "compact")] {
         for (size, end) in [(vec2(1280.0, 800.0), "dark"), (vec2(900.0, 560.0), "small")] {
             let d = tempfile::tempdir().unwrap();
             let names = ["Night Ferry (1987).mkv", "The Glass Orchard (2011).mkv", "Harbour Lights - S01E01.mkv"];
