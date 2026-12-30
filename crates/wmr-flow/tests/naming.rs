@@ -43,7 +43,12 @@ fn names_what_is_new_and_sure() {
     let n = round(&mut db);
     assert_eq!(n, 1, "{:?}", o.named(true, 9));
     let (named, left) = (o.named(false, 9).unwrap(), o.named(true, 9).unwrap());
-    assert!(named.len() == 1 && named[0].0.is_file() && named[0].0.ends_with("Paper Lantern (2020).mkv"), "{named:?}");
+    assert!(
+        named.len() == 1
+            && named[0].0.is_file()
+            && named[0].0.to_string_lossy().contains("/Paper Lantern (2020)/Paper Lantern (2020)"),
+        "{named:?}"
+    );
     assert!(left.len() == 1 && left[0].0.ends_with("who.knows.mkv") && left[0].0.is_file());
     assert!(f.join("old.film.2001.mkv").is_file());
     // Taken back, it stays taken back.
