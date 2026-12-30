@@ -230,7 +230,12 @@ fn art(p: &mut Package, role: &str, url: &str, out: &mut Written) {
         return;
     }
     match crate::net::picture(url).and_then(|b| p.put_picture(role, b, false).map_err(|e| e.to_string())) {
-        Ok(_) => {}
+        // The title's own logo comes from Wikimedia Commons too.
+        Ok(_) => {
+            if let Some(f) = p.pictures_of(role).first() {
+                companies::credit(p, f, url);
+            }
+        }
         Err(e) => out.problems.push(format!("The {role} picture was left out: {e}")),
     }
 }

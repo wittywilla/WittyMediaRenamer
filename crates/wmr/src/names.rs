@@ -155,6 +155,28 @@ fn company_rows(ui: &mut Ui, list: &mut Vec<Company>, logos: &Logos) {
                                 c.logo = Logo::File(p);
                             }
                         }
+                        ui.menu_button("From Wikimedia Commons", |ui| {
+                            ui.set_max_width(330.0);
+                            wmr_ui::widgets::notice(ui, "Copyright and trademarks", companies::RIGHTS);
+                            let find: String = format!("{} logo", c.name).chars().map(|c| if c.is_alphanumeric() { c } else { '+' }).collect();
+                            note(ui, "1. Find the logo there and open its page.");
+                            ui.hyperlink_to("Search Wikimedia Commons", format!("https://commons.wikimedia.org/w/index.php?ns6=1&search={find}"));
+                            note(ui, "2. Copy that page's address and paste it here.");
+                            let id = ui.id().with("commons");
+                            let mut t = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_default();
+                            let r = ui.add(edit(&mut t).hint_text("https://commons.wikimedia.org/wiki/File:…").desired_width(310.0));
+                            named(&r, "Address of the logo's page");
+                            let hit = companies::commons_logo(&t);
+                            if !t.trim().is_empty() && hit.is_none() {
+                                note(ui, "This isn't the page of a picture there. Its address has \"File:\" in it.");
+                            }
+                            if ui.add_enabled(hit.is_some(), egui::Button::new("Use this logo")).clicked() {
+                                c.logo = hit.unwrap_or_default();
+                                t.clear();
+                                ui.close();
+                            }
+                            ui.data_mut(|d| d.insert_temp(id, t));
+                        });
                         if ui.add_enabled(c.logo != Logo::None, egui::Button::new("No logo")).clicked() {
                             c.logo = Logo::None;
                             ui.close();

@@ -15,7 +15,7 @@ Gives your media files proper names. It works out what each file is, looks up th
 - **Converts** video and sound with FFmpeg or HandBrake, from ready choices. It says beforehand about how much smaller a file will be, and at worst. Each new file is checked. One that is far too small, too short or broken is set aside for you to look at. Your original always stays.
 - **Converts by itself**, if you turn it on: it watches folders, says for each file what it would do and why, and works through a queue. Originals stay unless you allow replacing them, and even then they are kept for some days. See [Automatic conversion](docs/automatic-conversion.md).
 - **Takes seek previews along**: the `.trickplay` and `.wittyseek` folder of a video is renamed with it.
-- **Knows networks, studios and labels**, and keeps their names and logos in the witty files. The logos belong to their owners.
+- **Knows networks, studios and labels**, and keeps their names and logos in the witty files. The logos come from Wikimedia Commons, or from TMDB with a key. **They belong to their owners: most are trademarks, and many are under copyright.** Each one is saved with its source and what is said there of its rights. Read [the notice](THIRD-PARTY.md#logos) before you pass a file with logos on.
 - **Recognizes games** by their checksum, with the game lists of the libretro project.
 
 ## The portable folder

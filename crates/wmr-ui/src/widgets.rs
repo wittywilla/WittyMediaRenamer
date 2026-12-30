@@ -102,6 +102,16 @@ pub fn note(ui: &mut Ui, text: &str) -> Response {
     ui.add(egui::Label::new(RichText::new(text).size(11.5).color(c)).wrap())
 }
 
+/// Something that has to be seen: a heading and words in a frame of their own.
+pub fn notice(ui: &mut Ui, title: &str, text: &str) {
+    let k = colors(ui);
+    let frame = egui::Frame::new().fill(k.warn.gamma_multiply(0.12)).stroke(egui::Stroke::new(1.0, k.warn)).corner_radius(6).inner_margin(8);
+    frame.show(ui, |ui| {
+        ui.label(RichText::new(title).font(bold(13.0)).color(k.warn));
+        ui.add(egui::Label::new(RichText::new(text).size(12.0).color(k.text)).wrap());
+    });
+}
+
 /// A label, and what belongs to it.
 pub fn field<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     ui.horizontal(|ui| {

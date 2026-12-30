@@ -6,7 +6,7 @@ use wmr_core::metadata::Mode;
 use wmr_core::settings::{Layout, TitleStyle};
 use wmr_core::titles::Others;
 use wmr_ui::theme::{bold, colors, font};
-use wmr_ui::widgets::{field, named, note, section};
+use wmr_ui::widgets::{field, named, note, notice, section};
 
 use crate::parts::{Cx, cell, edged, flow, folder, pick, spot, tick};
 
@@ -208,8 +208,11 @@ pub fn details(ui: &mut Ui, cx: &mut Cx<'_>) {
             if tick(ui, &mut cx.st.artwork, "Pictures: posters, backgrounds and covers") {
                 cx.changed();
             }
-            if tick(ui, &mut cx.st.logos, "Logos of titles, networks and studios") {
+            if tick(ui, &mut cx.st.logos, "Logos of titles, networks and studios, from Wikimedia Commons") {
                 cx.changed();
+            }
+            if cx.st.logos {
+                notice(ui, "Logos: copyright and trademarks", wmr_core::companies::RIGHTS);
             }
         });
     });

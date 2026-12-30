@@ -94,6 +94,12 @@ These services are asked only when you look something up. Their data belongs to 
 | [TheDiscDb](https://thediscdb.com) | chapter names from discs | Data from TheDiscDb. Copyright 2021 Luke Foust, [MIT](https://github.com/TheDiscDb/data/blob/main/LICENSE) |
 | [libretro-database](https://github.com/libretro/libretro-database) | names of games | Game data from libretro-database, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), with data from [No-Intro](https://no-intro.org) and [Redump](http://redump.org) |
 
+### Logos
+
+> **Logos are not free to use just because they can be downloaded.** They belong to the companies they stand for. Most are trademarks and many are under copyright, even where Wikimedia Commons calls one "public domain". They are meant for your own library. Before you publish, share or sell anything with a logo in it, read its page on Wikimedia Commons, and ask its owner if you are unsure. This app and the Wikimedia Foundation give you no right to use them.
+
+Logos of titles, networks, studios and labels come from [Wikimedia Commons](https://commons.wikimedia.org), found through Wikidata. In a witty file each one is kept with the address of its page, and with the license and trademark mark given there. No logo comes with this app.
+
 The names and logos of all services belong to their owners. None of them made, checked or endorses this app.
 
 ## For anyone who passes the app on
