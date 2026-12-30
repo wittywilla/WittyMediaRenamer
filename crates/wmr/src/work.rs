@@ -326,7 +326,7 @@ impl Work {
         });
     }
 
-    pub fn plan(&mut self, items: Vec<(Id, Arc<Item>)>, st: Settings) {
+    pub fn plan(&mut self, items: Vec<(Id, Arc<Item>)>, st: Settings, action: Action) {
         self.run(Lane::Plan, move |t| {
             let per = items.len().div_ceil(cores()).max(1);
             let paths: Vec<(Id, Result<PathBuf, String>)> = std::thread::scope(|s| {
@@ -337,7 +337,7 @@ impl Work {
                         s.spawn(move || {
                             c.iter()
                                 .map(|(id, it)| {
-                                    let r = if it.problem.is_empty() { job::new_path(it, st) } else { Err(it.problem.clone()) };
+                                    let r = if it.problem.is_empty() { job::path_for(it, st, action) } else { Err(it.problem.clone()) };
                                     (*id, r)
                                 })
                                 .collect::<Vec<_>>()
@@ -354,7 +354,7 @@ impl Work {
                     steps.push(Step { from: it.path.clone(), to: to.clone(), info: None });
                 }
             }
-            let clashes = rename::conflicts(&steps, Action::Move).into_iter().filter_map(|(i, why)| Some((*ids.get(i)?, why))).collect();
+            let clashes = rename::conflicts(&steps, action).into_iter().filter_map(|(i, why)| Some((*ids.get(i)?, why))).collect();
             let odd = items.iter().map(|(id, it)| (*id, job::odd(it, &st))).filter(|(_, o)| !o.is_empty()).collect();
             let moves: Vec<&Step> = steps.iter().filter(|s| s.from != s.to).collect();
             let wait = moves.first().map(|s| Pacer::new(&st).pace(&s.from).total(moves.len())).unwrap_or_default();

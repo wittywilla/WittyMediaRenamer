@@ -195,8 +195,7 @@ impl App {
     /// Beside the button: what all of it saves.
     pub fn saved_words(&self, ui: &mut Ui) {
         let k = colors(ui);
-        let many = self.sel.len() > 1;
-        let (s, known, all, real) = App::saved(self.rows.iter().filter(|r| if many { self.sel.contains(&r.id) } else { r.item.picked }));
+        let (s, known, all, real) = App::saved(self.rows.iter().filter(|r| self.takes(r)));
         if all == 0 || known == 0 {
             return;
         }
@@ -242,12 +241,23 @@ impl App {
         for (fate, name, tip, on) in [
             (Fate::Keep, format!("Keep{all}"), "It is right as it is", true),
             (Fate::Again, "Try again, better quality".into(), if gentler { "The held file goes, and a better one is made" } else { "This preset has no quality to raise" }, gentler),
-            (Fate::Discard, format!("Discard{all}"), "The new file is deleted for good. The original stays", true),
         ] {
             if ui.add_enabled(free && on, egui::Button::new(name)).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
                 self.settle_held(ids, fate);
             }
         }
+        ui.add_enabled_ui(free, |ui| {
+            let k = colors(ui);
+            let n = ids.len();
+            ui.menu_button(RichText::new(if n == 1 { "Delete the new file…".to_owned() } else { format!("Delete {n} new files…") }).color(k.bad), |ui| {
+                ui.set_max_width(260.0);
+                note(ui, "Deleted for good. Your originals stay.");
+                if ui.button(if n == 1 { "Delete it".to_owned() } else { format!("Delete {n} files") }).clicked() {
+                    self.settle_held(ids, Fate::Discard);
+                    ui.close();
+                }
+            });
+        });
     }
 
     /// In the details: why, a look at both files, and what to do.

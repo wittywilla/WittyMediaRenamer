@@ -128,8 +128,9 @@ impl App {
         let all = [
             (Filter::All, "All", c.all),
             (Filter::Go, "Ready", c.go),
+            (Filter::Guess, "Guesses", c.guess),
             (Filter::Look, "Need your check", c.look),
-            (Filter::Right, "Right already", c.right),
+            (Filter::Right, "Already correct", c.right),
             (Filter::Done, "Done", c.done),
         ];
         // They are about names: elsewhere they would be taken for that page's own.
@@ -471,6 +472,7 @@ impl App {
                 let (i, tint) = match f {
                     Filter::All => (Icon::Dot, None),
                     Filter::Go => (Icon::Check, None),
+                    Filter::Guess => (Icon::Ring, None),
                     Filter::Look => (Icon::Warn, Some(k.warn)),
                     Filter::Right => (Icon::Ring, None),
                     Filter::Done => (Icon::Check, Some(k.accent_text)),

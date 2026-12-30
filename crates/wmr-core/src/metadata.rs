@@ -375,6 +375,7 @@ fn witty_video(file: &Path, a: &About<'_>, artwork: bool, was: Option<&str>, out
     let i = a.info;
     let path = with_ext(file, ".wittyinfo");
     let (mut p, ours) = open(&path, &WITTYINFO)?;
+    let before = p.doc.get("/work/ids").cloned();
     let series = i.kind.is_series();
     let kind = match i.kind {
         k if k.is_series() => "episode",
@@ -467,6 +468,20 @@ fn witty_video(file: &Path, a: &About<'_>, artwork: bool, was: Option<&str>, out
         }
     })
     .map_err(|e| format!("{}: {e}", path.display()))?;
+    // It was taken for something else before: those pictures aren't of this one.
+    let now = p.doc.get("/work/ids").cloned();
+    let other = |a: &Value, b: &Value| {
+        let (Some(a), Some(b)) = (a.as_object(), b.as_object()) else { return false };
+        let shared: Vec<bool> = a.iter().filter_map(|(k, v)| b.get(k).map(|w| w == v)).collect();
+        !shared.is_empty() && !shared.contains(&true)
+    };
+    if ours && before.zip(now).is_some_and(|(a, b)| other(&a, &b)) {
+        for role in ["poster", "backdrop", "logo", "thumb"] {
+            if !p.pictures_of(role).is_empty() {
+                p.remove_pictures(role, None).map_err(|e| e.to_string())?;
+            }
+        }
+    }
     if artwork {
         match (series, a.found, a.ep) {
             (true, _, Some(e)) => art(&mut p, "thumb", &e.image, out),
@@ -740,9 +755,48 @@ impl Nfo {
             }
         }
     }
+    fn episode_id(&mut self, f: &Found, id: &str) {
+        let by = f.source.label().to_lowercase();
+        let _ = writeln!(self.0, "  <uniqueid type=\"{}\" default=\"true\">{}</uniqueid>", by.trim_start_matches("the"), esc(id));
+    }
+    /// Without the lines a file begins with.
+    fn part(self) -> String {
+        let all = self.done();
+        all.split_once(MARK).map_or(all.clone(), |(_, rest)| rest.trim_start().to_owned())
+    }
     fn done(mut self) -> String {
         let _ = writeln!(self.0, "</{}>", self.1);
         self.0
+    }
+}
+
+/// Whether the `.nfo` here is this program's own and about something else: a title that was wrong, and is corrected now.
+fn fresh(nfo: &Path, a: &About<'_>) -> bool {
+    let Ok(b) = read_there(nfo, 16 << 20) else { return false };
+    let old = String::from_utf8_lossy(&b).into_owned();
+    if !old.contains(MARK) || !old.contains("<uniqueid") {
+        return false;
+    }
+    let ids: Vec<&String> = match a.ep {
+        Some(e) => vec![&e.id],
+        None => a.info.ids.values().collect(),
+    };
+    !ids.is_empty() && !ids.iter().any(|i| !i.is_empty() && old.contains(&format!(">{}</uniqueid>", esc(i))))
+}
+
+/// Takes away the pictures that came with the title that was here: those saved right after its `.nfo`. Any other may be a
+/// person's own, so it stays.
+fn gone(nfo: &Path, base: &Path) {
+    let when = |p: &Path| disk::metadata(p).ok()?.modified().ok();
+    let Some(then) = when(nfo) else { return };
+    for e in [".jpg", ".png", ".webp", ".jpeg"] {
+        let mut p = base.as_os_str().to_owned();
+        p.push(e);
+        let p = Path::new(&p);
+        let with_it = when(p).is_some_and(|t| t.duration_since(then).is_ok_and(|d| d.as_secs() < 120));
+        if with_it {
+            let _ = disk::remove_file(p);
+        }
     }
 }
 
@@ -796,11 +850,40 @@ fn standard(file: &Path, a: &About<'_>, artwork: bool, out: &mut Written) {
     let nfo = with_ext(file, ".nfo");
     match i.kind {
         k if k.is_series() => {
+            // Of another episode or show than the one that was here: its picture goes too.
+            let other = fresh(&nfo, a);
+            if other {
+                gone(&nfo, &with_ext(file, "-thumb"));
+            }
             // A file with several episodes has a part for each, one after the other.
+            let listed = |n: u32| {
+                let first = a.ep?;
+                let at = a.orders.iter().find(|o| o.eps.iter().any(|e| e.id == first.id && Some(e.season) == i.season && e.number == first.number))?;
+                at.eps.iter().find(|e| Some(e.season) == i.season && e.number == n)
+            };
+            let mut whole = String::new();
+            for (n, number) in i.episodes.iter().enumerate().skip(1) {
+                let Some(e) = listed(*number) else { continue };
+                let mut x = Nfo::new("episodedetails");
+                x.tag("title", if e.title.is_empty() { format!("Episode {number}") } else { e.title.clone() });
+                x.tag("showtitle", &i.title);
+                x.num("season", i.season);
+                x.tag("episode", number);
+                x.tag("aired", &e.aired);
+                x.tag("plot", &e.overview);
+                if let Some(f) = a.found {
+                    x.episode_id(f, &e.id);
+                }
+                debug_assert!(n > 0);
+                whole.push_str(&x.part());
+            }
+            let parted = !whole.is_empty();
             let mut x = Nfo::new("episodedetails");
             x.tag(
                 "title",
-                if i.episode_title.is_empty() {
+                if parted && let Some(e) = a.ep.filter(|e| !e.title.is_empty()) {
+                    e.title.clone()
+                } else if i.episode_title.is_empty() {
                     format!("Episode {}", i.episode().unwrap_or(0))
                 } else {
                     i.episode_title.clone()
@@ -809,22 +892,19 @@ fn standard(file: &Path, a: &About<'_>, artwork: bool, out: &mut Written) {
             x.tag("showtitle", &i.title);
             x.num("season", i.season);
             x.num("episode", i.episode());
-            if let [_, .., last] = i.episodes[..] {
+            if let [_, .., last] = i.episodes[..]
+                && !parted
+            {
                 x.tag("episodenumberend", last);
             }
             x.tag("aired", &i.date);
             if let Some(e) = a.ep {
                 x.tag("plot", &e.overview);
                 if let Some(f) = a.found {
-                    let _ = writeln!(
-                        x.0,
-                        "  <uniqueid type=\"{}\" default=\"true\">{}</uniqueid>",
-                        f.source.label().to_lowercase().trim_start_matches("the"),
-                        esc(&e.id)
-                    );
+                    x.episode_id(f, &e.id);
                 }
             }
-            text_file(&nfo, &x.done(), out);
+            text_file(&nfo, &(x.done() + &whole), out);
             if artwork && let Some(e) = a.ep {
                 picture_file(&with_ext(file, "-thumb"), &e.image, out);
             }
@@ -862,6 +942,11 @@ fn standard(file: &Path, a: &About<'_>, artwork: bool, out: &mut Written) {
                 x.tag("studio", &i.channel);
             }
             x.ids(i.ids.iter());
+            if fresh(&nfo, a) {
+                for e in ["-poster", "-thumb", "-fanart", "-clearlogo"] {
+                    gone(&nfo, &with_ext(file, e));
+                }
+            }
             text_file(&nfo, &x.done(), out);
             if artwork && let Some(f) = a.found {
                 picture_file(

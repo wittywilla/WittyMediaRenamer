@@ -197,6 +197,18 @@ impl App {
                 }
                 if hit[4] { it.info.episode_title.clone_from(&name) }
             }
+            // The title, day and details of the episode follow its number.
+            if hit[2] || hit[3] {
+                let one = many == 1;
+                for r in self.rows.iter_mut().filter(|r| ids.contains(&r.id)) {
+                    let Some(key) = r.item.found.as_ref().map(job::show_key) else { continue };
+                    let Some(orders) = self.orders.get(&key) else { continue };
+                    job::corrected(r.edit(), orders, &self.numbering.get(&key).cloned().unwrap_or_default());
+                    if one {
+                        f.name.clone_from(&r.item.info.episode_title);
+                    }
+                }
+            }
             self.plan();
         }
         line(ui, "", k, |ui| {
@@ -207,7 +219,7 @@ impl App {
                     self.open_names(i);
                 }
             }
-            if ui.add_enabled(!self.held_up(), egui::Button::new("Copy parts out…")).on_hover_text("Subtitles, chapters, covers, fonts, sound tracks and tags that are inside, saved as files").clicked() {
+            if ui.add_enabled(!self.held_up(), egui::Button::new("Extract parts…")).on_hover_text("Subtitles, chapters, covers, fonts, sound tracks and tags that are inside, saved as files").clicked() {
                 self.look_inside(false);
             }
         });
@@ -465,7 +477,7 @@ impl App {
             let doubts = vet::chapters(s, None);
             ui.push_id(n, |ui| {
                 ui.horizontal(|ui| {
-                    ui.checkbox(on, "");
+                    wmr_ui::widgets::check(ui, on, "");
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         badge(ui, s.fit.label(), if s.fit == wmr_core::chapters::Fit::Title { k.warn } else { k.good });
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {

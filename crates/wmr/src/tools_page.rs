@@ -708,12 +708,14 @@ impl App {
         let (pack, out, ask) = self.tools.sums();
         ui.horizontal(|ui| {
             for (w, name, _) in WAYS {
-                ui.radio_value(&mut self.tools.way, w, name);
+                if wmr_ui::widgets::choice(ui, self.tools.way == w, name).clicked() {
+                    self.tools.way = w;
+                }
             }
             if self.tools.way == Way::Pack {
                 ui.separator();
                 let mut away = !self.tools.keep;
-                if ui.checkbox(&mut away, "Then take the loose files out of the folder").on_hover_text("They are set aside, not deleted: Undo or the History page brings them back").changed() {
+                if wmr_ui::widgets::check(ui, &mut away, "Then take the loose files out of the folder").on_hover_text("They are set aside, not deleted: Undo or the History page brings them back").changed() {
                     self.tools.keep = !away;
                 }
             }
@@ -818,7 +820,7 @@ impl App {
         let mut to = None;
         let missing = t.view == View::Missing;
         if missing {
-            ui.checkbox(&mut t.only_missing, "Only with something missing");
+            wmr_ui::widgets::check(ui, &mut t.only_missing, "Only with something missing");
         }
         let (no_specials, only) = (t.no_specials, t.only_missing && missing);
         let lacks = |s: &Set| t.checked.get(&s.dir).and_then(|c| c.as_ref().ok()).map(|c| c.count(no_specials));
@@ -951,7 +953,7 @@ impl App {
                         self.gaps_ask(&[self.tools.at]);
                     }
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        ui.checkbox(&mut self.tools.no_specials, "Leave out specials");
+                        wmr_ui::widgets::check(ui, &mut self.tools.no_specials, "Leave out specials");
                         note(ui, "Your folders are compared with the episode lists online. Nothing is downloaded.");
                     });
                 });
@@ -1076,7 +1078,7 @@ impl App {
         Frame::new().inner_margin(Margin::symmetric(10, 4)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 let mut all = shown.iter().all(|i| t.ticked.contains(i));
-                if ui.checkbox(&mut all, format!("Select all {}", shown.len())).changed() {
+                if wmr_ui::widgets::check(ui, &mut all, format!("Select all {}", shown.len())).changed() {
                     t.ticked = if all { shown.iter().copied().collect() } else { BTreeSet::new() };
                     t.rows.clear();
                 }
@@ -1423,7 +1425,7 @@ fn goes_with(ui: &mut Ui, s: &mut Set, hand: &[usize]) -> bool {
 fn official(ui: &mut Ui, s: &mut Set, hand: &[usize], k: &Colors) -> bool {
     let mut did = false;
     let mut on = hand.iter().all(|i| s.extras[*i].special.is_some());
-    if ui.checkbox(&mut on, "Official special").on_hover_text("It also shows among the show's Specials, under a number such as S00E04. It can still belong to an episode or season").changed() {
+    if wmr_ui::widgets::check(ui, &mut on, "Official special").on_hover_text("It also shows among the show's Specials, under a number such as S00E04. It can still belong to an episode or season").changed() {
         did = true;
         for i in hand {
             if on {
@@ -1457,7 +1459,7 @@ fn official(ui: &mut Ui, s: &mut Set, hand: &[usize], k: &Colors) -> bool {
     for (key, n) in &x.numbers {
         let at = format!("{}: S{:02}E{:02}  {}", wmr_core::titles::service_name(key), n.season, n.episode, n.title);
         if n.season == 0 {
-            if ui.radio(sp.from == *key, at).clicked() {
+            if wmr_ui::widgets::choice(ui, sp.from == *key, at).clicked() {
                 *sp = Special { episode: n.episode, from: key.clone() };
                 did = true;
             }

@@ -630,9 +630,9 @@ impl Auto {
                 (self.names, self.forget) = (Vec::new(), false);
             }
             let modes = [
-                (Running::Yes, "Go on", "What waits is converted, one after the other"),
-                (Running::AfterThis, if small { "Finish" } else { "Finish, then pause" }, "What runs goes on to its end. Nothing new begins"),
-                (Running::No, "Pause", "What runs is stopped as well, and begins anew later"),
+                (Running::Yes, "Run", "What waits is converted, one after the other"),
+                (Running::AfterThis, if small { "Pause after" } else { "Pause after this file" }, "What runs goes on to its end. Nothing new begins"),
+                (Running::No, "Stop now", "What runs is stopped as well, and begins anew later"),
             ];
             let mut m = self.seen.view.mode;
             ui.add_space(6.0);
@@ -1047,7 +1047,7 @@ impl Auto {
         if s.last > 0 {
             note(ui, if s.notices { "This folder tells of new files at once." } else { "This folder doesn't tell of new files, so they are found at the next look." });
         }
-        ui.checkbox(&mut f.room_unknown, "Go on when nobody can say how much room is left").on_hover_text("Most servers don't say it. A full one makes the conversion fail, and the original stays");
+        wmr_ui::widgets::check(ui, &mut f.room_unknown, "Go on when nobody can say how much room is left").on_hover_text("Most servers don't say it. A full one makes the conversion fail, and the original stays");
         let changed = f != kept;
         let problem = f.problem().or_else(|| matches!(&f.output, Output::Into { folder } if folder.as_os_str().is_empty()).then(|| "Choose a folder for the results".into()));
         if let Some(p) = problem.as_ref().filter(|_| changed) {

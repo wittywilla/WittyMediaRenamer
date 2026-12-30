@@ -57,6 +57,7 @@ pub enum Filter {
     #[default]
     All,
     Go,
+    Guess,
     Look,
     Right,
     Done,
@@ -66,7 +67,8 @@ impl Filter {
     fn takes(self, s: Stand) -> bool {
         match self {
             Filter::All => true,
-            Filter::Go => matches!(s, Stand::Ready | Stand::Read),
+            Filter::Go => s == Stand::Ready,
+            Filter::Guess => s == Stand::Read,
             Filter::Look => matches!(s, Stand::Failed | Stand::Doubt | Stand::Blocked | Stand::Choose),
             Filter::Right => s == Stand::Right,
             Filter::Done => s == Stand::Done,
@@ -157,12 +159,21 @@ impl Row {
         }
     }
 
-    pub fn goes(&self) -> bool {
-        self.item.picked && matches!(self.to, Some(Ok(_))) && matches!(self.stand(), Stand::Ready | Stand::Read)
+    /// What it is called: on the page for names what it was called before, elsewhere what it is called now.
+    pub fn called(&self, tab: Tab) -> std::borrow::Cow<'_, str> {
+        if tab == Tab::Rename { (&*self.name).into() } else { self.item.name().into() }
+    }
+
+    /// Whether something would come of it: a new name, or only its info.
+    pub fn fits(&self, a: Action) -> bool {
+        matches!(self.to, Some(Ok(_))) && (matches!(self.stand(), Stand::Ready | Stand::Read) || a == Action::Info && self.stand() == Stand::Right)
     }
 
     pub fn edit(&mut self) -> &mut Item {
-        self.done = None;
+        // The name it was given is the old one from here on.
+        if self.done.take().is_some_and(|d| d.is_ok()) {
+            self.name = self.item.name();
+        }
         Arc::make_mut(&mut self.item)
     }
 }
@@ -179,11 +190,13 @@ pub struct Toast {
 pub struct Counts {
     pub all: usize,
     pub go: usize,
+    pub guess: usize,
     pub look: usize,
     pub right: usize,
     pub done: usize,
-    /// Ticked and able to be renamed.
+    /// Ticked and able to be renamed: with a title that was found, and only guessed from the old name.
     pub ready: usize,
+    pub guessed: usize,
     pub ticked: usize,
     pub odd: usize,
     pub unasked: usize,
@@ -284,6 +297,12 @@ pub struct App {
     pub inside: Option<crate::inside::Inside>,
     pub names: Option<crate::names::NamesWindow>,
     pub setup: Option<Setup>,
+    /// Names that are only guesses are renamed too.
+    pub guesses_too: bool,
+    /// Jobs take the selected files instead of the ticked ones.
+    pub only_sel: bool,
+    /// Asked before the videos are replaced.
+    pub sure: bool,
     /// The tutorial that runs, and its step.
     pub tour: Option<(&'static str, usize)>,
     tools_asked: bool,
@@ -368,6 +387,9 @@ impl App {
             names: None,
             setup,
             tour: None,
+            guesses_too: false,
+            only_sel: false,
+            sure: false,
             tools_asked: false,
         };
 
@@ -405,10 +427,19 @@ impl App {
         self.cursor.filter(|c| self.sel.contains(c)).and_then(|c| self.at(c))
     }
 
-    /// The selected files, or all that are ticked when there is one or none.
+    /// Whether only the selected files are worked on: chosen beside the main button.
+    pub fn narrowed(&self) -> bool {
+        self.only_sel && self.sel.len() > 1
+    }
+
+    /// Whether a job takes this file. Everywhere the same: the ticked ones, unless only the selected are asked for.
+    pub fn takes(&self, r: &Row) -> bool {
+        if self.narrowed() { self.sel.contains(&r.id) } else { r.item.picked }
+    }
+
+    /// The files a job is for.
     pub fn chosen(&self) -> Vec<(Id, Arc<Item>)> {
-        let many = self.sel.len() > 1;
-        self.rows.iter().filter(|r| if many { self.sel.contains(&r.id) } else { r.item.picked }).map(|r| (r.id, r.item.clone())).collect()
+        self.rows.iter().filter(|r| self.takes(r)).map(|r| (r.id, r.item.clone())).collect()
     }
 
     pub fn toast(&mut self, text: impl Into<String>, good: bool) {
@@ -454,11 +485,11 @@ impl App {
         if self.is_busy(Lane::Match) {
             return;
         }
-        let many = self.sel.len() > 1 || !only_new;
+        let many = !only_new;
         let list: Vec<_> = self
             .rows
             .iter()
-            .filter(|r| if many { self.sel.contains(&r.id) } else { r.item.picked && r.item.found.is_none() && r.done.is_none() })
+            .filter(|r| if many { self.sel.contains(&r.id) } else { self.takes(r) && r.item.found.is_none() && r.done.is_none() })
             .map(|r| (r.id, r.item.clone()))
             .collect();
         if list.is_empty() {
@@ -474,7 +505,7 @@ impl App {
             return;
         }
         let list: Vec<(Item, PathBuf)> =
-            self.rows.iter().filter(|r| r.goes()).filter_map(|r| Some(((*r.item).clone(), r.to.as_ref()?.as_ref().ok()?.clone()))).collect();
+            self.rows.iter().filter(|r| self.takes(r) && r.fits(self.action) && (self.guesses_too || r.stand() != Stand::Read)).filter_map(|r| Some(((*r.item).clone(), r.to.as_ref()?.as_ref().ok()?.clone()))).collect();
         if list.is_empty() {
             return;
         }
@@ -621,8 +652,8 @@ impl App {
                         if let Some(to) = o.moved.get(&r.item.path) {
                             r.lacks = o.lacking.get(&r.item.path).cloned();
                             let it = Arc::make_mut(&mut r.item);
+                            // The list goes on showing what it was called before.
                             it.path = to.clone();
-                            r.name = it.name();
                             r.done = Some(Ok(()));
                         } else if let Some(e) = bad.remove(&r.item.path) {
                             r.done = Some(Err(e));
@@ -842,7 +873,7 @@ impl App {
             if free && t <= begin {
                 self.plan_at = None;
                 self.start(Lane::Plan);
-                self.work.plan(self.rows.iter().map(|r| (r.id, r.item.clone())).collect(), self.st.clone());
+                self.work.plan(self.rows.iter().map(|r| (r.id, r.item.clone())).collect(), self.st.clone(), self.action);
             } else if free {
                 ctx.request_repaint_after(t - begin);
             }
@@ -893,7 +924,9 @@ impl App {
             c.look += usize::from(Filter::Look.takes(s));
             c.right += usize::from(s == Stand::Right);
             c.done += usize::from(s == Stand::Done);
-            c.ready += usize::from(r.goes());
+            c.guess += usize::from(s == Stand::Read);
+            c.ready += usize::from(r.item.picked && r.fits(self.action) && s != Stand::Read);
+            c.guessed += usize::from(r.item.picked && r.fits(self.action) && s == Stand::Read);
             c.ticked += usize::from(r.item.picked);
             c.odd += usize::from(!r.odd.is_empty() && !matches!(s, Stand::Done | Stand::Right));
             c.held += usize::from(r.held.is_some());
@@ -907,10 +940,10 @@ impl App {
                 view.push(i);
             }
         }
-        let rows = &self.rows;
+        let (rows, tab) = (&self.rows, self.listed());
         match self.sort.0 {
             Sort::Added => {}
-            Sort::Name => view.sort_by_cached_key(|i| job::natural(&rows[*i].name)),
+            Sort::Name => view.sort_by_cached_key(|i| job::natural(&rows[*i].called(tab))),
             Sort::New => view.sort_by_cached_key(|i| job::natural(&rows[*i].shown)),
             Sort::Stand => view.sort_by_key(|i| rows[*i].stand()),
             Sort::Kind => view.sort_by_key(|i| rows[*i].item.info.kind),
@@ -968,7 +1001,7 @@ impl App {
     }
 
     pub fn modal_open(&self) -> bool {
-        self.setup.is_some() || self.inside.is_some() || self.names.is_some() || self.show_keys || self.network.open || self.records.is_some() || self.show_problems || self.closing
+        self.setup.is_some() || self.inside.is_some() || self.names.is_some() || self.show_keys || self.network.open || self.records.is_some() || self.show_problems || self.sure || self.closing
     }
 
     pub fn draw(&mut self, ui: &mut Ui) {
@@ -1007,6 +1040,7 @@ impl App {
         self.windows(&ctx);
         self.tour_show(&ctx);
         self.show_toasts(&ctx);
+        wmr_ui::widgets::focus_ring(&ctx);
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let r = ctx.content_rect().shrink(6.0);
             let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop")));
@@ -1112,6 +1146,30 @@ impl App {
     }
 
     fn windows(&mut self, ctx: &egui::Context) {
+        if self.sure {
+            let list = self.chosen();
+            let size: u64 = list.iter().map(|(_, i)| i.size).sum();
+            let mut done = false;
+            let m = egui::Modal::new(egui::Id::unique("sure")).show(ctx, |ui| {
+                ui.set_width(430.0);
+                ui.label(RichText::new(format!("Replace {} with new copies?", crate::bars::files(list.len()))).font(bold(14.0)));
+                ui.label(format!("To put chapters into a video, it is copied ({} in all) and the copy takes its place. Picture and sound stay the same, but this can't be undone.", wmr_panes::network::size(size)));
+                note(ui, "Only lists that surely fit are saved. For WittyMediaServer, “Inside the .wittyinfo file” does the same without touching your videos.");
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if primary(ui, "Find chapters and replace the videos", true).clicked() {
+                        done = true;
+                        self.preview.stop();
+                        self.start(Lane::Chapters);
+                        self.work.find_chapters(list.clone(), self.st.clone(), Some(self.into));
+                    }
+                    done |= ui.add(egui::Button::new("Cancel").min_size(vec2(0.0, 26.0))).clicked();
+                });
+            });
+            if done || m.should_close() {
+                self.sure = false;
+            }
+        }
         if let Some((dirs, n, mut keep)) = self.records.take() {
             let mut open = true;
             let m = egui::Modal::new(egui::Id::unique("records")).show(ctx, |ui| {
@@ -1123,7 +1181,7 @@ impl App {
                         wmr_ui::widgets::cut(ui, RichText::new(d.display().to_string()).size(11.0).color(colors(ui).faint));
                     }
                 });
-                ui.checkbox(&mut keep, "Do the same from now on, without asking");
+                wmr_ui::widgets::check(ui, &mut keep, "Do the same from now on, without asking");
                 ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                     let yes = primary(ui, "Add to history", true).clicked();
                     let no = ui.add(egui::Button::new("Leave them").min_size(vec2(0.0, 26.0))).clicked();

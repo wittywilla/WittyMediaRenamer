@@ -123,12 +123,17 @@ fn renames_and_puts_back() {
     until(&mut h, "planned again", |a| a.counts.ready > 0 && a.settled() && a.rows.iter().any(|r| r.stand() == Stand::Ready));
     let a = app(&mut h);
     assert_eq!(a.counts.odd, 3, "{:?}", a.rows.iter().map(|r| (&r.shown, &r.odd)).collect::<Vec<_>>());
-    let n = app(&mut h).counts.ready;
-    let label = format!("Rename {n} files");
-    h.get_by_label(&label).click();
+    // What is only guessed waits until it is asked for.
+    let (n, g) = (app(&mut h).counts.ready, app(&mut h).counts.guessed);
+    assert!(n > 0 && g > 0, "{n} {g}");
+    h.get_by_label(&format!("Rename {n} files"));
+    h.get_by_label(&format!("Guesses too ({g})")).click();
+    h.step();
+    h.step();
+    h.get_by_label(&format!("Rename {} files", n + g)).click();
     h.step();
     until(&mut h, "renamed", |a| a.rows.iter().filter(|r| r.stand() == Stand::Done).count() > 0 && !a.held_up());
-    let two = app(&mut h).rows.iter().find(|r| r.name.contains("S01E02")).unwrap().item.path.clone();
+    let two = app(&mut h).rows.iter().find(|r| r.item.name().contains("S01E02")).unwrap().item.path.clone();
     assert!(two.ends_with("Harbour Lights (2019) - S01E02 - The Second - Part 1.mkv"), "{two:?}");
     assert!(two.with_extension("en.srt").exists());
     assert_eq!(std::fs::read_to_string(&two).unwrap(), NAMES[1]);
@@ -404,6 +409,11 @@ fn keyboard_and_mouse() {
     press(&mut h, M::NONE, Key::Escape);
     assert!(!app(&mut h).show_keys);
 
+    // These names are only guessed: nothing is renamed until that is asked for.
+    press(&mut h, M::COMMAND, Key::Enter);
+    until(&mut h, "nothing done", |a| a.settled());
+    assert!(d.path().join("Amber (2001).mkv").exists());
+    app(&mut h).guesses_too = true;
     press(&mut h, M::COMMAND, Key::Enter);
     until(&mut h, "renamed", |a| a.settled() && a.counts.done > 0);
     assert!(d.path().join("Amber (2001)/Amber (2001).mkv").exists());

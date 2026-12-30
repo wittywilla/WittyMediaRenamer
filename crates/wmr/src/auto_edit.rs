@@ -174,7 +174,7 @@ fn words(ui: &mut Ui, name: &str, hint: &str, all: &mut Vec<String>, sign: char,
 fn range<T: egui::emath::Numeric>(ui: &mut Ui, names: [&str; 2], a: &mut Option<T>, b: &mut Option<T>, first: T, unit: &str) {
     for (v, name) in [(a, names[0]), (b, names[1])] {
         let mut on = v.is_some();
-        if ui.checkbox(&mut on, name).changed() {
+        if wmr_ui::widgets::check(ui, &mut on, name).changed() {
             *v = on.then_some(first);
         }
         if let Some(n) = v {
@@ -240,7 +240,7 @@ fn thing(ui: &mut Ui, d: &mut Do, presets: &[Preset]) {
         }
         Do::KeepSound { languages, unknown } | Do::KeepSubtitles { languages, unknown } => {
             words(ui, "Languages to keep", "en, fr", languages, ',', (rest - 112.0).max(60.0));
-            ui.checkbox(unknown, "Unknown too").on_hover_text("Tracks that don't say their language stay as well");
+            wmr_ui::widgets::check(ui, unknown, "Unknown too").on_hover_text("Tracks that don't say their language stay as well");
         }
         Do::DropSound { languages } | Do::DropSubtitles { languages } | Do::OrderSound { languages } | Do::OrderSubtitles { languages } => words(ui, "Languages", "en, fr", languages, ',', rest),
         Do::TakeSubtitlesOut { languages } => words(ui, "Languages to take out", "All", languages, ',', rest),
@@ -555,7 +555,7 @@ fn what(ui: &mut Ui, all: &mut Vec<Do>, presets: &[Preset]) {
 fn keep(ui: &mut Ui, f: &mut Flow) {
     ui.horizontal(|ui| {
         let mut on = f.keep.smaller_by.is_some();
-        if ui.checkbox(&mut on, "At least smaller by").changed() {
+        if wmr_ui::widgets::check(ui, &mut on, "Smaller by at least").changed() {
             f.keep.smaller_by = on.then_some(20.0);
         }
         if let Some(p) = &mut f.keep.smaller_by {
@@ -564,10 +564,10 @@ fn keep(ui: &mut Ui, f: &mut Flow) {
         }
     });
     if f.keep.smaller_by.is_none() {
-        ui.checkbox(&mut f.keep.not_larger, "Not larger than the original");
+        wmr_ui::widgets::check(ui, &mut f.keep.not_larger, "Not larger than the original");
     }
-    ui.checkbox(&mut f.keep.same_length, "As long as the original");
-    ui.checkbox(&mut f.keep.same_hdr, "HDR and Dolby Vision stay");
+    wmr_ui::widgets::check(ui, &mut f.keep.same_length, "As long as the original");
+    wmr_ui::widgets::check(ui, &mut f.keep.same_hdr, "HDR and Dolby Vision stay");
     ui.horizontal(|ui| {
         ui.label("Looked through for damage");
         segmented(ui, &mut f.keep.check, &[(Depth::None, "No", ""), (Depth::Quick, "Quickly", "Start, end, tracks and a few places"), (Depth::Full, "All of it", "Plays it through without showing it")]);

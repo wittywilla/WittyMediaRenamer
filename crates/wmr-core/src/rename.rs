@@ -22,16 +22,19 @@ pub enum Action {
     Copy,
     HardLink,
     SymLink,
+    /// Nothing is renamed: only the info is saved, for files that have the right names already.
+    Info,
 }
 
 impl Action {
-    pub const ALL: [Action; 4] = [Action::Move, Action::Copy, Action::HardLink, Action::SymLink];
+    pub const ALL: [Action; 5] = [Action::Move, Action::Copy, Action::HardLink, Action::SymLink, Action::Info];
     pub fn label(self) -> &'static str {
         match self {
             Action::Move => "Rename / move",
             Action::Copy => "Copy",
             Action::HardLink => "Hard link",
             Action::SymLink => "Symbolic link",
+            Action::Info => "Only save info",
         }
     }
 }
@@ -601,6 +604,7 @@ fn put(action: Action, from: &Path, to: &Path, id: &str) -> io::Result<()> {
         Action::HardLink | Action::SymLink if is_folder(from) => {
             Err(io::Error::new(io::ErrorKind::Unsupported, "a folder isn't linked: choose move or copy"))
         }
+        Action::Info => Err(io::Error::new(io::ErrorKind::Unsupported, "only the info was asked for, so nothing is renamed")),
         Action::HardLink => std::fs::hard_link(from, to),
         #[cfg(unix)]
         Action::SymLink => std::os::unix::fs::symlink(from, to),

@@ -39,7 +39,9 @@ pub fn chapters_into(m: Mode) -> (bool, bool) {
     match m {
         Mode::Witty => (true, false),
         Mode::Both => (true, true),
-        Mode::Standard | Mode::None => (false, true),
+        Mode::Standard => (false, true),
+        // Nothing was asked for, so nothing is chosen: least of all what changes a video.
+        Mode::None => (false, false),
     }
 }
 
@@ -196,15 +198,20 @@ impl App {
         }
     }
 
+    /// What it leaves behind, when that can't be taken back or won't be seen elsewhere.
+    fn save_warns(&self) -> bool {
+        self.tab == Tab::Chapters && self.into.1
+    }
+
     /// What the main button of this page will leave behind.
     pub fn will_save(&self) -> String {
         let mode = self.st.metadata;
         match self.tab {
-            Tab::Subtitles => format!("Subtitles are saved {}. Your videos aren't changed.", Kept::with(mode).label()),
+            Tab::Subtitles => format!("Subtitles are saved {}. Your videos aren't changed.{}", Kept::with(mode).label(), if mode == Mode::Witty { " Only WittyMediaServer reads them there: for other players choose “Both”." } else { "" }),
             Tab::Chapters => match self.into {
                 (true, false) => "Chapters are saved inside the .wittyinfo file. Your videos aren't changed.".into(),
-                (false, true) => "Chapters are saved in the video itself, by making a new copy of it that takes its place.".into(),
-                (true, true) => "Chapters are saved inside the .wittyinfo file, and in the video itself by making a new copy of it.".into(),
+                (false, true) => "Your videos are replaced by new copies with the chapters inside. This can't be undone.".into(),
+                (true, true) => "Into the .wittyinfo file, and your videos are replaced by new copies with the chapters inside. This can't be undone.".into(),
                 (false, false) => "Choose where chapters are saved.".into(),
             },
             Tab::Convert => "A new video is made for each file. Your originals stay as they are.".into(),
@@ -212,6 +219,7 @@ impl App {
                 let name = match self.action {
                     Action::Move => "Each file gets its new name",
                     Action::Copy => "Each file is copied under its new name",
+                    Action::Info => "No file is renamed",
                     _ => "Each file gets a link with its new name",
                 };
                 let mut inside = vec!["info".to_owned()];
@@ -235,9 +243,14 @@ impl App {
         let k = colors(ui);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            ui.label(RichText::new("What will be saved").font(bold(11.5)).color(k.accent_text));
+            let warn = self.save_warns();
+            if warn {
+                let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
+                icon(ui.painter(), r, Icon::Warn, k.warn);
+            }
+            ui.label(RichText::new("What will happen:").font(bold(12.0)).color(k.dim));
             let s = self.will_save();
-            cut(ui, RichText::new(&s).size(11.5).color(k.text)).on_hover_text(&s);
+            cut(ui, RichText::new(&s).size(12.5).color(if warn { k.warn } else { k.text })).on_hover_text(&s);
         });
     }
 

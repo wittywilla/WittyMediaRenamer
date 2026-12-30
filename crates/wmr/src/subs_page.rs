@@ -161,7 +161,7 @@ fn sample(ui: &mut Ui, l: &Look, text: &str) {
 fn look_pick(ui: &mut Ui, look: &mut Option<Look>, text: &str) -> bool {
     let was = look.clone();
     let mut own = look.is_some();
-    ui.checkbox(&mut own, "Save my own look with the subtitles");
+    wmr_ui::widgets::check(ui, &mut own, "Save my own look with the subtitles");
     note(ui, "Kept inside the .wittyinfo file, for WittyMediaServer. Other players use their own settings.");
     if own != look.is_some() {
         *look = own.then(Look::default);
@@ -185,8 +185,8 @@ fn look_pick(ui: &mut Ui, look: &mut Option<Look>, text: &str) -> bool {
                     }
                 });
                 named(&r.response, "Letters");
-                ui.checkbox(&mut l.bold, "Bold");
-                ui.checkbox(&mut l.italic, "Slanted");
+                wmr_ui::widgets::check(ui, &mut l.bold, "Bold");
+                wmr_ui::widgets::check(ui, &mut l.italic, "Italic");
             });
             ui.end_row();
             ui.label("Colors");
@@ -201,7 +201,7 @@ fn look_pick(ui: &mut Ui, look: &mut Option<Look>, text: &str) -> bool {
             slide(ui, "Box behind", &mut l.background_opacity, 0.0, 1.0);
             slide(ui, "How high up", &mut l.height, 0.0, 1.0);
             ui.label("");
-            ui.checkbox(&mut l.shadow, "Shadow");
+            wmr_ui::widgets::check(ui, &mut l.shadow, "Shadow");
             ui.end_row();
         });
     }
@@ -245,8 +245,7 @@ fn watch_button(ui: &mut Ui, on: bool, can: bool) -> bool {
 impl App {
     /// The files this page works on.
     fn sub_rows(&self) -> Vec<usize> {
-        let many = self.sel.len() > 1;
-        (0..self.rows.len()).filter(|i| is_video(&self.rows[*i]) && if many { self.sel.contains(&self.rows[*i].id) } else { self.rows[*i].item.picked }).collect()
+        (0..self.rows.len()).filter(|i| is_video(&self.rows[*i]) && self.takes(&self.rows[*i])).collect()
     }
 
     fn sub_list(&self) -> Vec<(Id, Arc<wmr_core::job::Item>)> {
@@ -425,7 +424,7 @@ impl App {
         let free = !self.held_up();
         if self.rows[i].slots.is_empty() {
             let bad = self.rows[i].sub_note.as_ref().and_then(|n| n.as_ref().err()).cloned();
-            note(ui, bad.as_deref().unwrap_or("Press “Find subtitles” below. What is found is shown here first, so you can read it through before it is saved."));
+            note(ui, bad.as_deref().unwrap_or("Not searched yet. What is found is shown here first, so you can read it before it is saved."));
         }
         let watched = self.watch.as_ref().filter(|w| w.id == id).map(|w| w.key.clone());
         let on = Shown { key: watched.as_deref(), can: self.preview.has_player() };
@@ -651,7 +650,7 @@ fn card(ui: &mut Ui, n: usize, s: &mut Slot, all: &[Sub], free: bool, on: Shown<
                     }
                 });
                 ui.horizontal(|ui| {
-                    ui.checkbox(&mut s.take, "Save this one");
+                    wmr_ui::widgets::check(ui, &mut s.take, "Save this one");
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if s.another {
                             if ui.button("Leave it out").clicked() {
@@ -685,7 +684,7 @@ fn saved_card(ui: &mut Ui, now: &mut Saved, was: &Saved, free: bool, on: Shown<'
             asked = Some(if shown { Asked::Unwatch } else { Asked::Watch(now.file.clone(), None, 0.0) });
         }
         ui.horizontal(|ui| {
-            ui.checkbox(&mut now.default, "Show this one first").on_hover_text("When there are several in this language");
+            wmr_ui::widgets::check(ui, &mut now.default, "Show this one first").on_hover_text("When there are several in this language");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.add_enabled(free, egui::Button::new(if now == was { "Give it the look below" } else { "Save changes" })).clicked() {
                     asked = Some(Asked::Adjust(now.file.clone(), now.timing, now.default));

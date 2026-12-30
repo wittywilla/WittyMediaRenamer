@@ -304,11 +304,11 @@ fn groups(ctx: &egui::Context) -> [(&'static str, Lines); 3] {
         ("Delete".into(), "Take off the list. The file stays"),
     ];
     let rest = vec![
-        (c(Key::Enter), "Rename, get, save or convert"),
-        (c(Key::Z), "Put the last rename back"),
-        (c(Key::L), "Look up titles"),
+        (c(Key::Enter), "Press the main button of the page"),
+        (c(Key::Z), "Undo the last rename"),
+        (c(Key::L), "Search online for titles"),
         (c(Key::F), "Find"),
-        (format!("{} to {}", c(Key::Num1), c(Key::Num6)), "Go to a page"),
+        (format!("{} to {}", c(Key::Num1), c(Key::Num7)), "Go to a page"),
         ("Ctrl+Tab".into(), "Next page"),
         (c(Key::Comma), "Preferences"),
         ("F1".into(), "This list"),

@@ -321,7 +321,7 @@ impl Network {
             });
             s.port = e.port.trim().parse().unwrap_or(0);
             if matches!(s.scheme, Scheme::Ftps | Scheme::Davs) {
-                field(ui, "Certificate", |ui| ui.checkbox(&mut s.any_certificate, "Accept one nobody vouches for"));
+                field(ui, "Certificate", |ui| wmr_ui::widgets::check(ui, &mut s.any_certificate, "Accept a self-signed certificate"));
                 if s.any_certificate {
                     note(ui, "Common on a NAS at home. The connection is encrypted, but the app can't tell whether it is really your server.");
                 }

@@ -28,14 +28,14 @@ struct Cols {
 pub fn word(r: &Row) -> &'static str {
     match r.stand() {
         Stand::Failed => "Failed",
-        Stand::Doubt => "Odd data",
+        Stand::Doubt => "Suspicious data",
         Stand::Blocked if r.clash.is_some() => "Name taken",
         Stand::Blocked => "No name",
         Stand::Choose => "Which one?",
         Stand::Looking => "Searching",
         Stand::Read => "A guess",
         Stand::Ready => "Ready",
-        Stand::Right => "Right already",
+        Stand::Right => "Already correct",
         Stand::Done => "Renamed",
     }
 }
@@ -203,7 +203,7 @@ impl App {
         let second = match self.listed() {
             Tab::Subtitles => "Subtitles",
             Tab::Chapters => "Chapters",
-            Tab::Convert => "Saves",
+            Tab::Convert => "Space saved",
             _ if self.laid == Shape::Wide => "New name, with its folders",
             _ => "New name",
         };
@@ -258,7 +258,7 @@ impl App {
         let resp = ui.interact(r, ui.scope_id().with(("row", id)), Sense::click());
         let (stand, on) = (row.stand(), self.sel.contains(&id));
         let tab_of = self.listed();
-        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, on, if tab_of == Tab::Rename { format!("{}, {}: {}", row.name, row.says(), row.shown) } else { format!("{}, {}", row.name, self.tells(row, k, k.faint).0) }));
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, on, if tab_of == Tab::Rename { format!("{}, {}: {}", row.name, row.says(), row.shown) } else { format!("{}, {}", row.called(tab_of), self.tells(row, k, k.faint).0) }));
         let p = ui.painter();
         let c = self.cols(r.width());
         let part = |a: f32, b: f32| Rect::from_min_max(pos2(r.left() + a, r.top()), pos2(r.left() + b, r.bottom()));
@@ -279,6 +279,8 @@ impl App {
         let picked = row.item.picked;
         let t = Rect::from_center_size(r.left_center() + vec2(c.tick, 0.0), vec2(14.0, 14.0));
         icon(p, t, Icon::Tick(picked), if picked { k.accent } else { k.faint });
+        let box_ = ui.interact(t.expand(4.0), ui.scope_id().with(("tick", id)), Sense::hover());
+        box_.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, picked, format!("Use {}", row.name)));
         let (pic, col) = mark(row, k);
         // On the lilac of a selected row the faintest color can't be read.
         let faint = if on { k.dim } else { k.faint };
@@ -292,7 +294,7 @@ impl App {
         };
         let put = |x: f32, s: &str, c: Color32, w: f32| lay(x, text(ui, s, font(12.0), c, w), c);
         let tab = self.listed();
-        lay(c.name.0 + 6.0, text(ui, &row.name, names.clone(), if tab == Tab::Rename { k.dim } else { fade }, c.name.1 - c.name.0 - 12.0), k.dim);
+        lay(c.name.0 + 6.0, text(ui, &row.called(tab), names.clone(), if tab == Tab::Rename { k.dim } else { fade }, c.name.1 - c.name.0 - 12.0), k.dim);
         let (mid, room) = (c.new.0 + 6.0, c.new.1 - c.new.0 - 12.0);
         match tab {
             Tab::Rename => match stand {
@@ -398,10 +400,10 @@ impl App {
         let ids = self.sel.clone();
         let many = ids.len();
         let free = !self.held_up();
-        if ui.add_enabled(free, egui::Button::new(if many > 1 { format!("Look up {many} files") } else { "Look it up".into() })).clicked() {
+        if ui.add_enabled(free, egui::Button::new(if many > 1 { format!("Search online for {many} files") } else { "Search online".into() })).clicked() {
             self.look_up(false);
         }
-        if ui.add_enabled(free, egui::Button::new("Copy parts out of the video…")).clicked() {
+        if ui.add_enabled(free, egui::Button::new("Extract subtitles, covers and more…")).clicked() {
             self.look_inside(false);
         }
         if self.rows.iter().any(|r| ids.contains(&r.id) && !r.doubts.is_empty() && !r.allowed) && ui.button("Use the odd data anyway").clicked() {

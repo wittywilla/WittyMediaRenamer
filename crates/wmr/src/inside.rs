@@ -146,7 +146,7 @@ impl App {
                         let mut all = on == of.len();
                         ui.horizontal(|ui| {
                             let total: usize = of.iter().map(|(_, l)| l.0).sum();
-                            if ui.checkbox(&mut all, RichText::new(what.label()).font(bold(12.5))).changed() {
+                            if wmr_ui::widgets::check(ui, &mut all, RichText::new(what.label()).font(bold(12.5))).changed() {
                                 for (k, _) in &of {
                                     if w.is_on(k) != all && !w.turned.remove(*k) {
                                         w.turned.insert((*k).clone());
@@ -172,7 +172,7 @@ impl App {
                                 (true, false) => format!("{lang}  {}", l.2),
                                 _ => format!("{lang} {}", l.0),
                             };
-                            if ui.checkbox(&mut on, text).changed() && !w.turned.remove(key) {
+                            if wmr_ui::widgets::check(ui, &mut on, text).changed() && !w.turned.remove(key) {
                                 w.turned.insert(key.clone());
                             }
                         };

@@ -129,12 +129,12 @@ impl App {
 
     fn details_ticks(&mut self, ui: &mut Ui) {
         ui.add_enabled_ui(self.st.metadata != Mode::None, |ui| {
-            if ui.checkbox(&mut self.st.artwork, "Pictures").on_hover_text("Posters and other pictures: inside the .wittyinfo file, or as files of their own for other servers").changed() {
+            if wmr_ui::widgets::check(ui, &mut self.st.artwork, "Pictures").on_hover_text("Posters and other pictures: inside the .wittyinfo file, or as files of their own for other servers").changed() {
                 self.changed();
             }
             let mut all = self.st.everything();
             let about = "Networks and studios with their logos, titles in every language, and what each service calls it. Kept inside the .wittyinfo file, for titles searched from now on";
-            if ui.checkbox(&mut all, "Logos and other names").on_hover_text(about).changed() {
+            if wmr_ui::widgets::check(ui, &mut all, "Logos and other names").on_hover_text(about).changed() {
                 self.st.set_everything(all);
                 self.changed();
             }
@@ -218,7 +218,7 @@ impl App {
 
     /// Whether names keep the video format they had.
     fn format_tick(&mut self, ui: &mut Ui) {
-        if ui.checkbox(&mut self.st.keep_format, "Video format").on_hover_text("Keep x264, x265 or HEVC in the name, as the old one writes it").changed() {
+        if wmr_ui::widgets::check(ui, &mut self.st.keep_format, "Video format").on_hover_text("Keep x264, x265 or HEVC in the name, as the old one writes it").changed() {
             self.changed();
         }
     }
@@ -234,20 +234,43 @@ impl App {
 
     fn pauses(&self, ui: &mut Ui) {
         if self.wait.as_secs() > 0 {
-            ui.colored_label(colors(ui).faint, format!("+ {} of pauses", took(self.wait))).on_hover_text("Short rests between files, so that the drive or server keeps up. Preferences → Pace changes them");
+            ui.colored_label(colors(ui).faint, format!("+ {} of pauses", took(self.wait))).on_hover_text("Short rests between files, so that the drive or server keeps up. Preferences → Pauses changes them");
         }
     }
 
     /// What the main button of the page says, and whether it can be pressed.
     fn rename_words(&self) -> (String, bool, usize) {
-        let n = self.counts.ready;
+        let guess = |r: &crate::app::Row| r.stand() == crate::app::Stand::Read;
+        let n = if self.narrowed() {
+            self.rows.iter().filter(|r| self.takes(r) && r.fits(self.action) && (self.guesses_too || !guess(r))).count()
+        } else {
+            self.counts.ready + if self.guesses_too { self.counts.guessed } else { 0 }
+        };
         let on = n > 0 && !self.held_up() && !self.is_busy(Lane::Match) && !self.is_busy(Lane::Plan);
         let verb = match self.action {
             Action::Move => "Rename",
             Action::Copy => "Copy",
+            Action::Info => "Save info for",
             _ => "Link",
         };
-        (format!("{verb} {}", files(n)), on, self.counts.ticked.saturating_sub(n + self.counts.right + self.counts.done))
+        let c = &self.counts;
+        let left = if self.narrowed() { 0 } else { c.ticked.saturating_sub(c.ready + c.guessed + c.right + c.done) };
+        let on = on && (self.action != Action::Info || self.st.metadata != Mode::None);
+        // Nothing to do is no number.
+        let text = if n == 0 { format!("{verb} files") } else { format!("{verb} {}", files(n)) };
+        (text, on, left)
+    }
+
+    /// Which files the main button takes, where that isn't plain from the ticks.
+    fn reach(&mut self, ui: &mut Ui) {
+        if self.sel.len() > 1 {
+            let text = format!("Only the {} selected", thousands(self.sel.len()));
+            wmr_ui::widgets::check(ui, &mut self.only_sel, text).on_hover_text("Otherwise every ticked file is used");
+        }
+        if self.tab == Tab::Rename && self.counts.guessed > 0 {
+            let text = format!("Guesses too ({})", thousands(self.counts.guessed));
+            wmr_ui::widgets::check(ui, &mut self.guesses_too, text).on_hover_text("Names made only from the old file name, without searching online. They may be wrong");
+        }
     }
 
     fn rename_bar(&mut self, ui: &mut Ui) {
@@ -268,9 +291,10 @@ impl App {
                 self.details(ui);
                 self.format_tick(ui);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if primary(ui, &name, on).clicked() || (go && on) {
+                    if primary(ui, &name, on).on_disabled_hover_text("Search online first, or tick “Guesses too”").clicked() || (go && on) {
                         self.rename();
                     }
+                    self.reach(ui);
                     if left > 0 {
                         cut(ui, RichText::new(format!("{} ticked but held back", thousands(left))).size(11.5).color(k.warn));
                     }
@@ -321,6 +345,7 @@ impl App {
             ui.horizontal(|ui| {
                 self.details(ui);
                 self.format_tick(ui);
+                self.reach(ui);
             });
             return;
         }
@@ -369,7 +394,7 @@ impl App {
     }
 
     pub fn many(&self) -> usize {
-        if self.sel.len() > 1 { self.sel.len() } else { self.counts.ticked }
+        if self.narrowed() { self.sel.len() } else { self.counts.ticked }
     }
 
     fn chapters_bar(&mut self, ui: &mut Ui) {
@@ -377,25 +402,28 @@ impl App {
         let k = colors(ui);
         let (n, free) = (self.many(), !self.held_up());
         ui.horizontal(|ui| {
-            ui.colored_label(k.dim, "Save them");
-            ui.checkbox(&mut self.into.0, "Inside the .wittyinfo file").on_hover_text("Chapters and the parts to skip, for WittyMediaServer. The video isn't touched");
-            ui.checkbox(&mut self.into.1, "In the video itself").on_hover_text("For every other player. The video is copied into a new file with the chapters, which then takes its place");
+            ui.colored_label(k.dim, "Save chapters");
+            wmr_ui::widgets::check(ui, &mut self.into.0, "Inside the .wittyinfo file").on_hover_text("Chapters and the parts to skip, for WittyMediaServer. The video isn't touched");
+            wmr_ui::widgets::check(ui, &mut self.into.1, "In the video itself").on_hover_text("For every other player. The video is copied into a new file with the chapters, which then takes its place");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let on = free && n > 0;
                 let can = on && (self.into.0 || self.into.1);
-                if primary(ui, &format!("Find and save for {}", files(n)), can).on_hover_text("Saves only lists that are known to fit this copy. Others wait for you").clicked() || (go && can) {
+                let text = if self.into.1 { format!("Find and replace {} videos…", thousands(n)) } else { format!("Find and save for {}", files(n)) };
+                if primary(ui, &text, can).on_hover_text("Saves only lists that are known to fit this copy. Others wait for you").clicked() || (go && can) {
                     if self.into.1 {
-                        self.preview.stop();
+                        self.sure = true;
+                    } else {
+                        let list = self.chosen();
+                        self.start(Lane::Chapters);
+                        self.work.find_chapters(list, self.st.clone(), Some(self.into));
                     }
-                    let list = self.chosen();
-                    self.start(Lane::Chapters);
-                    self.work.find_chapters(list, self.st.clone(), Some(self.into));
                 }
                 if ui.add_enabled(on, egui::Button::new("Search first").min_size(vec2(0.0, 26.0))).clicked() {
                     let list = self.chosen();
                     self.start(Lane::Chapters);
                     self.work.find_chapters(list, self.st.clone(), None);
                 }
+                self.reach(ui);
             });
         });
         self.save_line(ui);
@@ -441,15 +469,15 @@ impl App {
             self.details(ui);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 // One that waits has to be settled first, or its file would be forgotten.
-                let many = self.sel.len() > 1;
-                let waits = self.counts.held > 0 && self.rows.iter().any(|r| r.held.is_some() && if many { self.sel.contains(&r.id) } else { r.item.picked });
+                let waits = self.counts.held > 0 && self.rows.iter().any(|r| r.held.is_some() && self.takes(r));
                 let can = free && n > 0 && self.preset < self.presets.len() && !waits;
                 if primary(ui, &format!("Convert {}", files(n)), can).on_hover_text("Makes new files. The old ones stay").on_disabled_hover_text(if waits { "First say what becomes of the files that are held back" } else { "Nothing to convert, or something else is running" }).clicked() || (go && can) {
                     self.look_inside(true);
                 }
-                if ui.add_enabled(free && n > 0, egui::Button::new("Copy parts out…").min_size(vec2(0.0, 26.0))).on_hover_text("Subtitles, chapters, covers, fonts, sound tracks and tags, saved as files. Nothing is converted").clicked() {
+                if ui.add_enabled(free && n > 0, egui::Button::new("Extract parts…").min_size(vec2(0.0, 26.0))).on_hover_text("Subtitles, chapters, covers, fonts, sound tracks and tags, saved as files. Nothing is converted").clicked() {
                     self.look_inside(false);
                 }
+                self.reach(ui);
                 if ui.available_width() > 90.0 {
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         ui.separator();
@@ -490,7 +518,7 @@ impl App {
                 ui.colored_label(k.dim, format!("{} renamed so far", files(self.past_all.max(0) as usize)));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let n = self.past_sel.as_ref().map_or(0, |b| self.past.iter().filter(|p| p.batch == *b && !p.undone).count());
-                    let text = if n == 0 { "Put names back".to_owned() } else { format!("Put {} back", files(n)) };
+                    let text = if n == 0 { "Undo a rename".to_owned() } else { format!("Undo: old names for {}", files(n)) };
                     if primary(ui, &text, n > 0 && !self.held_up()).on_hover_text("All that were renamed together").clicked() || (go && n > 0 && !self.held_up()) {
                         undo = self.past_sel.clone();
                     }
@@ -513,7 +541,7 @@ impl App {
         }
         if self.past.is_empty() {
             ui.add_space(14.0);
-            ui.vertical_centered(|ui| ui.colored_label(k.faint, if self.past_find.is_empty() { "Nothing was renamed yet" } else { "Nothing with those words" }));
+            ui.vertical_centered(|ui| ui.colored_label(k.faint, if self.past_find.is_empty() { "Everything you rename is listed here. Select it and press Undo to get the old names back" } else { "Nothing with those words" }));
             return;
         }
         ui.spacing_mut().item_spacing.y = 0.0;

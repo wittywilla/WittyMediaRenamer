@@ -239,6 +239,7 @@ fn the_foot_of_by_title_fits() {
         for folder in ["", "/Volumes/Archive/A long name for a folder"] {
             let (_d, mut h) = open(vec2(w, 700.0), false, Some(Layout::Titles));
             app(&mut h).st.output = folder.into();
+            app(&mut h).guesses_too = true;
             (0..4).for_each(|_| h.step());
             let end = h.get_by_label("Rename 4 files").rect().left();
             let last = h.query_by_label("Logos and other names").unwrap_or_else(|| h.get_by_label("More to save")).rect();

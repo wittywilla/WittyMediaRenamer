@@ -15,6 +15,37 @@ pub fn primary(ui: &mut Ui, text: &str, on: bool) -> Response {
     ui.add_enabled(on, egui::Button::new(t).fill(fill).min_size(vec2(0.0, 26.0)))
 }
 
+/// With an edge around the box or ring, so that an empty one is seen.
+fn edged(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> Response) -> Response {
+    let k = colors(ui);
+    ui.scope(|ui| {
+        let w = &mut ui.visuals_mut().widgets.inactive;
+        w.bg_fill = k.bg;
+        w.bg_stroke = Stroke::new(1.0, k.faint);
+        add(ui)
+    })
+    .inner
+}
+
+pub fn check<'a>(ui: &mut Ui, on: &'a mut bool, label: impl egui::IntoAtoms<'a>) -> Response {
+    edged(ui, |ui| ui.checkbox(on, label))
+}
+
+pub fn choice<'a>(ui: &mut Ui, on: bool, label: impl egui::IntoAtoms<'a>) -> Response {
+    edged(ui, |ui| ui.radio(on, label))
+}
+
+/// A ring around what the keyboard is on, drawn over whatever it is.
+pub fn focus_ring(ctx: &egui::Context) {
+    if ctx.text_edit_focused() {
+        return;
+    }
+    let Some(r) = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)) else { return };
+    let k = if ctx.global_style().visuals.dark_mode { crate::theme::DARK } else { crate::theme::LIGHT };
+    let p = ctx.layer_painter(r.layer_id);
+    p.rect_stroke(r.interact_rect.expand(2.0), 6.0, Stroke::new(2.0, k.text), StrokeKind::Outside);
+}
+
 /// A picture to press, named on hover and to screen readers.
 pub fn icon_button(ui: &mut Ui, i: Icon, name: &str) -> Response {
     icon_button_in(ui, i, name, None)
@@ -139,10 +170,12 @@ pub fn secret(ui: &mut Ui, id: &str, text: &mut String, hint: &str, width: f32) 
 
 /// A short word in a colored frame.
 pub fn badge(ui: &mut Ui, text: &str, color: Color32) -> Response {
-    let g = ui.painter().layout_no_wrap(text.to_owned(), font(10.5), color);
+    // On a light ground the word itself is dark: the color is around it.
+    let ink = if ui.visuals().dark_mode { color } else { colors(ui).text };
+    let g = ui.painter().layout_no_wrap(text.to_owned(), font(11.0), ink);
     let (r, resp) = ui.allocate_exact_size(g.size() + vec2(10.0, 4.0), Sense::hover());
-    ui.painter().rect_filled(r, CornerRadius::same(4), color.gamma_multiply(0.14));
-    ui.painter().galley(r.center() - g.size() / 2.0, g, color);
+    ui.painter().rect_filled(r, CornerRadius::same(4), color.gamma_multiply(if ui.visuals().dark_mode { 0.14 } else { 0.24 }));
+    ui.painter().galley(r.center() - g.size() / 2.0, g, ink);
     resp
 }
 

@@ -261,7 +261,10 @@ fn savings_and_held_files() {
             until(&mut h, "kept", |a| a.settled() && a.counts.held == 2);
             assert!(d.path().join("0 new.mkv").exists() && !d.path().join("0 (check this).mkv").exists());
             assert_eq!(app(&mut h).rows[0].conv, Some(Ok(1.0)));
-            h.get_by_label("Discard all").click();
+            h.get_by_label("Delete 2 new files…").click();
+            h.step();
+            h.step();
+            h.get_by_label("Delete 2 files").click();
             until(&mut h, "discarded", |a| a.settled() && a.counts.held == 0);
             assert!(!d.path().join("2 (check this).mkv").exists() && !d.path().join("2 new.mkv").exists());
             assert!(names.iter().all(|n| d.path().join(n).exists()));
@@ -389,7 +392,7 @@ fn a_renamed_file_is_shown_by_its_new_name() {
         app(&mut h).rename();
         until(&mut h, "renamed", |a| a.rows.iter().all(|r| r.stand() == Stand::Done) && a.settled());
         let a = app(&mut h);
-        assert!(a.rows.iter().all(|r| r.name.starts_with("Harbour Lights (2019) - S01E0") && r.item.path.exists()));
+        assert!(a.rows.iter().all(|r| r.shown.contains("Harbour Lights (2019) - S01E0") && r.called(Tab::Subtitles).starts_with("Harbour Lights (2019) - S01E0") && r.name.starts_with("harbour") && r.item.path.exists()));
         let i = a.rows.iter().position(|r| r.item.path == one).unwrap();
         assert!(a.rows[i].says().starts_with("Renamed, but") && a.has_problems());
         assert_eq!(a.rows.iter().filter(|r| r.lacks.is_some()).count(), 1);
