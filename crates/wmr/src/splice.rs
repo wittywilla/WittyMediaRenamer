@@ -1,6 +1,6 @@
 //! Under the compact list: the chosen file, with its old name taken apart and joined to its new one.
 
-use eframe::egui::{self, Align, Color32, FontId, Layout, Rect, RichText, ScrollArea, Sense, Shape, Stroke, Ui, UiBuilder, epaint::CubicBezierShape, pos2, vec2};
+use eframe::egui::{self, Align, Color32, FontId, Layout, Rect, RichText, ScrollArea, Sense, Stroke, Ui, UiBuilder, epaint::CubicBezierShape, pos2, vec2};
 use wmr_core::job;
 use wmr_core::lookup::Found;
 use wmr_core::model::{Info, Kind};
@@ -257,16 +257,6 @@ fn boxes(ui: &Ui, parts: &[Part], left: f32, y: f32, room: f32, old: bool, k: &C
     }).collect()
 }
 
-/// Buttons that are there without asking for attention.
-pub fn quiet(ui: &mut Ui) {
-    let k = colors(ui);
-    let w = &mut ui.visuals_mut().widgets;
-    w.inactive.weak_bg_fill = k.raised;
-    for x in [&mut w.inactive, &mut w.hovered, &mut w.open] {
-        x.bg_stroke = Stroke::new(1.0, k.line);
-    }
-}
-
 impl App {
     /// Plays or pauses the chosen file, and opens the player for it where that isn't always in sight.
     pub fn play(&mut self) {
@@ -292,11 +282,11 @@ impl App {
         let own = spine(row);
         let p = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
         if r.width() < 40.0 {
-            p.rect_filled(r, 2.0, own.lerp_to_gamma(Color32::BLACK, 0.35));
+            p.rect_filled(r, 2.0, own.lerp_to_gamma(Color32::BLACK, 0.25));
             return;
         }
-        p.rect_filled(r, 5.0, own.lerp_to_gamma(Color32::BLACK, 0.55));
-        p.circle_filled(r.right_bottom() - vec2(r.width() * 0.2, r.height() * 0.1), r.width() * 0.45, own.lerp_to_gamma(Color32::BLACK, 0.35));
+        p.rect_filled(r, 5.0, own.lerp_to_gamma(Color32::BLACK, 0.5));
+        p.circle_filled(r.right_bottom() - vec2(r.width() * 0.2, r.height() * 0.1), r.width() * 0.45, own.lerp_to_gamma(Color32::BLACK, 0.25));
         let mut j = egui::text::LayoutJob::simple(title_of(row).to_owned(), bold((r.width() / 7.0).clamp(11.0, 17.0)), Color32::WHITE, r.width() - 16.0);
         j.wrap.max_rows = 5;
         p.galley(r.min + vec2(9.0, 9.0), p.layout_job(j), Color32::WHITE);
@@ -308,7 +298,6 @@ impl App {
         let all = ui.max_rect();
         // What is in the columns doesn't say how high the panel is.
         ui.allocate_rect(all, Sense::hover());
-        quiet(ui);
         let mut head = ui.new_child(UiBuilder::new().id_salt("dock-head").max_rect(Rect::from_min_size(all.min + vec2(10.0, 4.0), vec2(all.width() - 20.0, 26.0))).layout(Layout::left_to_right(Align::Center)));
         let Some(i) = self.current() else {
             head.colored_label(k.dim, "Select a file to see and change what it is");
@@ -353,7 +342,7 @@ impl App {
                 }
             }
             Tab::Rename => {
-                let facts = (rest * 0.36).clamp(270.0, 420.0);
+                let facts = (rest * 0.36).clamp(292.0, 420.0);
                 cols.extend([(6, rest - facts), (7, facts)]);
             }
             _ => cols.push((5, rest)),
@@ -467,8 +456,9 @@ impl App {
         for b in old.iter().zip(&j.old).filter(|x| x.1.to.is_none()).map(|x| x.0) {
             icon(&p, Rect::from_center_size(pos2(b.center().x, b.bottom() + 6.0), vec2(10.0, 10.0)), Icon::Cross, k.faint);
         }
-        let from = row.item.found.as_ref().map_or("added".to_owned(), |f| format!("from {}", f.source.label()));
+        let from = row.item.found.as_ref().map_or("added".to_owned(), |f| format!("added from {}", f.source.label()));
         let said;
+        let mut room = r.width();
         if j.new.is_empty() {
             let (_, c) = crate::table::mark(row, k);
             said = row.says();
@@ -483,17 +473,13 @@ impl App {
                     p.add(CubicBezierShape::from_points_stroke([a, a + bend, b - bend, b], false, Color32::TRANSPARENT, Stroke::new(1.5, k.edge)));
                 }
             }
-            let dots: Vec<_> = new.iter().zip(&j.new).filter(|x| x.1.to.is_none()).map(|x| x.0.center_top() - vec2(0.0, (deep * 0.24).clamp(6.0, 14.0))).collect();
-            for d in &dots {
-                p.vline(d.x, d.y..=y1, Stroke::new(1.5, k.accent_text));
-                p.add(Shape::circle_filled(*d, 3.5, k.accent_text));
-            }
-            if let Some(at) = dots.last() {
-                let g = p.layout_no_wrap(from.clone(), font(12.0), k.accent_text);
-                let x = if at.x + 9.0 + g.size().x <= r.right() { at.x + 9.0 } else { at.x - 9.0 - g.size().x };
-                let b = Rect::from_min_size(pos2(x, at.y - g.size().y / 2.0), g.size());
-                p.rect_filled(b.expand(1.0), 0.0, k.tile);
-                p.galley(b.min, g, k.accent_text);
+            // In the color of what it is about, beside it or below it.
+            if j.new.iter().any(|x| x.to.is_none()) {
+                let g = p.layout_no_wrap(from.clone(), font(13.0), k.accent_text);
+                let end = new.last().map_or(r.left(), |b| b.right()) + 14.0;
+                let at = if end + g.size().x <= r.right() { pos2(end, y1 + (TALL - g.size().y) / 2.0) } else { pos2(r.right() - g.size().x, y1 + TALL + 7.0) };
+                room = if at.y > y1 + TALL { room - g.size().x - 12.0 } else { room };
+                p.galley(at, g, k.accent_text);
             }
             let below = match stand {
                 Stand::Right => "This name is right already".to_owned(),
@@ -502,7 +488,7 @@ impl App {
                 _ => format!("in the folder {dirs}"),
             };
             let c = if matches!(stand, Stand::Choose | Stand::Doubt) { k.warn } else { k.dim };
-            p.galley(pos2(r.left(), y1 + TALL + 7.0), text(ui, &below, font(13.0), c, r.width()), c);
+            p.galley(pos2(r.left(), y1 + TALL + 7.0), text(ui, &below, font(13.0), c, room), c);
             said = format!("New name: {shown}, {from}");
         }
         let resp = ui.interact(r, ui.scope_id().with("names"), Sense::hover());
@@ -536,6 +522,7 @@ impl App {
             self.others(ui, i, true, k);
         }
         ui.horizontal(|ui| {
+            ui.spacing_mut().button_padding.x = 9.0;
             if crate::subs_page::is_video(&self.rows[i]) && !self.film_open(i) && ui.button("Play").on_hover_text("Plays this file here").clicked() {
                 self.play();
             }

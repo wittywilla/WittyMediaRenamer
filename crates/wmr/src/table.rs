@@ -60,8 +60,6 @@ struct Cells {
 
 /// From where to where each thing goes in a row that shows whole names.
 struct Cols {
-    /// The middle of the tick.
-    tick: f32,
     name: Range<f32>,
     new: Range<f32>,
     kind: Option<Range<f32>>,
@@ -101,7 +99,7 @@ fn number_of(i: &wmr_core::model::Info) -> String {
 pub fn spine(r: &Row) -> Color32 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     title_of(r).hash(&mut h);
-    egui::epaint::Hsva::new((h.finish() % 360) as f32 / 360.0, 0.58, 0.80, 1.0).into()
+    egui::epaint::Hsva::new((h.finish() % 360) as f32 / 360.0, 0.62, 0.82, 1.0).into()
 }
 
 fn cells(r: &Row) -> Cells {
@@ -408,13 +406,13 @@ impl App {
                 let (kind, size, state) = self.ends(w);
                 let end = kind.as_ref().or(size.as_ref()).map_or(state.start, |x| x.start);
                 let (name, new) = two(30.0, end);
-                Cols { tick: 17.0, name, new, kind, size, state }
+                Cols { name, new, kind, size, state }
             }
             Shape::Covers => {
                 let last = if w >= 540.0 { 114.0 } else { 28.0 };
                 let size = if w >= 640.0 { 66.0 } else { 0.0 };
                 let (name, new) = two(50.0, w - last - size);
-                Cols { tick: 35.0, name, new, kind: None, size: (size > 0.0).then_some(w - last - size..w - last), state: w - last..w }
+                Cols { name, new, kind: None, size: (size > 0.0).then_some(w - last - size..w - last), state: w - last..w }
             }
         }
     }

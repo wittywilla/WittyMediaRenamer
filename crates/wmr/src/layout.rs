@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use eframe::egui::{self, Align, Align2, CentralPanel, Color32, Frame, Key, Layout, Margin, Modifiers as M, Panel, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
+use eframe::egui::{self, Align, Align2, CentralPanel, Color32, Frame, Key, Layout, Margin, Modifiers as M, Panel, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use wmr_core::model::Kind;
 use wmr_core::settings::Layout as Arrange;
 use wmr_ui::theme::{Colors, Icon, bold, colors, font, icon, logo};
@@ -95,12 +95,12 @@ fn rail_row(ui: &mut Ui, i: Icon, name: &str, right: &str, role: egui::Role, on:
 }
 
 /// A choice that is filled when it is on.
-fn chip(ui: &mut Ui, name: &str, pic: Option<Icon>, n: usize, on: bool, tint: Option<Color32>) -> bool {
+fn chip(ui: &mut Ui, name: &str, pic: Option<Icon>, short: bool, n: usize, on: bool, tint: Option<Color32>) -> bool {
     let k = colors(ui);
     let c = tint.unwrap_or(if on { k.text } else { k.dim });
-    let a = ui.painter().layout_no_wrap(name.to_owned(), if on { bold(13.0) } else { font(13.0) }, c);
+    let a = ui.painter().layout_no_wrap(if short { String::new() } else { name.to_owned() }, if on { bold(13.0) } else { font(13.0) }, c);
     let b = ui.painter().layout_no_wrap(thousands(n), font(13.0), c);
-    let left = if pic.is_some() { 26.0 } else { 9.0 };
+    let left = if short { 21.0 } else if pic.is_some() { 26.0 } else { 9.0 };
     let (r, resp) = ui.allocate_exact_size(vec2(left + a.size().x + b.size().x + 14.0, 26.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, format!("{name} {}", thousands(n))));
     let p = ui.painter();
@@ -114,6 +114,7 @@ fn chip(ui: &mut Ui, name: &str, pic: Option<Icon>, n: usize, on: bool, tint: Op
     let (aw, ah, bh) = (a.size().x, a.size().y, b.size().y);
     p.galley(pos2(r.left() + left, y - ah / 2.0), a, c);
     p.galley(pos2(r.left() + left + aw + 5.0, y - bh / 2.0), b, c);
+    let resp = if short { resp.on_hover_text(name) } else { resp };
     resp.clicked()
 }
 
@@ -233,7 +234,7 @@ impl App {
         if !self.rows.is_empty() {
             Panel::top("guide").frame(bar(&k, 0, 0)).resizable(false).show(ui, |ui| self.guide(ui)).mark("guide");
             Panel::bottom("job").frame(foot(&k)).resizable(false).show(ui, |ui| self.job_bar(ui)).mark("do");
-            let tall = if h < 640.0 { 168.0 } else { 220.0 };
+            let tall = if h < 640.0 { 150.0 } else { 220.0 };
             Panel::bottom("dock").frame(bar(&k, 0, 0)).resizable(true).default_size(tall).size_range(110.0..=440.0).show(ui, |ui| self.dock(ui)).mark("details");
         }
         self.list_or_empty(ui);
@@ -291,7 +292,6 @@ impl App {
     }
 
     fn chips(&mut self, ui: &mut Ui) {
-        crate::splice::quiet(ui);
         let whole = ui.available_width();
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
@@ -306,6 +306,8 @@ impl App {
             if !side {
                 self.kind_filter(ui);
             }
+            // Where there is little room, a picture and a number each. The one that is on keeps its name.
+            let short = (states.len() * 112) as f32 > ui.available_width() + 60.0;
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 (ui.spacing_mut().scroll.floating_allocated_width, ui.spacing_mut().scroll.floating_width) = (0.0, 3.0);
                 ScrollArea::horizontal().id_salt("chips").auto_shrink([false, true]).show(ui, |ui| {
@@ -322,7 +324,7 @@ impl App {
                                 Filter::Right => Some(Icon::Same),
                                 Filter::Done => Some(Icon::Check),
                             };
-                            if chip(ui, name, pic, n, self.filter == f, warn) {
+                            if chip(ui, name, pic, short && pic.is_some() && self.filter != f, n, self.filter == f, warn) {
                                 self.filter = f;
                                 self.dirty = true;
                             }
@@ -333,7 +335,7 @@ impl App {
                         ui.add_space(12.0);
                         for (kind, n) in kinds {
                             let on = self.kind_only == Some(kind);
-                            if chip(ui, kind.label(), None, n, on, None) {
+                            if chip(ui, kind.label(), None, false, n, on, None) {
                                 self.kind_only = (!on).then_some(kind);
                                 self.dirty = true;
                             }
@@ -425,18 +427,43 @@ impl App {
         }
     }
 
-    /// How much is selected, and the way to all keys.
+    /// The keys that matter here, the way to all of them, and how much is selected.
     pub fn key_bar(&mut self, ui: &mut Ui) {
         let k = colors(ui);
+        let ctx = ui.ctx().clone();
+        let cmd = |key| written(&ctx, M::COMMAND, key);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            if ui.link("All keys").on_hover_text("What the keyboard does. F1 opens this too").clicked() {
-                self.show_keys = true;
-            }
+            ui.spacing_mut().item_spacing.x = 14.0;
             let n = self.sel.len();
             let size = wmr_panes::network::size(self.weight());
             let s = if n == 0 { files(self.view.len()) } else if n == 1 { size } else { format!("{size} in all") };
-            ui.colored_label(k.dim, s);
+            ui.colored_label(k.text, s);
+            if ui.link("All keys").on_hover_text("What the keyboard does. F1 opens this too").clicked() {
+                self.show_keys = true;
+            }
+            let mut all = vec![("Space".to_owned(), "tick"), ("Enter".into(), "title"), (cmd(Key::A), "all")];
+            if self.tab == Tab::Rename {
+                all.push((cmd(Key::L), "search"));
+            }
+            all.extend([(cmd(Key::I), "play"), (cmd(Key::F), "find"), ("Delete".into(), "off the list"), (cmd(Key::Enter), "start")]);
+            // Whole ones only.
+            let mut left = ui.available_width() - 20.0;
+            let mut fits = Vec::new();
+            for (key, what) in all {
+                let g = [(format!("{key} "), bold(12.0)), (what.to_owned(), font(12.0))].map(|(s, f)| ui.painter().layout_no_wrap(s, f, k.dim));
+                let w = g[0].size().x + g[1].size().x;
+                left -= w + 14.0;
+                if left < 0.0 {
+                    break;
+                }
+                fits.push((g, w));
+            }
+            for ([a, b], w) in fits.into_iter().rev() {
+                let (r, _) = ui.allocate_exact_size(vec2(w, 16.0), Sense::hover());
+                let x = r.left() + a.size().x;
+                ui.painter().galley(r.left_top(), a, k.dim);
+                ui.painter().galley(pos2(x, r.top()), b, k.dim);
+            }
         });
     }
 
