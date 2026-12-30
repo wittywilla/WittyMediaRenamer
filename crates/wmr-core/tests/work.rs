@@ -351,3 +351,36 @@ fn stays_in_the_folders_it_has() {
     let i = Item::new("/m/The.Lattice.1999.1080p-X/The.Lattice.1999.1080p-X.mkv".into(), None);
     assert_eq!(job::new_path(&i, &st).unwrap(), Path::new("/m/The Lattice (1999)/The Lattice (1999) - 1080p.mkv"));
 }
+
+/// A stranger's record can call two files a copy that only have the same size, time and ends.
+#[test]
+fn a_twin_from_a_stranger_is_kept() {
+    setup();
+    let t = tempfile::tempdir().unwrap();
+    let film = |middle: u8| [vec![1; 1 << 20], vec![middle; 1 << 20], vec![1; 1 << 20]].concat();
+    let (old, new) = (t.path().join("Old.mkv"), t.path().join("New.mkv"));
+    let undo = |action: &str| {
+        let line = serde_json::json!({"batch": "1", "action": action, "oldPath": "Old.mkv", "newName": "New.mkv"});
+        let r = serde_json::json!({"format": "wittymediarenamer", "version": 1, "renames": [line]});
+        fs::write(t.path().join(record::FILE), r.to_string()).unwrap();
+        let mut all = record::batches_in(t.path()).unwrap();
+        all.iter_mut().flat_map(|b| job::undo(b, &Settings::default(), None)).count()
+    };
+    for action in ["copy", "hard-link"] {
+        fs::write(&old, film(2)).unwrap();
+        fs::write(&new, film(3)).unwrap();
+        let when = fs::metadata(&old).unwrap().modified().unwrap();
+        fs::File::options().write(true).open(&new).unwrap().set_modified(when).unwrap();
+        assert_eq!(undo(action), 1, "{action}");
+        assert!(fs::read(&new).unwrap() == film(3), "{action}");
+        // Real ones still go.
+        fs::remove_file(&new).unwrap();
+        if action == "copy" {
+            fs::copy(&old, &new).unwrap();
+        } else {
+            fs::hard_link(&old, &new).unwrap();
+        }
+        assert_eq!(undo(action), 0, "{action}");
+        assert!(old.exists() && !new.exists(), "{action}");
+    }
+}

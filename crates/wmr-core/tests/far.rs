@@ -96,6 +96,58 @@ fn works_on_a_server() {
     assert!(!names(&near).iter().any(|n| n.starts_with(".wmr") || n.starts_with("never")));
 }
 
+/// Takes back what a stranger's record says: New.mkv was made from Old.mkv.
+fn undo_line(near: &Path, site: &netfs::Site, action: &str) -> Vec<(wmr_core::rename::Step, String)> {
+    let r = serde_json::json!({"format": "wittymediarenamer", "version": 1, "renames": [{"batch": "1", "action": action, "oldPath": "Old.mkv", "newName": "New.mkv"}]});
+    std::fs::write(near.join(wmr_core::record::FILE), r.to_string()).unwrap();
+    let mut all = wmr_core::record::batches_in(&site.root()).unwrap();
+    all.iter_mut().flat_map(|b| wmr_core::job::undo(b, &wmr_core::settings::Settings::default(), None)).collect()
+}
+
+/// Stands before an FTP server. Once a file was put aside it refuses what is asked about Old.mkv, or everything.
+fn failing(server: u16, all: bool) -> u16 {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::{Shutdown, TcpListener, TcpStream};
+    let door = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = door.local_addr().unwrap().port();
+    let bad = Arc::new(AtomicBool::new(false));
+    std::thread::spawn(move || {
+        for mut client in door.incoming().flatten() {
+            let bad = bad.clone();
+            if all && bad.load(Ordering::SeqCst) {
+                continue;
+            }
+            let mut to = TcpStream::connect(("127.0.0.1", server)).unwrap();
+            let (mut back, mut answer) = (to.try_clone().unwrap(), client.try_clone().unwrap());
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut back, &mut answer);
+                let _ = answer.shutdown(Shutdown::Both);
+            });
+            std::thread::spawn(move || {
+                for l in BufReader::new(client.try_clone().unwrap()).lines().map_while(Result::ok) {
+                    let is_bad = bad.load(Ordering::SeqCst);
+                    if is_bad && all {
+                        break;
+                    }
+                    if is_bad && l.contains("Old.mkv") && !l.starts_with("RN") {
+                        let _ = client.write_all(b"451 Try again later\r\n");
+                        continue;
+                    }
+                    let _ = to.write_all(format!("{l}\r\n").as_bytes());
+                    if l.starts_with("RNTO") && l.contains(".wmr-") {
+                        // Its answer still comes through.
+                        std::thread::sleep(Duration::from_millis(200));
+                        bad.store(true, Ordering::SeqCst);
+                    }
+                }
+                let _ = to.shutdown(Shutdown::Both);
+                let _ = client.shutdown(Shutdown::Both);
+            });
+        }
+    });
+    port
+}
+
 /// A server decides which names are one. Here that is this computer's own disk.
 #[test]
 fn an_only_copy_on_a_server_is_kept() {
@@ -129,19 +181,44 @@ fn an_only_copy_on_a_server_is_kept() {
         }
         std::fs::remove_file(near.join(new)).unwrap();
     }
-    // The "original" is only a link to the copy.
+    // The "original" is only a link to the copy, also by another spelling.
     #[cfg(unix)]
-    for action in ["copy", "hard-link"] {
+    for (action, leads_to) in [("copy", "New.mkv"), ("hard-link", "New.mkv"), ("copy", "NEW.mkv"), ("hard-link", "NEW.mkv")] {
         std::fs::write(near.join("New.mkv"), "the only one").unwrap();
-        std::os::unix::fs::symlink("New.mkv", near.join("Old.mkv")).unwrap();
-        let r = serde_json::json!({"format": "wittymediarenamer", "version": 1, "renames": [{"batch": "1", "action": action, "oldPath": "Old.mkv", "newName": "New.mkv"}]});
-        std::fs::write(near.join(wmr_core::record::FILE), r.to_string()).unwrap();
-        for mut b in wmr_core::record::batches_in(&site.root()).unwrap() {
-            assert_eq!(wmr_core::job::undo(&mut b, &Settings::default(), None).len(), 1, "{action}");
-        }
-        assert_eq!(std::fs::read_to_string(near.join("New.mkv")).unwrap(), "the only one", "{action}");
+        std::os::unix::fs::symlink(leads_to, near.join("Old.mkv")).unwrap();
+        let left = undo_line(&near, &site, action);
+        assert_eq!(left.len(), 1, "{action} {leads_to}");
+        assert_eq!(std::fs::read_to_string(near.join("New.mkv")).unwrap(), "the only one", "{action} {leads_to}");
         assert!(!names(&near).iter().any(|n| n.starts_with(".wmr-")), "{:?}", names(&near));
         ["New.mkv", "Old.mkv"].iter().for_each(|n| std::fs::remove_file(near.join(n)).unwrap());
+    }
+    // A stranger's file can have the same size and the same ends, and be another one.
+    let film = |middle: u8| [vec![1; 1 << 20], vec![middle; 1 << 20], vec![1; 1 << 20]].concat();
+    for action in ["copy", "hard-link"] {
+        std::fs::write(near.join("New.mkv"), film(2)).unwrap();
+        std::fs::write(near.join("Old.mkv"), film(3)).unwrap();
+        assert_eq!(undo_line(&near, &site, action).len(), 1, "{action}");
+        assert!(std::fs::read(near.join("New.mkv")).is_ok_and(|b| b == film(2)), "{action}");
+        // One that is the same all through still goes.
+        std::fs::write(near.join("Old.mkv"), film(2)).unwrap();
+        assert_eq!(undo_line(&near, &site, action), [], "{action}");
+        assert_eq!(names(&near).iter().filter(|n| n.ends_with(".mkv")).count(), 1);
+        std::fs::remove_file(near.join("Old.mkv")).unwrap();
+    }
+    // The server fails just when the copy was put aside: for the original only, or for everything.
+    for all in [false, true] {
+        let through = netfs::Site { port: failing(port, all), ..site.clone() };
+        add(&through);
+        ["New.mkv", "Old.mkv"].iter().for_each(|n| std::fs::write(near.join(n), "a film").unwrap());
+        let left = undo_line(&near, &through, "copy");
+        assert_eq!(left.len(), 1);
+        let films: Vec<String> = names(&near).into_iter().filter(|n| n.ends_with(".mkv") || n.ends_with(".tmp")).collect();
+        assert_eq!(films.len(), 2, "{films:?}");
+        assert!(films.iter().all(|n| std::fs::read_to_string(near.join(n)).unwrap() == "a film"));
+        // Where it couldn't be put back, its name for now is told.
+        let put_back = near.join("New.mkv").exists();
+        assert!(put_back != all && (put_back || films.iter().any(|n| left[0].1.contains(n.as_str()))), "{films:?} {}", left[0].1);
+        films.iter().for_each(|n| std::fs::remove_file(near.join(n)).unwrap());
     }
     // A real copy still goes.
     std::fs::write(near.join("a.mkv"), "a film").unwrap();
