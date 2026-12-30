@@ -11,6 +11,8 @@ cd "$(dirname "$0")/../.."
 VERSION="${1:?version}"; FROM="${2:?portable folder}"; KIND="${3:?kind}"; TO="${4:?where to}"
 ID=com.wittywilla.WittyMediaRenamer
 [ -x "$FROM/wittymediarenamer" ] || { echo "$FROM has no wittymediarenamer" >&2; exit 1; }
+# FreeBSD's install makes no folders.
+put() { mkdir -p "$(dirname "$2")"; install -m 0644 "$1" "$2"; }
 lib="$TO/lib/wittymediarenamer"; doc="$TO/share/doc/wittymediarenamer"
 mkdir -p "$TO/bin" "$lib" "$doc"
 install -m 0755 "$FROM/wittymediarenamer" "$lib/wittymediarenamer"
@@ -18,10 +20,10 @@ install -m 0755 "$FROM/wittymediarenamer" "$lib/wittymediarenamer"
 printf '{"product":"WittyMediaRenamer","kind":"%s"}\n' "$KIND" > "$lib/package-info.json"
 ln -s ../lib/wittymediarenamer/wittymediarenamer "$TO/bin/wittymediarenamer"
 cp -R "$FROM/README.md" "$FROM/LICENSE" "$FROM/THIRD-PARTY.md" "$FROM/docs" "$FROM/licenses" "$doc/"
-install -D -m 0644 "packaging/linux/$ID.desktop" "$TO/share/applications/$ID.desktop"
+put "packaging/linux/$ID.desktop" "$TO/share/applications/$ID.desktop"
 mkdir -p "$TO/share/metainfo"
 sed -e "s|@VERSION@|$VERSION|" -e "s|@DATE@|$(date -u +%F)|" "packaging/linux/$ID.metainfo.xml" > "$TO/share/metainfo/$ID.metainfo.xml"
 for n in 16 24 32 48 64 128 256 512; do
-  install -D -m 0644 "assets/icon/icon-$n.png" "$TO/share/icons/hicolor/${n}x$n/apps/$ID.png"
+  put "assets/icon/icon-$n.png" "$TO/share/icons/hicolor/${n}x$n/apps/$ID.png"
 done
-install -D -m 0644 assets/icon/icon.svg "$TO/share/icons/hicolor/scalable/apps/$ID.svg"
+put assets/icon/icon.svg "$TO/share/icons/hicolor/scalable/apps/$ID.svg"

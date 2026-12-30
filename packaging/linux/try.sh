@@ -52,7 +52,8 @@ try() {
     Xvfb ":$n" -screen 0 1280x800x24 -ac >/dev/null 2>&1 & x=$!
     screen=(-e "DISPLAY=:$n" -v /tmp/.X11-unix:/tmp/.X11-unix)
   fi
-  timeout 600 docker run --rm ${platform[@]+"${platform[@]}"} ${screen[@]+"${screen[@]}"} -e ARCH="$arch" -e NAME="$name" -e SHOT="$shot" \
+  # Sharing memory with the screen is how newer systems draw without a graphics card.
+  timeout 600 docker run --rm --ipc=host ${platform[@]+"${platform[@]}"} ${screen[@]+"${screen[@]}"} -e ARCH="$arch" -e NAME="$name" -e SHOT="$shot" \
     -e WITTYMEDIARENAMER_MUTE=1 -v "$PACKAGES:/p:ro" -v "$OUT:/out" "$image" sh -c "$inside" > "$OUT/$shot.log" 2>&1 & run=$!
   while kill -0 "$run" 2>/dev/null; do
     if [ -e "$OUT/$shot.ready" ] && [ ! -e "$OUT/$shot.png" ]; then import -display ":$n" -window root "$OUT/$shot.png"; fi
@@ -60,6 +61,8 @@ try() {
   done
   wait "$run"; code=$?
   [ -z "$x" ] || kill "$x"
+  # A black picture is only a few hundred bytes.
+  if [ "$code" = 0 ] && [ -n "$x" ] && [ "$(stat -c %s "$OUT/$shot.png")" -lt 20000 ]; then echo "The window stayed black" >> "$OUT/$shot.log"; code=1; fi
   [ "$code" = 0 ] && echo "ok      $image $arch" || { echo "FAILED  $image $arch"; tail -25 "$OUT/$shot.log"; }
   return "$code"
 }
