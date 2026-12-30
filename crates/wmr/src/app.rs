@@ -1177,10 +1177,6 @@ impl App {
         lanes.into_iter().take(2).map(of).collect()
     }
 
-    pub fn busy_now(&self) -> usize {
-        self.running().len()
-    }
-
     fn windows(&mut self, ctx: &egui::Context) {
         if self.sure {
             let list = self.chosen();

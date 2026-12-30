@@ -133,7 +133,7 @@ impl App {
             }
         } else if self.tab == Tab::Rename {
             // A title of one file has its new name on its own line already.
-            let told = self.groups.is_single() && matches!(r.stand(), Stand::Ready | Stand::Read | Stand::Done);
+            let told = self.groups.is_single() && (self.groups.asks_now() || matches!(r.stand(), Stand::Ready | Stand::Read | Stand::Done));
             let new = if r.shown.is_empty() { "No name yet".to_owned() } else { crate::groups::last(&r.shown).to_owned() };
             let g = text(ui, &new, bold(17.0), if r.shown.is_empty() { k.dim } else { k.text }, ui.available_width());
             if !told {
@@ -148,7 +148,11 @@ impl App {
             cut(ui, RichText::new(&facts).size(13.0).color(k.dim)).on_hover_text(facts);
         }
         ui.add_space(2.0);
-        self.side_says(ui, i, &k);
+        if self.groups.asks_now() {
+            self.side_makers(ui, i);
+        } else {
+            self.side_says(ui, i, &k);
+        }
         let now = self.part(i);
         let video = self.is_film(i);
         ui.add_space(4.0);

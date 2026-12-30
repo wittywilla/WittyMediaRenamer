@@ -265,13 +265,13 @@ impl App {
     }
 
     /// One of the answers to "which one is it": its cover, its name and what tells it from the others.
-    pub fn candidate(&mut self, ui: &mut Ui, b: Rect, of: &str, f: &Found, free: bool) -> bool {
+    pub fn candidate(&mut self, ui: &mut Ui, b: Rect, of: &str, f: &Found, free: bool, ground: Color32) -> bool {
         let k = colors(ui);
         let ctx = ui.ctx().clone();
         let resp = ui.interact(b, ui.scope_id().with(("candidate", of, f.source, &f.id)), if free { Sense::click() } else { Sense::hover() });
         let said = said(f);
         resp.widget_info(|| egui::WidgetInfo::labeled(Role::Button, free, &said));
-        ui.painter().rect_filled(b, 8.0, if free && (resp.hovered() || resp.has_focus()) { k.line } else { k.raised });
+        ui.painter().rect_filled(b, 8.0, if free && (resp.hovered() || resp.has_focus()) { k.line } else { ground });
         let pic = Rect::from_min_size(b.min + vec2(8.0, 8.0), vec2((b.height() - 16.0) / 1.5, b.height() - 16.0));
         crate::covers::cover(self, ui, pic, &f.title, if f.thumb.is_empty() { &f.poster } else { &f.thumb });
         let facts = self.results.more(&ctx, &self.st, f).unwrap_or(f);

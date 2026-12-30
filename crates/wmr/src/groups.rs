@@ -22,7 +22,7 @@ const SMALL: f32 = 104.0;
 const LINE: f32 = 30.0;
 /// So many files of a long title are shown before the rest is asked for.
 const FEW: usize = 4;
-const CARD: Vec2 = vec2(230.0, 90.0);
+const CARD: Vec2 = vec2(212.0, 90.0);
 /// From the text's edge to where words begin: the tick stands between.
 const WORDS: f32 = 30.0;
 
@@ -119,7 +119,7 @@ struct Shape {
 
 impl Shape {
     fn of(w: f32) -> Shape {
-        Shape { art: if w < 760.0 { vec2(58.0, 87.0) } else { vec2(84.0, 126.0) }, beside: w >= 880.0 }
+        Shape { art: if w < 760.0 { vec2(58.0, 87.0) } else { vec2(84.0, 126.0) }, beside: w >= 1180.0 }
     }
 
     /// Where the text begins.
@@ -177,6 +177,11 @@ impl Groups {
     /// Whether the details are those of a file under its title.
     pub fn is_line(&self) -> bool {
         matches!(self.detail, Some(Line::File(_)))
+    }
+
+    /// Whether what is asked about the current title stands above its details.
+    pub fn asks_now(&self) -> bool {
+        matches!(self.detail, Some(Line::Title(g)) if g < self.list.len() && self.asks(g))
     }
 
     /// Whether the details are those of a title with one file.
@@ -607,13 +612,15 @@ impl App {
         // Enter goes to the title of the file, wherever that is.
         if self.focus_title && let Some(i) = self.current().filter(|_| !self.groups.more) {
             self.groups.part = Some((self.rows[i].id, Part::Fields));
-            self.groups.chase = 3;
+            self.groups.chase = 4;
         }
         // A film goes on only while it is seen.
         if !self.current().is_some_and(|i| self.film_in_list(i)) {
             self.preview.stop();
         }
         ui.spacing_mut().scroll.floating_allocated_width = 0.0;
+        // A field that is written in brings itself into sight: at once, or it pulls against what is done here.
+        ui.style_mut().scroll_animation = egui::style::ScrollAnimation::none();
         if std::mem::take(&mut self.follow) {
             // A file that was gone to by other means is shown, whatever its title is.
             if let Some(v) = self.cursor.filter(|c| self.groups.on_title != Some(*c)).and_then(|c| self.view_of(c)) {
@@ -622,7 +629,7 @@ impl App {
                     self.groups.set_open(g, Open::All);
                 }
             }
-            self.groups.chase = 3;
+            self.groups.chase = 4;
         }
         let w = ui.available_width();
         let mut to = self.settle(w).then_some(self.scrolled);
@@ -1179,11 +1186,11 @@ impl App {
         let beside = self.groups.shape.beside;
         let cands = row.cands.clone();
         // From the right: the ways out of it, then as many covers as there is room for.
-        let outs = 132.0;
-        let room = if beside { inner.width() - outs - 250.0 } else { inner.width() - outs };
+        let outs = 156.0;
+        let room = if beside { inner.width() - outs - 250.0 } else { inner.width() };
         let n = if odd { 0 } else { cands.len().min(((room / (CARD.x + 10.0)) as usize).clamp(1, 4)) };
         let cards = n as f32 * (CARD.x + 10.0);
-        let words = if odd { inner.width() - 300.0 } else if beside { inner.width() - outs - cards - 6.0 } else { inner.width() };
+        let words = if odd { inner.width() - 300.0 } else if beside { inner.width() - outs - cards - 6.0 } else { inner.width() - 260.0 };
         let head = if odd { "Is this right?".to_owned() } else { format!("Which {} is this?", t.noun()) };
         let why = if odd { row.says() } else { row.why.clone().unwrap_or_default() };
         let p = ui.painter();
@@ -1196,7 +1203,9 @@ impl App {
         p.galley(inner.min + vec2(0.0, 45.0), p.layout_job(j), k.dim);
         let mut act = None;
         let y = if beside || odd { inner.top() } else { inner.top() + 72.0 };
-        let mut side = ui.new_child(UiBuilder::new().id_salt(("ask", &t.key)).max_rect(Rect::from_min_max(pos2(inner.right() - if odd { 290.0 } else { outs - 12.0 }, y + if odd { 10.0 } else { 14.0 }), inner.max)));
+        let ways = Rect::from_min_max(pos2(inner.right() - if odd { 290.0 } else if beside { outs - 12.0 } else { 256.0 }, inner.top() + if odd { 10.0 } else if beside { 14.0 } else { 0.0 }), inner.max);
+        let dir = if beside || odd { Layout::top_down(Align::Min) } else { Layout::right_to_left(Align::Min) };
+        let mut side = ui.new_child(UiBuilder::new().id_salt(("ask", &t.key)).max_rect(ways).layout(dir));
         side.spacing_mut().item_spacing = vec2(8.0, 4.0);
         if odd {
             side.with_layout(Layout::right_to_left(Align::Min), |ui| {
@@ -1214,10 +1223,12 @@ impl App {
         let another = link(&mut side, &format!("Another {}", t.noun()), false).on_hover_text("Every result, and a search with other words").clicked();
         let old = side.add_enabled_ui(free, |ui| link(ui, "Go by the old name", false)).inner.clicked();
         let mut pick = None;
+        // They stand out from what is behind them, chosen or not.
+        let ground = if self.groups.detail == Some(Line::Title(g)) || self.view[t.from..t.to].iter().all(|i| self.sel.contains(&self.rows[*i].id)) { k.bg } else { k.raised };
         let at = if beside { pos2(inner.right() - outs - cards, inner.top()) } else { pos2(inner.left(), y) };
         for (n, f) in cands.iter().take(n).enumerate() {
             let b = Rect::from_min_size(at + vec2(n as f32 * (CARD.x + 10.0), 0.0), CARD);
-            if self.candidate(ui, b, &t.key, f, free) {
+            if self.candidate(ui, b, &t.key, f, free, ground) {
                 pick = Some(f.clone());
             }
         }

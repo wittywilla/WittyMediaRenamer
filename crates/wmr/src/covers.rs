@@ -38,11 +38,21 @@ pub fn cover(app: &mut App, ui: &Ui, r: Rect, title: &str, url: &str) {
     let longest = title.split_whitespace().map(|w| p.layout_no_wrap(w.to_owned(), bold(10.0), k.dim).size().x).fold(1.0, f32::max);
     let size = 9.4 * room / longest;
     // On the smallest nothing could be read, and the title stands beside it.
-    if r.width() < 56.0 || size < 6.0 {
+    if r.width() < 40.0 || size < 6.0 {
         return;
     }
     let size = size.clamp(9.0, if r.width() > 90.0 { 15.0 } else { 13.0 });
-    let mut j = egui::text::LayoutJob::simple(title.to_owned(), bold(size), k.text, room);
+    // Broken by hand: the toolkit takes the space along to the next line.
+    let mut s = String::new();
+    for w in title.split_whitespace() {
+        let line = s.rsplit('\n').next().unwrap_or("");
+        if !line.is_empty() {
+            let fits = p.layout_no_wrap(format!("{line} {w}"), bold(size), k.text).size().x <= room;
+            s.push(if fits { ' ' } else { '\n' });
+        }
+        s.push_str(w);
+    }
+    let mut j = egui::text::LayoutJob::simple(s, bold(size), k.text, room + 2.0);
     j.wrap.max_rows = ((r.height() - if r.height() < 70.0 { 12.0 } else { 26.0 }) / (size * 1.25)).max(1.0) as usize;
     p.galley(r.min + vec2(11.0, 8.0), p.layout_job(j), k.text);
 }
@@ -57,12 +67,13 @@ fn state_row(ui: &mut Ui, i: Icon, name: &str, n: usize, on: bool, tint: Option<
     }
     let y = r.center().y;
     icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 8.0, y), vec2(15.0, 15.0)), i, tint.unwrap_or(k.dim));
-    let f = if on { bold(14.0) } else { font(14.0) };
+    let size = if r.width() < 150.0 { 13.0 } else { 14.0 };
+    let f = if on { bold(size) } else { font(size) };
     let g = ui.painter().layout_no_wrap(thousands(n), f.clone(), if on { k.text } else { k.dim });
     let w = g.size().x;
     ui.painter().galley(pos2(r.right() - w, y - g.size().y / 2.0), g, k.dim);
-    let g = crate::table::text(ui, name, f, tint.unwrap_or(k.text), r.width() - w - 32.0);
-    ui.painter().galley(pos2(r.left() + 26.0, y - g.size().y / 2.0), g, k.text);
+    let g = crate::table::text(ui, name, f, tint.unwrap_or(k.text), r.width() - w - 28.0);
+    ui.painter().galley(pos2(r.left() + if size < 14.0 { 21.0 } else { 26.0 }, y - g.size().y / 2.0), g, k.text);
     resp.clicked()
 }
 
