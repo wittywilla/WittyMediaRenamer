@@ -60,8 +60,9 @@ fn numbered(ui: &Ui, s: &str, f: FontId, c: Color32, ep: Color32, w: f32) -> std
     ui.painter().layout_job(j)
 }
 
-pub fn mark(s: Stand, k: &Colors) -> (Icon, Color32) {
-    match s {
+pub fn mark(r: &Row, k: &Colors) -> (Icon, Color32) {
+    match r.stand() {
+        Stand::Done if r.lacks.is_some() => (Icon::Warn, k.warn),
         Stand::Failed | Stand::Blocked => (Icon::Cross, k.bad),
         Stand::Doubt | Stand::Choose => (Icon::Warn, k.warn),
         Stand::Looking => (Icon::Ring, k.accent_text),
@@ -278,7 +279,7 @@ impl App {
         let picked = row.item.picked;
         let t = Rect::from_center_size(r.left_center() + vec2(c.tick, 0.0), vec2(14.0, 14.0));
         icon(p, t, Icon::Tick(picked), if picked { k.accent } else { k.faint });
-        let (pic, col) = mark(stand, k);
+        let (pic, col) = mark(row, k);
         // On the lilac of a selected row the faintest color can't be read.
         let faint = if on { k.dim } else { k.faint };
         let fade = if picked { k.text } else { k.dim };

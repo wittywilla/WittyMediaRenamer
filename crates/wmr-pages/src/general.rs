@@ -192,6 +192,16 @@ pub fn details(ui: &mut Ui, cx: &mut Cx<'_>) {
             });
         }
     });
+    spot(ui, "Everything found", |ui| {
+        ui.add_enabled_ui(cx.st.metadata != Mode::None, |ui| {
+            let mut all = cx.st.everything();
+            if tick(ui, &mut all, "Include everything found") {
+                cx.st.set_everything(all);
+                cx.changed();
+            }
+            note(ui, "Also logos of networks and studios, titles in every language, and what each service calls it. Kept in Witty files.");
+        });
+    });
     spot(ui, "Pictures", |ui| {
         let on = cx.st.metadata != Mode::None;
         ui.add_enabled_ui(on, |ui| {

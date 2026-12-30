@@ -126,7 +126,7 @@ fn renames_and_puts_back() {
     h.step();
     until(&mut h, "renamed", |a| a.rows.iter().filter(|r| r.stand() == Stand::Done).count() > 0 && !a.held_up());
     let two = app(&mut h).rows.iter().find(|r| r.name.contains("S01E02")).unwrap().item.path.clone();
-    assert!(two.ends_with("Harbour Lights - S01E02 - The Second - Part 1.mkv"), "{two:?}");
+    assert!(two.ends_with("Harbour Lights (2019) - S01E02 - The Second - Part 1.mkv"), "{two:?}");
     assert!(two.with_extension("en.srt").exists());
     assert_eq!(std::fs::read_to_string(&two).unwrap(), NAMES[1]);
     shot(&mut h, "done");

@@ -21,9 +21,12 @@ pub struct Tool {
 /// What is kept between frames.
 pub struct Held {
     /// Patterns as typed, also while they are wrong.
-    pub drafts: BTreeMap<Kind, String>,
+    pub typed: crate::naming::Typed,
+    /// The kind whose names are being changed.
+    pub kind: Kind,
+    /// A name for a preset being typed: is it to rename the one in use, and why the last didn't do.
+    pub naming: Option<(bool, String, Option<String>)>,
     /// The pattern typed in last: words go there.
-    pub pattern: Option<(Kind, Id)>,
     pub user: String,
     pub password: String,
     pub signing: bool,
@@ -41,11 +44,11 @@ pub struct Held {
 }
 
 impl Held {
-    pub fn new(st: &Settings) -> Held {
-        use wmr_core::template::{Style, pattern_for};
+    pub fn new(_: &Settings) -> Held {
         Held {
-            drafts: Kind::ALL.into_iter().map(|k| (k, pattern_for(Style::Custom, k, &st.patterns))).collect(),
-            pattern: None,
+            typed: crate::naming::Typed::default(),
+            kind: Kind::Episode,
+            naming: None,
             user: String::new(),
             password: String::new(),
             signing: false,

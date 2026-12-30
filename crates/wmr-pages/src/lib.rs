@@ -6,6 +6,7 @@ mod files;
 mod general;
 mod keys;
 mod names;
+pub mod naming;
 mod pace;
 mod parts;
 mod setup;
@@ -20,6 +21,7 @@ use wmr_core::settings::Settings;
 use wmr_ui::theme::colors;
 use wmr_ui::widgets::{edit, named, note};
 
+pub use names::full as every_value;
 pub use setup::Setup;
 
 use parts::{Cx, Held, seek};
@@ -106,6 +108,7 @@ const INDEX: &[(Page, &str, &str)] = &[
     (Page::General, "Titles in other languages", "translation alternative names localized"),
     (Page::General, "Names at every service", "tmdb tvdb wikidata alternative scraper"),
     (Page::General, "Details files", "metadata wittyinfo nfo standard kodi jellyfin plex both none"),
+    (Page::General, "Everything found", "all metadata scrape studio network logo titles complete"),
     (Page::General, "Pictures", "artwork poster fanart cover logo network studio label distributor publisher channel"),
     (Page::General, "Subtitle languages", "subs translation"),
     (Page::General, "Hearing impaired", "subtitles sdh deaf"),
@@ -137,8 +140,7 @@ const INDEX: &[(Page, &str, &str)] = &[
     (Page::Names, "Naming style", "plex jellyfin emby kodi pattern folders"),
     (Page::Names, "Video format", "codec x264 x265 h264 h265 hevc av1 keep preserve string"),
     (Page::Names, "Odd characters", "special colon question mark slash quote replace windows plain look-alike keep"),
-    (Page::Names, "Patterns", "own custom template movie episode music game"),
-    (Page::Names, "Words", "title year season values fields"),
+    (Page::Names, "Patterns", "own custom template preset save edit movie episode music game"),
     (Page::Logs, "Log folder", "crash report path troubleshooting"),
     (Page::Logs, "Settings folder", "data portable where"),
     (Page::Credits, "License", "agpl source"),

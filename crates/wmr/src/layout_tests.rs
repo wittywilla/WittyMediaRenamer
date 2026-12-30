@@ -267,3 +267,72 @@ fn savings_and_held_files() {
         }
     }
 }
+
+#[test]
+fn a_renamed_file_is_shown_by_its_new_name() {
+    for l in Layout::ALL {
+        let d = tempfile::tempdir().unwrap();
+        let s = d.path().join("Harbour Lights (2019)/Season 01");
+        std::fs::create_dir_all(&s).unwrap();
+        for e in 1..=3 {
+            std::fs::write(s.join(format!("harbour.lights.2019.s01e0{e}.1080p.x265-abc.mkv")), b"x").unwrap();
+        }
+        let mut h = harness(vec2(1240.0, 700.0), false, vec![d.path().to_path_buf()]);
+        app(&mut h).st.layout = l;
+        app(&mut h).st.metadata = wmr_core::metadata::Mode::Witty;
+        planned(&mut h, 3);
+        match_all(app(&mut h));
+        until(&mut h, "planned again", |a| a.counts.ready == 3 && a.settled());
+        // A folder in its place: the details of one can't be written.
+        let one = app(&mut h).rows.iter().find(|r| r.name.contains("s01e01")).unwrap().to.clone().unwrap().unwrap();
+        let block = one.with_extension("wittyinfo");
+        std::fs::create_dir_all(block.join("x")).unwrap();
+        app(&mut h).rename();
+        until(&mut h, "renamed", |a| a.rows.iter().all(|r| r.stand() == Stand::Done) && a.settled());
+        let a = app(&mut h);
+        assert!(a.rows.iter().all(|r| r.name.starts_with("Harbour Lights (2019) - S01E0") && r.item.path.exists()));
+        let i = a.rows.iter().position(|r| r.item.path == one).unwrap();
+        assert!(a.rows[i].says().starts_with("Renamed, but") && a.has_problems());
+        assert_eq!(a.rows.iter().filter(|r| r.lacks.is_some()).count(), 1);
+        let id = a.rows[i].id;
+        a.sel = [id].into();
+        a.cursor = Some(id);
+        h.step();
+        h.step();
+        if let Ok(o) = std::env::var("WMR_PICTURES") {
+            h.render().unwrap().save(format!("{o}/lacks-{l:?}.png")).unwrap();
+        }
+        std::fs::remove_dir_all(&block).unwrap();
+        h.get_by_label("Save the details again").click();
+        h.step();
+        until(&mut h, "saved", |a| a.rows[i].lacks.is_none());
+        assert!(block.is_file() && !app(&mut h).has_problems());
+    }
+}
+
+#[test]
+fn names_are_changed_from_the_format_menu() {
+    for l in Layout::ALL {
+        let (_d, mut h) = open(vec2(1240.0, 760.0), false, l, 0);
+        let i = app(&mut h).rows.iter().position(|r| r.name.contains("S01E02") || r.name.contains("s01e02")).unwrap();
+        let (id, kind) = (app(&mut h).rows[i].id, app(&mut h).rows[i].item.info.kind);
+        app(&mut h).sel = [id].into();
+        app(&mut h).cursor = Some(id);
+        h.step();
+        h.get_by_label("Format…").click();
+        h.step();
+        h.step();
+        let own = app(&mut h).st.pattern(kind);
+        h.get_by_label("Harbour Lights - S01E02 - The Second - Part 1").click();
+        h.step();
+        h.step();
+        if let Ok(o) = std::env::var("WMR_PICTURES") {
+            h.render().unwrap().save(format!("{o}/format-{l:?}.png")).unwrap();
+        }
+        let a = app(&mut h);
+        assert_ne!(a.st.pattern(kind), own);
+        assert_eq!(a.st.naming(), "WittyMediaServer - Custom");
+        until(&mut h, "planned", |a| a.settled() && a.rows[i].shown.ends_with("Harbour Lights - S01E02 - The Second - Part 1.mkv"));
+        assert!(h.query_by_label("Or write your own").is_some(), "it stays open");
+    }
+}

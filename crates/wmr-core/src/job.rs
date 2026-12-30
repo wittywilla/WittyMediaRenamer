@@ -195,7 +195,7 @@ pub fn odd(item: &Item, st: &Settings) -> Vec<char> {
 
 fn name_of(item: &Item, st: &Settings, chars: &Chars) -> Result<String, String> {
     let i = &item.info;
-    let pattern = template::pattern_for(st.style, i.kind, &st.patterns);
+    let pattern = st.pattern(i.kind);
     let pattern = if st.keep_format { template::keeping_format(pattern, i.kind) } else { pattern };
     // Numbered only by a date or across the show: there is no season to make a folder of.
     let pattern =
@@ -270,6 +270,8 @@ pub struct Outcome {
     pub notes: Vec<String>,
     /// Old path to new, for the files themselves.
     pub moved: HashMap<PathBuf, PathBuf>,
+    /// Why some details of a renamed file couldn't be written, by its old path.
+    pub lacking: HashMap<PathBuf, String>,
 }
 
 /// What a rename job is asked to do.
@@ -326,6 +328,9 @@ pub fn run(
             );
             written.extend(w.made.iter().map(|m| m.path.clone()));
             out.batch.made.extend(w.made);
+            if let Some(p) = w.problems.first() {
+                out.lacking.insert(it.path.clone(), p.clone());
+            }
             out.notes.extend(w.problems);
         }
         rename::details_for("");

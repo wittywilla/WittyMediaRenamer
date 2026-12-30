@@ -27,6 +27,9 @@ impl Style {
     pub const ALL: [Style; 6] =
         [Style::Witty, Style::Plex, Style::Jellyfin, Style::Kodi, Style::InPlace, Style::Custom];
 
+    /// Those that are ready-made.
+    pub const READY: [Style; 5] = [Style::Witty, Style::Plex, Style::Jellyfin, Style::Kodi, Style::InPlace];
+
     pub fn label(self) -> &'static str {
         match self {
             Style::Witty => "WittyMediaServer",
@@ -39,7 +42,7 @@ impl Style {
     }
 
     pub fn pattern(self, kind: Kind) -> &'static str {
-        let ep = "{title}< ({year})>/Season {season:02}/{title} - {sxe}< - {episode_title}>";
+        let ep = "{title}< ({year})>/Season {season:02}/{title}< ({year})> - {sxe}< - {episode_title}>";
         let full = match (self, kind) {
             (Style::Plex, Kind::Movie) => {
                 "{title}< ({year})>< {{imdb-{imdb}}}>/{title}< ({year})>< {{edition-{edition}}}>< - {resolution}>< - pt{part}>"
@@ -49,7 +52,7 @@ impl Style {
                 "{title}< ({year})>< [imdbid-{imdb}]>/{title}< ({year})>< [imdbid-{imdb}]>< - {edition}>< - {resolution}>< - part{part}>"
             }
             (Style::Jellyfin, Kind::Episode | Kind::Anime) => {
-                "{title}< ({year})>< [tvdbid-{tvdb}]>/Season {season:02}/{title} - {sxe}< - {episode_title}>"
+                "{title}< ({year})>< [tvdbid-{tvdb}]>/Season {season:02}/{title}< ({year})> - {sxe}< - {episode_title}>"
             }
             (_, Kind::Movie) => "{title}< ({year})>/{title}< ({year})>< - {edition}>< - {resolution}>< - part{part}>",
             (_, Kind::Episode | Kind::Anime) => ep,
@@ -66,6 +69,39 @@ impl Style {
         };
         if self == Style::InPlace { full.rsplit('/').next().unwrap_or(full) } else { full }
     }
+}
+
+/// Ready-made file names for a kind, the usual one first. Folders aren't part of them.
+pub fn ready_made(kind: Kind) -> &'static [&'static str] {
+    match kind {
+        Kind::Episode | Kind::Anime => &[
+            "{title}< ({year})> - {sxe}< - {episode_title}>",
+            "{title} - {sxe}< - {episode_title}>",
+            "{title}< ({year})> - {season}x{episode:02}< - {episode_title}>",
+            "{title}< ({year})> - {sxe}< - {episode_title}>< - {resolution}>",
+            "{title}< ({year})> - {sxe}",
+            "{sxe}< - {episode_title}>",
+        ],
+        Kind::Movie => &[
+            "{title}< ({year})>< - {edition}>< - {resolution}>< - part{part}>",
+            "{title}< ({year})>< - {edition}>< - part{part}>",
+            "{title}< ({year})>< - part{part}>",
+            "{title}< - part{part}>",
+        ],
+        Kind::Music => &["<{disc}-><{track:02} - >{title}", "<{track:02} - ><{artist} - >{title}", "<{artist} - >{title}", "{title}"],
+        Kind::Creator => &["<{date} - >{title}< [{video_id}]>", "<{date} - >{title}", "<{channel} - >{title}", "{title}"],
+        Kind::Book => &["<{artist} - >{title}< {track:03}>< ({year})>", "{title}< {track:03}>< ({year})>< - {artist}>", "{title}< {track:03}>"],
+        _ => &[],
+    }
+}
+
+/// A pattern's folders with their last `/`, and its file name. A `/` in a part that may be left out belongs to the folders.
+pub fn folders_and_name(pattern: &str) -> (&str, &str) {
+    let mut at = pattern.rfind('/').map_or(0, |i| i + 1);
+    if pattern[at..].starts_with('>') {
+        at += 1;
+    }
+    pattern.split_at(at)
 }
 
 /// Every value a pattern can use, with what it is.

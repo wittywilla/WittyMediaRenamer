@@ -99,6 +99,8 @@ pub struct Row {
     pub doubts: Arc<Vec<Doubt>>,
     pub allowed: bool,
     pub done: Option<Result<(), String>>,
+    /// It was renamed, but not all of its details could be written.
+    pub lacks: Option<String>,
     pub subs: Vec<Sub>,
     pub sub_note: Option<Result<String, String>>,
     /// The subtitle that looked odd when it came.
@@ -134,7 +136,7 @@ impl Row {
         match self.stand() {
             Stand::Failed => self.done.as_ref().and_then(|d| d.as_ref().err()).cloned().unwrap_or_default(),
             Stand::Looking => "Looking it up".into(),
-            Stand::Done => "Renamed".into(),
+            Stand::Done => self.lacks.as_ref().map_or_else(|| "Renamed".into(), |e| format!("Renamed, but its details weren't all saved: {e}")),
             Stand::Doubt => format!("Odd data: {}", self.doubts[0].what),
             Stand::Choose => self.why.clone().unwrap_or_default(),
             Stand::Blocked => match (&self.clash, &self.to) {
@@ -260,6 +262,8 @@ pub struct App {
     pub into: (bool, bool),
     closing: bool,
     pub prefs: Prefs,
+    /// What is typed in the Format menu.
+    pub typed: wmr_pages::naming::Typed,
     pub page: Page,
     pub inside: Option<crate::inside::Inside>,
     pub names: Option<crate::names::NamesWindow>,
@@ -333,6 +337,7 @@ impl App {
             into: (true, false),
             closing: false,
             prefs,
+            typed: wmr_pages::naming::Typed::default(),
             page: Page::General,
             inside: None,
             names: None,
@@ -578,6 +583,7 @@ impl App {
                     let mut bad: HashMap<PathBuf, String> = o.failed.iter().map(|(s, e)| (s.from.clone(), e.clone())).collect();
                     for r in &mut self.rows {
                         if let Some(to) = o.moved.get(&r.item.path) {
+                            r.lacks = o.lacking.get(&r.item.path).cloned();
                             let it = Arc::make_mut(&mut r.item);
                             it.path = to.clone();
                             r.name = it.name();
@@ -591,6 +597,7 @@ impl App {
                     let (n, x) = (o.moved.len(), o.failed.len());
                     let s = |n: usize| if n == 1 { "" } else { "s" };
                     let text = match (n, x) {
+                        (n, 0) if !o.lacking.is_empty() => format!("{n} file{} renamed. Details of {} weren't all saved", s(n), o.lacking.len()),
                         (n, 0) => format!("{n} file{} renamed", s(n)),
                         (n, x) => format!("{n} file{} renamed, {x} not", s(n)),
                     };
@@ -689,6 +696,19 @@ impl App {
             Msg::Past(v, n) => {
                 self.past = v;
                 self.past_all = n;
+            }
+            Msg::Details(id, e) => {
+                if let Some(i) = self.at(id) {
+                    let old = std::mem::replace(&mut self.rows[i].lacks, e.clone());
+                    self.problems.retain(|p| Some(p) != old.as_ref());
+                    match e {
+                        Some(e) => {
+                            self.problems.push(e.clone());
+                            self.toast(e, false);
+                        }
+                        None => self.toast("The details are saved", true),
+                    }
+                }
             }
             Msg::Said(Ok(s)) => self.toast(s, true),
             Msg::Said(Err(s)) => {
@@ -967,7 +987,11 @@ impl App {
     fn jobs(&mut self, ui: &mut Ui) {
         let k = colors(ui);
         let on = self.tab == Tab::Prefs;
-        if wmr_ui::widgets::icon_button_in(ui, Icon::Gear, "Preferences", on.then_some(k.accent_text)).clicked() {
+        let r = wmr_ui::widgets::icon_text(ui, Icon::Gear, "Preferences");
+        if on {
+            ui.painter().rect_stroke(r.rect, 5.0, egui::Stroke::new(1.0, k.accent), egui::StrokeKind::Inside);
+        }
+        if r.clicked() {
             self.tab = if on { Tab::Rename } else { Tab::Prefs };
             if !on {
                 self.check_tools();

@@ -6,7 +6,6 @@ use wmr_core::metadata::Mode;
 use wmr_core::model::Kind;
 use wmr_core::rename::Action;
 use wmr_core::settings::Layout as Shape;
-use wmr_core::template::Style;
 use wmr_ui::theme::{Icon, bold, colors, font, icon, logo};
 use wmr_ui::widgets::{edit, named, cut, icon_button, icon_text, note, primary, segmented};
 
@@ -159,6 +158,12 @@ impl App {
             if ui.checkbox(&mut self.st.artwork, "Pictures").on_hover_text("Posters and other pictures beside the files").changed() {
                 self.changed();
             }
+            let mut all = self.st.everything();
+            let about = "Put all that is found in the files: also logos of networks and studios, titles in every language, and what each service calls it. For titles looked up from now on";
+            if ui.checkbox(&mut all, "Everything").on_hover_text(about).changed() {
+                self.st.set_everything(all);
+                self.changed();
+            }
         });
     }
 
@@ -205,17 +210,36 @@ impl App {
     }
 
     fn style_pick(&mut self, ui: &mut Ui) {
-        let mut style = self.st.style;
-        let r = egui::ComboBox::from_id_salt("style").width(if self.laid == Shape::Titles { 130.0 } else { 170.0 }).truncate().selected_text(style.label()).show_ui(ui, |ui| {
-            for s in Style::ALL {
-                ui.selectable_value(&mut style, s, s.label());
-            }
-        });
-        named(&r.response, "Names for");
-        if style != self.st.style {
-            self.st.style = style;
+        let w = if self.laid == Shape::Titles { 130.0 } else { 170.0 };
+        if wmr_pages::naming::preset_pick(ui, &mut self.st, w, "Names for") {
             self.changed();
         }
+        self.name_pick(ui);
+    }
+
+    /// How file names look, changed on the file at hand.
+    fn name_pick(&mut self, ui: &mut Ui) {
+        use egui::containers::menu::{MenuButton, MenuConfig};
+        let at = self.current().or_else(|| self.rows.iter().position(|r| r.item.picked)).unwrap_or(0);
+        let stay = MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let (r, _) = MenuButton::new("Format…").config(stay).ui(ui, |ui| {
+            ui.set_width(500.0);
+            let Some(item) = self.rows.get(at).map(|r| r.item.clone()) else {
+                note(ui, "Add a file first: the names are shown on it.");
+                return;
+            };
+            wmr_pages::naming::in_use(ui, &self.st);
+            let old = item.path.file_stem().unwrap_or_default().to_string_lossy();
+            if wmr_pages::naming::editor(ui, &mut self.st, &mut self.typed, &item.info, &old, &wmr_pages::every_value(item.info.kind)) {
+                self.changed();
+            }
+            if ui.link("All kinds and presets").clicked() {
+                self.page = wmr_pages::Page::Names;
+                self.go_to(Tab::Prefs);
+                ui.close();
+            }
+        });
+        r.on_hover_text("How the new names look: with or without the year, the quality and so on");
     }
 
     /// Whether names keep the video format they had.

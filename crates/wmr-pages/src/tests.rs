@@ -255,19 +255,48 @@ fn tools_are_shown_and_put_back() {
 #[test]
 fn a_wrong_pattern_is_shown_and_not_used() {
     let mut h = prefs(Settings::default(), Page::Names);
-    click(&mut h, Role::Button, "Change these patterns");
-    assert_eq!(h.state().st.style, Style::Custom);
-    write(&mut h, "Pattern for Movie", "{title} [{year}]");
-    assert_eq!(h.state().st.patterns["movie"], "{title} [{year}]");
-    assert!(h.query_by_label("Big Buck Bunny [2008]").is_some());
-    write(&mut h, "Pattern for Movie", "{titel}");
+    click(&mut h, Role::Button, "Change Movie");
+    write(&mut h, "File name", "{title} [{year}]");
+    let movie = |h: &Harness<'_, App>| h.state().st.pattern(wmr_core::model::Kind::Movie);
+    assert_eq!(h.state().st.naming(), "WittyMediaServer - Custom");
+    assert_eq!(movie(&h), "{title}< ({year})>/{title} [{year}]");
+    assert!(h.query_by_label("Big Buck Bunny (2008)/Big Buck Bunny [2008]").is_some());
+    write(&mut h, "File name", "{titel}");
     assert!(h.query_by_label_contains("There is no value called “titel”").is_some());
-    assert_eq!(h.state().st.patterns["movie"], "{title} [{year}]");
-    write(&mut h, "Pattern for Movie", "{title} ");
-    click(&mut h, Role::Link, "Insert resolution");
-    assert_eq!(h.state().st.patterns["movie"], "{title} {resolution}");
-    click(&mut h, Role::Button, "Movie: back to the normal pattern");
-    assert!(h.state().st.patterns.is_empty());
+    assert_eq!(movie(&h), "{title}< ({year})>/{title} [{year}]");
+    write(&mut h, "File name", "{title}");
+    click(&mut h, Role::Button, "Resolution");
+    assert_eq!(movie(&h), "{title}< ({year})>/{title}< - {resolution}>");
+    click(&mut h, Role::Button, "Back to how WittyMediaServer names it");
+    assert_eq!(movie(&h), Style::Witty.pattern(wmr_core::model::Kind::Movie));
+}
+
+#[test]
+fn everything_found_is_one_switch() {
+    let mut h = prefs(Settings::default(), Page::General);
+    click(&mut h, Role::CheckBox, "Include everything found");
+    let st = &h.state().st;
+    assert!(st.artwork && !st.logos && !st.every_service && !st.everything());
+    click(&mut h, Role::CheckBox, "Include everything found");
+    assert!(h.state().st.everything());
+}
+
+#[test]
+fn presets_are_saved_renamed_and_deleted() {
+    let mut h = prefs(Settings { style: Style::Plex, ..Settings::default() }, Page::Names);
+    click(&mut h, Role::Button, "Save as new…");
+    write(&mut h, "Name of the preset", "Plex");
+    click(&mut h, Role::Button, "Save");
+    assert!(h.query_by_label("There is one with that name").is_some());
+    write(&mut h, "Name of the preset", "Shelf");
+    click(&mut h, Role::Button, "Save");
+    assert_eq!(h.state().st.naming(), "Shelf");
+    click(&mut h, Role::Button, "Rename…");
+    write(&mut h, "Name of the preset", "Attic");
+    click(&mut h, Role::Button, "Save");
+    assert_eq!((h.state().st.naming(), h.state().st.presets.len()), ("Attic", 1));
+    click(&mut h, Role::Button, "Delete");
+    assert_eq!((h.state().st.style, h.state().st.presets.len()), (Style::Plex, 0));
 }
 
 #[test]
@@ -286,14 +315,6 @@ fn odd_characters_are_changed_or_kept() {
     assert!(h.state().asks.contains(&Ask::Changed));
     click(&mut h, Role::Button, "My replacements: remove them all");
     assert!(h.state().st.chars.own.is_empty());
-}
-
-#[test]
-fn patterns_of_a_style_can_be_taken_over() {
-    let mut h = prefs(Settings { style: Style::Plex, ..Settings::default() }, Page::Names);
-    click(&mut h, Role::Button, "Change these patterns");
-    let k = wmr_core::model::Kind::Movie;
-    assert_eq!(h.state().st.patterns.get("movie").unwrap(), Style::Plex.pattern(k));
 }
 
 #[test]
@@ -404,10 +425,8 @@ fn pictures(light: bool, size: (f32, f32)) {
         save(&mut h, &format!("{p:?}").to_lowercase());
         match p {
             Page::Names => {
-                click(&mut h, Role::Button, "Change these patterns");
-                write(&mut h, "Instead of ?", "!");
-                click(&mut h, Role::RadioButton, "Keep");
-                write(&mut h, "Pattern for Movie", "{titel} ({year})");
+                write(&mut h, "File name", "{title}< ({year})> - {season}x{episode:02}");
+                click(&mut h, Role::Button, "Save as new…");
                 save(&mut h, "names-own");
             }
             Page::Keys => {
