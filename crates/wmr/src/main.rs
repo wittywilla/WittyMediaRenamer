@@ -5,6 +5,7 @@ mod auto_edit;
 mod auto_tests;
 mod bars;
 mod calm;
+mod covers;
 mod cli;
 mod groups;
 mod guide;

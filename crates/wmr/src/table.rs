@@ -886,7 +886,7 @@ impl App {
     }
 }
 
-fn tip(ui: &mut Ui, r: &Row, says: &str) {
+pub fn tip(ui: &mut Ui, r: &Row, says: &str) {
     let k = colors(ui);
     ui.set_max_width(560.0);
     ui.label(egui::RichText::new(says).font(bold(12.0)));

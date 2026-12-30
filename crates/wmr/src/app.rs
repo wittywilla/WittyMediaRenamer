@@ -1109,15 +1109,8 @@ impl App {
                     ui.painter().line_segment([r.left_bottom() + vec2(10.0, -1.0), r.right_bottom() + vec2(-10.0, -1.0)], egui::Stroke::new(2.0, k.text));
                 }
                 ui.painter().galley(r.center() - g.size() / 2.0, g, k.text);
-                let resp = match crate::keys::TABS.iter().find(|p| p.1 == t) {
-                    Some((key, _)) => resp.on_hover_text(crate::keys::written(ui.ctx(), egui::Modifiers::COMMAND, *key)),
-                    None => resp,
-                };
-                if resp.clicked() {
-                    self.tab = t;
-                    if t == Tab::History {
-                        self.ask_past();
-                    }
+                if resp.on_hover_text(crate::keys::page_key(ui.ctx(), t)).clicked() {
+                    self.go_to(t);
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1173,10 +1166,6 @@ impl App {
             (l, s, (!matches!(l, Lane::Other | Lane::History)).then_some(f))
         };
         lanes.into_iter().take(2).map(of).collect()
-    }
-
-    pub fn busy_now(&self) -> usize {
-        self.running().len()
     }
 
     fn windows(&mut self, ctx: &egui::Context) {

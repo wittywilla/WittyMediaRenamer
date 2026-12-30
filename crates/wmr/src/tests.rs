@@ -281,6 +281,8 @@ fn names_are_edited_and_saved() {
     let a = app(&mut h);
     a.rows[0].edit().found = Some(wmr_core::lookup::Found { title: "Wind Town".into(), names: Arc::new(names), ..Default::default() });
     a.pick(0, false, false);
+    a.groups.more = true;
+    h.step();
     h.step();
     h.get_by_label("Names… (6)").click();
     h.step();
@@ -315,7 +317,7 @@ fn keyboard_and_mouse() {
     for n in ["Amber (2001).mkv", "Birch (2002).mkv", "Cedar (2003).mkv", "Clover (2004).mkv", "Dune Grass (2005).mkv", "Elm (2006).mkv"] {
         std::fs::write(d.path().join(n), n).unwrap();
     }
-    let mut h = harness(vec2(1240.0, 760.0), false, vec![d.path().to_path_buf()]);
+    let mut h = harness(vec2(1240.0, 1100.0), false, vec![d.path().to_path_buf()]);
     planned(&mut h, 6);
     app(&mut h).sort = (crate::app::Sort::Name, false);
     app(&mut h).dirty = true;
@@ -331,7 +333,7 @@ fn keyboard_and_mouse() {
         use egui_kittest::kittest::NodeT;
         let line = |h: &H| h.query_all_by_label_contains(name).find(|n| matches!(n.accesskit_node().role(), egui::Role::ListItem | egui::Role::TreeItem)).unwrap().rect();
         let r = line(h);
-        let tick = if app(h).laid == wmr_core::settings::Layout::Covers { 35.0 } else { 15.0 };
+        let tick = if app(h).laid == wmr_core::settings::Layout::Covers { 108.0 } else { 15.0 };
         let at = egui::pos2(r.left() + if x < 20.0 { tick } else { x }, r.center().y);
         h.hover_at(at);
         for pressed in [true, false] {
@@ -507,7 +509,7 @@ fn plays_in_the_window() {
     a.preview = Preview::new(Some(Box::new(wmr_preview::remote::Remote::new("VLC", make, || {}))));
     a.pick(0, false, false);
     h.step();
-    app(&mut h).preview.toggle();
+    app(&mut h).play();
     until(&mut h, "a picture", |a| a.preview.is_showing());
     std::thread::sleep(Duration::from_millis(500));
     h.step();

@@ -165,6 +165,9 @@ fn titles_open_and_are_walked_through() {
     h.step();
     assert!(names(app(&mut h)).iter().all(|n| n.contains("arbour")));
     assert_eq!(app(&mut h).sel.len(), 4);
+    // A short one is open from the start.
+    assert!(app(&mut h).groups.is_open(show));
+    key(&mut h, Modifiers::NONE, Key::ArrowLeft);
     assert!(!app(&mut h).groups.is_open(show));
     key(&mut h, Modifiers::NONE, Key::ArrowRight);
     assert!(app(&mut h).groups.is_open(show));
@@ -193,6 +196,32 @@ fn titles_open_and_are_walked_through() {
     assert_eq!(app(&mut h).rows.iter().filter(|r| !r.item.picked).count(), 4);
 }
 
+/// A cover goes to its title, and what stands in the list is what will be written.
+#[test]
+fn the_wall_leads_to_the_list() {
+    let (_d, mut h) = open(vec2(1280.0, 800.0), false, Layout::Covers, 20);
+    h.query_all_by_label_contains("Harbour Lights 2019, 4 files").next().expect("its cover").click();
+    (0..4).for_each(|_| h.step());
+    assert!(names(app(&mut h)).iter().all(|n| n.contains("arbour")));
+    let a = app(&mut h);
+    for r in a.rows.iter().filter(|r| r.stand() == Stand::Ready) {
+        assert!(r.shown.contains(&a.written(r, &r.item.info.episode_title).expect("its title")), "{}", r.shown);
+    }
+    let line = h.get_by_label_contains("Use harbour.lights.s01e02").rect();
+    assert!(line.bottom() < 700.0, "in sight: {line:?}");
+    // The details stay with one place: the panel at the right takes over from what was open in the list.
+    shot(&mut h, "covers-title-dark");
+    h.get_by_label("Wrong show?").click();
+    (0..4).for_each(|_| h.step());
+    shot(&mut h, "covers-wrong-dark");
+    h.get_by_label("Wrong title? Search again");
+    h.get_by_label("All details").click();
+    (0..4).for_each(|_| h.step());
+    h.get_by_label("Wrong title? Search again");
+    h.get_by_label("Copy parts out…");
+    shot(&mut h, "covers-panel-dark");
+}
+
 #[test]
 fn a_question_is_answered_in_the_list() {
     let (_d, mut h) = open(vec2(1240.0, 760.0), false, Layout::Covers, 0);
@@ -202,6 +231,8 @@ fn a_question_is_answered_in_the_list() {
     a.sel.clear();
     a.plan();
     until(&mut h, "held back", |a| a.settled() && a.counts.look == 4);
+    h.get_by_label("Needs you 4").click();
+    (0..3).for_each(|_| h.step());
     h.get_by_label("Use it anyway").click();
     h.step();
     until(&mut h, "let through", |a| a.settled() && a.counts.look == 0);

@@ -6,7 +6,7 @@ How to read it:
 
 - **Same** means the same place with the same words.
 - **Not found** means that no place in the window leads to it any more. These are gathered [at the end](#not-found).
-- "The bar at the foot" is the band at the bottom with the main button. "The details" are what is shown about the selected file: at the right in Covers, under the list in Compact.
+- "The bar at the foot" is the band at the bottom with the main button. "The details" are what is shown about the selected file: under the chosen line in Covers, where "All details" opens a panel at the right with everything, and under the list in Compact.
 - Before, there were three layouts: Workbench, Wide list and By title. Now there are two: **Covers** took the place of By title, and **Compact** the place of the other two. A saved choice of an old layout leads to the new one.
 
 ## Adding files
@@ -14,11 +14,11 @@ How to read it:
 | Feature | Where it was | Where it is now |
 | --- | --- | --- |
 | Drop files or folders on the window | Anywhere | Same |
-| Choose files, choose folders | "Add files" and "Add folder" in the toolbar or at the left | "Choose files" and "Choose a folder" on the start page. With files in the list: "Add files" and "Add folder", at the left in Covers, as icons above the list in Compact |
-| Files on a server or NAS | "Network" on the main window of every layout | "From a server or NAS" on the start page, an icon above the list in Compact, and Preferences, History and servers, "Servers…". In Covers with files in the list: **not found**, only through Preferences |
+| Choose files, choose folders | "Add files" and "Add folder" in the toolbar or at the left | "Choose files" and "Choose a folder" on the start page. With files in the list: "Add more files" at the left in Covers ("Add" when narrow), as icons above the list in Compact |
+| Files on a server or NAS | "Network" on the main window of every layout | "From a server or NAS" on the start page, an icon above the list in Compact, and Preferences, History and servers, "Servers…". In Covers with files in the list: "Add more files", "Add from a server" |
 | Paste copied paths | Ctrl+V or ⌘V in the list | Same |
 | Open files given on the command line | `wittymediarenamer FILES` | Same |
-| Say what kind the next files are | "Add as: Any kind" | "What are you adding?" on the start page, then "New files: detect kind" at the left in Covers and above the list in Compact. In Covers it is hidden when the window is narrow, as it was in By title |
+| Say what kind the next files are | "Add as: Any kind" | "What are you adding?" on the start page, then "New files: detect kind" under "Add more files" at the left in Covers, and above the list in Compact |
 | Search for titles as soon as files are added | On by itself, without a switch in the window | Preferences, General, "Search online for titles as soon as files are added" |
 | Page before there are files | "Drop files or folders here" | A start page with examples for Rename, Subtitles, Chapters and Convert, and a line that says what is set |
 | The app explained with drawings, and a list of words | Not there | "Tell me more" on the start page. Only while the list is empty |
@@ -39,19 +39,19 @@ How to read it:
 | --- | --- | --- |
 | Files gathered under their show, film or album, with a picture | Layout By title | Layout Covers |
 | One line for each file, with whole names and folders | Layout Wide list | Layout Compact |
-| One list with the details beside it | Layout Workbench | The layout is gone. Covers has the details beside the list, Compact has one line for each file |
+| One list with the details beside it | Layout Workbench | The layout is gone. Covers opens the details under the chosen line, and in a panel beside the list with "All details". Compact has one line for each file |
 | Open and close titles, all or one | By title: "Open all", "Close all", double click, ← → | Covers: the same |
 | Tick or untick a file, a title, or all shown | Boxes in the list | Same |
 | Select several, with Shift and Ctrl or ⌘ | In the list | Same |
 | Show only one state | "Ready", "Guesses", "Need your check", "Already correct", "Done" | "Matched", "Guesses", "Needs you", "Already correct", "Done": at the left in Covers, above the list in Compact |
 | Show only one kind | A choice in the toolbar, or in the rail or chips | At the left in Covers, above the list in Compact |
-| Show only one folder | By title: "Where from" | Covers: the same. Not in Compact, as it wasn't in Wide list |
+| Show only one folder | By title: "Where from" | Covers: in the same menu as the kinds, "Every kind". Not in Compact, as it wasn't in Wide list |
 | Find a name in the list | "Find" in every layout, or Ctrl+F, ⌘F | Covers: the same. In Compact: **not found** |
 | Sort | By title: "Sort by". The others: press a column's head | Covers: "Sort by". Compact: press a column's head |
 | Change how wide the names are | Drag the line between the columns | Compact: the same |
 | Menu of a file | Right click: search online, extract, use odd data, go by the old name, kind, tick, copy the new name, open its folder, take off the list | Same |
 | Take files off the list | Delete, or right click | Same |
-| How many are selected, and how large they are together | A strip of keys at the foot in Workbench and Wide list | **Not found** |
+| How many are selected, and how large they are together | A strip of keys at the foot in Workbench and Wide list | Covers: above the list. Compact: under the list |
 
 ## Finding the right title
 
@@ -75,7 +75,7 @@ How to read it:
 | --- | --- | --- |
 | Choose the order the files are numbered in and the one to write | Details, "Episode order": "In files" and "Write" | Same |
 | Own order from a CSV file | Details, "Own order from a file…" | Same |
-| Old and new numbers of the selected files side by side | "What that gives": in Workbench beside the list, in Wide list under it when the window is wide | Compact, under the list, when the window is wide. Not in Covers, as it wasn't in By title |
+| Old and new numbers of the selected files side by side | "What that gives": in Workbench beside the list, in Wide list under it when the window is wide | Compact, under the list, when the window is wide. Covers: under "Episode order", and in the panel |
 
 ## Names
 
@@ -260,7 +260,7 @@ All of it is on the page Automatic, before and now. How it works is in [Automati
 | Setup at the first start | Seven steps | One page is enough. The other steps are behind "More choices…" |
 | Tutorial for each page | "?" or "Tutorial" | "?" at the top |
 | Choose, start again or turn off tutorials | Preferences, Tutorials | Same |
-| List of all keys | F1, Ctrl+/ or ⌘/, and "All keys" at the foot of Workbench and Wide list | F1, Ctrl+/ or ⌘/. A way to it with the mouse: **not found** |
+| List of all keys | F1, Ctrl+/ or ⌘/, and "All keys" at the foot of Workbench and Wide list | The same keys, and "All keys": at the left in Covers (under "Add" when narrow), under the list in Compact |
 | The most used keys, always in sight | At the foot of Workbench and Wide list | **Not found** |
 | The key of each page, beside its name or when pointed at | Wide list and By title | **Not found** there. The keys work, and are in the list under F1 |
 | What didn't work, with the log | "… problems" at the top or left | Same |
@@ -276,8 +276,5 @@ The command line didn't change: `rename`, `orders`, `subs`, `chapters`, `convert
 | Feature | What is left |
 | --- | --- |
 | **Find in Compact.** Ctrl+F or ⌘F shows nothing there | Typing the first letters jumps to a name. Covers has the field |
-| **Files from a server in Covers, once there are files in the list** | Preferences, History and servers, "Servers…" |
 | **The strip with the most used keys** | The list under F1 |
-| **"All keys", a way to the list of keys with the mouse** | F1, Ctrl+/ or ⌘/ |
-| **How many files are selected and how large they are together** | "Only the … selected" counts them, without the size |
 | **The key of each page beside its name** | The list under F1 |

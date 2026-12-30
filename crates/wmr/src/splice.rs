@@ -260,6 +260,9 @@ fn boxes(ui: &Ui, parts: &[Part], left: f32, y: f32, room: f32, old: bool, k: &C
 impl App {
     /// Plays or pauses the chosen file, and opens the player for it where that isn't always in sight.
     pub fn play(&mut self) {
+        if self.laid == wmr_core::settings::Layout::Covers {
+            return self.play_in_list();
+        }
         let Some(i) = self.current() else { return };
         self.splice.film = Some(self.rows[i].id);
         let path = self.film_path(i);
