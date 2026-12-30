@@ -13,6 +13,8 @@ Gives your media files proper names. It works out what each file is, looks up th
 - **Finds subtitles** on OpenSubtitles and Subvault, and with your own free key on SubDL and SubSource.
 - **Finds chapters** and parts to skip, such as intros, and saves them in a `.wittyinfo` or in the video itself.
 - **Converts** video and sound with FFmpeg or HandBrake, from ready choices. It says beforehand about how much smaller a file will be, and at worst. Each new file is checked. One that is far too small, too short or broken is set aside for you to look at. Your original always stays.
+- **Converts by itself**, if you turn it on: it watches folders, says for each file what it would do and why, and works through a queue. Originals stay unless you allow replacing them, and even then they are kept for some days. See [Automatic conversion](docs/automatic-conversion.md).
+- **Takes seek previews along**: the `.trickplay` and `.wittyseek` folder of a video is renamed with it.
 - **Knows networks, studios and labels**, and keeps their names and logos in the witty files. The logos belong to their owners.
 - **Recognizes games** by their checksum, with the game lists of the libretro project.
 
@@ -66,6 +68,7 @@ This puts the last batch back:
 | `subs` | Finds subtitles, and saves the best one with `--get` |
 | `chapters` | Finds chapters and parts to skip. `--save` keeps them in a `.wittyinfo`, `--embed` in the video |
 | `convert` | Lists the ready choices, or converts with one of them by `--preset` |
+| `auto` | Automatic conversion: flows, watched folders and the queue. Alone, it lists its own commands |
 | `history`, `undo`, `import` | The history of renames |
 
 `./wittymediarenamer help rename` explains one of them in full.
@@ -123,7 +126,9 @@ For a whole portable folder, with Python 3.9 or newer, see [docs/packaging.md](d
 
 - **The window** works, in three layouts to choose from, and still changes.
 - **Files on a network** (SMB, NFS, SFTP, FTP, WebDAV) have been tested against servers on the same computer, not yet against real network drives.
-- **HandBrake** conversions haven't been tried yet.
+- **HandBrake** conversions have been tried on a Mac with short clips only.
+- **Automatic conversion** is new. Try it on copies first. It hasn't been tried on Windows, or with servers other than FTP.
+- **Seek previews** haven't been tried on Windows, or on servers other than FTP.
 - **The tools in the download, installers and signing.** On Linux, HandBrake and VLC will have to be installed separately.
 - **Subtitles** of movies may need a SubDL or SubSource key once OpenSubtitles closes its older address. Shows also have Subvault, which needs none. SubDL and SubSource are written after their documentation and haven't been tried with a real key.
 - **Windows and Linux** haven't been tried by hand yet.

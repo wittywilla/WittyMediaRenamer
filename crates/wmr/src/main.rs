@@ -1,4 +1,8 @@
 mod app;
+mod auto;
+mod auto_edit;
+#[cfg(test)]
+mod auto_tests;
 mod bars;
 mod cli;
 mod groups;

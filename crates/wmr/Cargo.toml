@@ -19,9 +19,11 @@ path = "src/main.rs"
 clap = { version = "4", features = ["derive"] }
 eframe = "0.38"
 image.workspace = true
+jiff.workspace = true
 rfd = "0.18"
 serde_json.workspace = true
 wmr-core.workspace = true
+wmr-flow = { path = "../wmr-flow" }
 wmr-pages.workspace = true
 wmr-panes.workspace = true
 wmr-preview.workspace = true

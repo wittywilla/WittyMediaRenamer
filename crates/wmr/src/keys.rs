@@ -8,11 +8,23 @@ use wmr_ui::theme::{bold, colors};
 use crate::app::{App, Tab};
 use crate::work::Id;
 
-const TABS: [(Key, Tab); 5] =
-    [(Key::Num1, Tab::Rename), (Key::Num2, Tab::Subtitles), (Key::Num3, Tab::Chapters), (Key::Num4, Tab::Convert), (Key::Num5, Tab::History)];
+const TABS: [(Key, Tab); 6] = [
+    (Key::Num1, Tab::Rename),
+    (Key::Num2, Tab::Subtitles),
+    (Key::Num3, Tab::Chapters),
+    (Key::Num4, Tab::Convert),
+    (Key::Num5, Tab::History),
+    (Key::Num6, Tab::Auto),
+];
 
-const MOVES: [(Key, i64); 6] =
-    [(Key::ArrowDown, 1), (Key::ArrowUp, -1), (Key::PageDown, 20), (Key::PageUp, -20), (Key::Home, i64::MIN / 2), (Key::End, i64::MAX / 2)];
+const MOVES: [(Key, i64); 6] = [
+    (Key::ArrowDown, 1),
+    (Key::ArrowUp, -1),
+    (Key::PageDown, 20),
+    (Key::PageUp, -20),
+    (Key::Home, i64::MIN / 2),
+    (Key::End, i64::MAX / 2),
+];
 
 /// How keys are written on this system.
 pub fn written(ctx: &egui::Context, m: M, k: Key) -> String {
@@ -81,11 +93,14 @@ impl App {
         if ctx.text_edit_focused() {
             return;
         }
-        if hit(M::COMMAND, Key::Z) && !self.held_up() && let Some(id) = self.last.clone() {
+        if hit(M::COMMAND, Key::Z)
+            && !self.held_up()
+            && let Some(id) = self.last.clone()
+        {
             self.undo(id);
         }
         match self.tab {
-            Tab::Prefs => {}
+            Tab::Prefs | Tab::Auto => {}
             Tab::History => self.history_keys(ctx),
             _ => self.list_keys(ctx),
         }
@@ -178,7 +193,9 @@ impl App {
 
     /// Copying, pasting, and letters that jump to a name.
     fn typed(&mut self, ctx: &egui::Context) {
-        let events: Vec<Event> = ctx.input(|i| i.events.iter().filter(|e| matches!(e, Event::Copy | Event::Paste(_) | Event::Text(_))).cloned().collect());
+        let events: Vec<Event> = ctx.input(|i| {
+            i.events.iter().filter(|e| matches!(e, Event::Copy | Event::Paste(_) | Event::Text(_))).cloned().collect()
+        });
         for e in events {
             match e {
                 Event::Copy => {
@@ -207,7 +224,8 @@ impl App {
                     }
                 }
                 Event::Text(t) => {
-                    let old = self.jump.take().filter(|(_, at)| at.elapsed() < Duration::from_millis(900)).map(|(s, _)| s);
+                    let old =
+                        self.jump.take().filter(|(_, at)| at.elapsed() < Duration::from_millis(900)).map(|(s, _)| s);
                     let fresh = old.is_none();
                     let mut s = old.unwrap_or_default();
                     if !(fresh && t.trim().is_empty()) {
@@ -289,7 +307,7 @@ fn groups(ctx: &egui::Context) -> [(&'static str, Lines); 3] {
         (c(Key::Z), "Put the last rename back"),
         (c(Key::L), "Look up titles"),
         (c(Key::F), "Find"),
-        (format!("{} to {}", c(Key::Num1), c(Key::Num5)), "Go to a page"),
+        (format!("{} to {}", c(Key::Num1), c(Key::Num6)), "Go to a page"),
         ("Ctrl+Tab".into(), "Next page"),
         (c(Key::Comma), "Preferences"),
         ("F1".into(), "This list"),

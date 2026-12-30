@@ -40,6 +40,12 @@ pub struct Args {
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// Convert by itself what arrives in watched folders. Alone, it lists its commands
+    #[command(disable_help_flag = true)]
+    Auto {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        words: Vec<String>,
+    },
     /// Show the new names, and with --go rename
     Rename {
         paths: Vec<PathBuf>,
@@ -347,6 +353,7 @@ pub fn run(c: Command, mut st: Settings) -> Result<(), String> {
                 );
             }
         }
+        Command::Auto { words } => wmr_flow::cli::run(&words, &mut std::io::stdout())?,
         Command::Undo { id } => {
             let mut db = history(&st).ok_or("The history is turned off")?;
             let id = match id {
