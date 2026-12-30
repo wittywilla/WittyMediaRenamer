@@ -95,6 +95,11 @@ impl Logos {
         });
     }
 
+    /// Whether this one couldn't be had, so that a name can stand in its place.
+    pub fn failed(&self, l: &Logo) -> bool {
+        self.seen.iter().any(|x| x.0 == *l && x.1.is_err())
+    }
+
     pub fn show(&self, ui: &mut Ui, c: &Company) {
         let k = colors(ui);
         let (r, resp) = ui.allocate_exact_size(CHIP, egui::Sense::hover());
@@ -493,6 +498,8 @@ mod tests {
         {
             i.save(std::path::Path::new(&p).join("companies.png")).unwrap();
         }
+        let (list, logos) = h.state();
+        assert_eq!(list.iter().map(|c| logos.failed(&c.logo)).collect::<Vec<_>>(), [false, false, false, true]);
         h.get_by_label("Remove Studio 2").click();
         h.step();
         h.step();

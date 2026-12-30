@@ -630,12 +630,13 @@ impl Work {
     }
 
     pub fn convert(&mut self, items: Vec<(Id, Arc<Item>)>, p: Preset, st: Settings, mode: Mode) {
-        self.run(Lane::Convert, move |t| convert_all(&t, items, &p, &st, mode));
+        self.run(Lane::Convert, move |t| convert_all(t, items, &p, &st, mode));
     }
 
     /// Keeps held files, deletes them, or makes better ones in their place.
     pub fn settle(&mut self, list: Settling, fate: Fate, st: Settings, mode: Mode) {
-        let mut again: Vec<(Preset, Vec<(Id, Arc<Item>)>)> = Vec::new();
+        type Turn = (Preset, Vec<(Id, Arc<Item>)>);
+        let mut again: Vec<Turn> = Vec::new();
         if fate == Fate::Again {
             for (id, it, h) in &list {
                 let Some(p) = wmr_core::estimate::gentler(&h.preset) else { continue };
@@ -666,7 +667,7 @@ impl Work {
             for (p, mut items) in again {
                 // One whose held file is still there keeps waiting.
                 items.retain(|(id, _)| gone.contains(id));
-                convert_all(&t, items, &p, &st, mode);
+                convert_all(t, items, &p, &st, mode);
             }
         });
     }

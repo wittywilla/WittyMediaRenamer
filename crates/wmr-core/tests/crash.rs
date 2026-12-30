@@ -134,7 +134,7 @@ impl Trial<'_> {
         // Once undisturbed, to know how long it takes.
         let at = Instant::now();
         whole((self.start)());
-        let long = at.elapsed();
+        let mut long = at.elapsed();
         let at = Instant::now();
         whole(role("undo"));
         let long_undo = at.elapsed();
@@ -145,7 +145,12 @@ impl Trial<'_> {
         let mut hit = 0;
         for round in 0..self.rounds {
             let what = format!("{}, round {round}", self.name);
-            hit += usize::from(cut((self.start)().spawn().unwrap(), some(long)));
+            if cut((self.start)().spawn().unwrap(), some(long)) {
+                hit += 1;
+            } else {
+                // The computer is less busy than it was.
+                long = long.mul_f64(0.7);
+            }
             // The recovery can be cut short as well.
             if round % 3 == 1 {
                 cut(role("recover").spawn().unwrap(), some(long / 3));
@@ -177,9 +182,22 @@ impl Trial<'_> {
     fn check(&self, before: &BTreeMap<String, String>, held: &[String], what: &str) {
         let after = picture(self.root);
         let done = known(self.data);
-        let hidden: Vec<_> = after.keys().filter(|k| k.contains(".wmr-") || k.contains("(recovered)")).collect();
+        let hidden: Vec<_> = after.keys().filter(|k| k.contains("wmr-") || k.contains("(recovered)")).collect();
         assert!(hidden.is_empty(), "{what}: {hidden:?}");
         let mut expect = media(before);
+        // A folder that goes as one piece: all that is in it.
+        let mut every = BTreeMap::new();
+        for (to, from) in &done {
+            let (a, b) = (self.short(from), self.short(to));
+            if before.contains_key(&format!("{a}/")) {
+                let inside = expect.keys().filter_map(|k| k.strip_prefix(&format!("{a}/")));
+                every.extend(inside.map(|k| (to.join(k), from.join(k))));
+                assert!(!to.exists() || self.root.join(&b).is_dir());
+            } else {
+                every.insert(to.clone(), from.clone());
+            }
+        }
+        let done = every;
         if !self.copies {
             for from in done.values() {
                 assert!(
@@ -195,8 +213,10 @@ impl Trial<'_> {
                 assert!(expect.insert(self.short(to), old.clone()).is_none(), "{what}: two files for {to:?}");
             }
         }
-        let now: BTreeMap<_, _> =
-            media(&after).into_iter().filter(|(k, _)| !k.ends_with(".nfo") && !k.contains(".witty")).collect();
+        let now: BTreeMap<_, _> = media(&after)
+            .into_iter()
+            .filter(|(k, _)| !k.ends_with(".nfo") && !k.contains(".wittyinfo") && !k.contains(".wittymedia"))
+            .collect();
         same(&expect, &now, &format!("{what} ({} of {} done)", done.len(), held.len()));
     }
 
@@ -209,6 +229,12 @@ fn steps_file(t: &Path, action: Action, steps: &[Step]) -> PathBuf {
     let p = t.join("steps.json");
     fs::write(&p, serde_json::to_vec(&(action, steps)).unwrap()).unwrap();
     p
+}
+
+/// A folder of seek previews, each sheet with contents of its own.
+fn sheets(dir: &Path, n: usize, long: usize) {
+    let name = dir.to_string_lossy().into_owned();
+    (0..n).for_each(|k| put(&dir.join(format!("320 - 10x10/{k}.jpg")), &format!("{name} {k} ").repeat(long)));
 }
 
 /// Plain moves, names that swap, rings, chains and capitals only, shuffled.
@@ -234,6 +260,19 @@ fn tangle(r: &Path, n: usize) -> Vec<Step> {
                 put(&p(format!("chain/{i} {k}.mkv")), &format!("chain {i} {k}"));
                 v.push(step(p(format!("chain/{i} {k}.mkv")), p(format!("chain/{i} {}.mkv", k + 1))));
             }
+        }
+        // Folders of seek previews, some of which swap names.
+        if i % 8 == 0 {
+            for n in ["a", "b"] {
+                sheets(&p(format!("swap/{i} {n}.trickplay")), 3, 20);
+                sheets(&p(format!("in/{}/{n} {i}.wittyseek", i % 20)), 3, 20);
+                v.push(step(
+                    p(format!("in/{}/{n} {i}.wittyseek", i % 20)),
+                    p(format!("out/{}/{n} {i}.wittyseek", i % 30)),
+                ));
+            }
+            let (a, b) = (p(format!("swap/{i} a.trickplay")), p(format!("swap/{i} b.trickplay")));
+            v.extend([step(&a, &b), step(&b, &a)]);
         }
         if i % 5 == 0 {
             put(&p(format!("caps/film {i}.mkv")), &format!("caps {i}"));
@@ -276,6 +315,10 @@ fn killed_while_copying() {
     for i in 0..1_500 {
         put(&root.join(format!("in/{i}.mkv")), &format!("{i} ").repeat(if i % 10 == 0 { 100_000 } else { 1 }));
         steps.push(step(root.join(format!("in/{i}.mkv")), root.join(format!("out/{}/{i}.mkv", i % 9))));
+        if i % 10 == 0 {
+            sheets(&root.join(format!("in/{i}.trickplay")), 12, 200);
+            steps.push(step(root.join(format!("in/{i}.trickplay")), root.join(format!("out/{}/{i}.trickplay", i % 9))));
+        }
     }
     let f = steps_file(t.path(), Action::Copy, &steps);
     Trial {
@@ -298,6 +341,9 @@ fn killed_in_a_whole_job() {
         let b = format!("in/Show.{}.S01/Show.{}.S01E{:02}.720p.WEB-DL.x264-GRP", i / 50, i / 50, i % 50 + 1);
         put(&root.join(format!("{b}.mkv")), &format!("video {i}"));
         put(&root.join(format!("{b}.en.srt")), &format!("words {i}"));
+        if i % 4 == 0 {
+            sheets(&root.join(format!("{b}.trickplay")), 5, 50);
+        }
     }
     let (i, o) = (root.join("in"), root.join("out"));
     Trial {
@@ -328,6 +374,11 @@ fn other_disk(kind: &str) {
             &format!("{i} ").repeat(if i % 5 == 0 { 300_000 } else { usize::from(i % 7 > 0) }),
         );
         steps.push(step(root.join(format!("in/{i}.mkv")), there.join(format!("lib/{}/{i}.mkv", i % 9))));
+        if i % 3 == 0 {
+            sheets(&root.join(format!("in/{i}.trickplay")), 10, 100);
+            steps
+                .push(step(root.join(format!("in/{i}.trickplay")), there.join(format!("lib/{}/{i}.trickplay", i % 9))));
+        }
         // And names that swap on that disk.
         if i % 4 == 0 {
             let (a, b) = (there.join(format!("s/{i}a.mkv")), there.join(format!("s/{i}b.mkv")));
@@ -435,6 +486,42 @@ fn two_copies_at_once() {
     }
 }
 
+/// Three at once at the same folders of seek previews: each folder ends in one place, whole.
+#[test]
+fn many_at_the_same_folders() {
+    for same_names in [false, true] {
+        let t = tempfile::tempdir().unwrap();
+        let (root, data) = (t.path().join("files"), t.path().join("data"));
+        let n = 500;
+        (0..n).for_each(|i| sheets(&root.join(format!("in/{i}.trickplay")), 3, 4));
+        let before = picture(&root);
+        let runs: Vec<_> = (0..3)
+            .map(|w| {
+                let d = t.path().join(format!("w{w}"));
+                fs::create_dir_all(&d).unwrap();
+                let who = if same_names { 0 } else { w };
+                let steps: Vec<Step> = (0..n)
+                    .map(|i| {
+                        step(root.join(format!("in/{i}.trickplay")), root.join(format!("out/{i} {who}.trickplay")))
+                    })
+                    .collect();
+                let f = steps_file(&d, Action::Move, &steps);
+                again("rename among others", &data, &[("WMR_STEPS", &f)]).spawn().unwrap()
+            })
+            .collect();
+        for r in runs {
+            let o = r.wait_with_output().unwrap();
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        }
+        assert!(contents(&before) == contents(&picture(&root)), "sheets were lost or doubled");
+        let done = known(&data);
+        assert_eq!(done.len(), n);
+        assert!(done.keys().all(|to| fs::read_dir(to.join("320 - 10x10")).unwrap().count() == 3));
+        whole(again("undo", &data, &[]));
+        same(&before, &picture(&root), "after the undo");
+    }
+}
+
 /// The drive isn't there when the program starts again: what is to be done waits for it.
 #[test]
 fn the_drive_was_gone_after_the_crash() {
@@ -454,7 +541,7 @@ fn the_drive_was_gone_after_the_crash() {
     fs::rename(&elsewhere, &root).unwrap();
     whole(again("recover", &data, &[]));
     assert!(known(&data).len() >= steps.len() / 2);
-    assert!(!picture(&root).keys().any(|k| k.contains(".wmr-")));
+    assert!(!picture(&root).keys().any(|k| k.contains("wmr-")));
     whole(again("undo", &data, &[]));
     same(&before, &picture(&root), "after the undo");
 }

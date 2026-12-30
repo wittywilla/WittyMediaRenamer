@@ -268,6 +268,104 @@ fn savings_and_held_files() {
     }
 }
 
+/// Invented companies with drawn logos: in the details and on the title rows, names where there is none, nothing when
+/// nothing is known, and no logo at all once they are turned off.
+#[test]
+fn logos_of_companies() {
+    use wmr_core::companies::{Company, Logo};
+    use wmr_core::titles::Names;
+    for (l, tag) in [(Layout::Workbench, "a"), (Layout::Wide, "b"), (Layout::Titles, "c")] {
+        for (size, end) in [(vec2(1280.0, 800.0), "dark"), (vec2(900.0, 560.0), "small")] {
+            let d = tempfile::tempdir().unwrap();
+            let names = ["Night Ferry (1987).mkv", "The Glass Orchard (2011).mkv", "Harbour Lights - S01E01.mkv"];
+            put(d.path(), &names);
+            let logo = |name: &str, ink: [u8; 4]| {
+                let p = d.path().join(name);
+                image::RgbaImage::from_fn(180, 60, |x, y| image::Rgba(if (x / 20 + y / 20) % 2 == 0 || y > 48 { ink } else { [0; 4] })).save(&p).unwrap();
+                Logo::File(p)
+            };
+            let c = |name: &str, role: &str, logo: Logo| Company { name: name.into(), role: role.into(), logo, ..Company::default() };
+            let harbor = logo("harbor.png", [255, 255, 255, 255]);
+            let list = vec![
+                c("Paper Boat", "distributor", Logo::None),
+                c("Lantern Works", "studio", logo("lantern.png", [20, 20, 24, 255])),
+                c("Harbor TV", "network", harbor.clone()),
+                c("Harbor TV", "distributor", Logo::None),
+            ];
+            let mut h = harness(size, false, vec![d.path().to_path_buf()]);
+            planned(&mut h, names.len());
+            let a = app(&mut h);
+            a.st.layout = l;
+            for (n, r) in a.rows.iter_mut().enumerate().filter(|(n, _)| *n != 1) {
+                let mut it = (*r.item).clone();
+                it.names = Some(std::sync::Arc::new(Names { companies: if n == 0 { list.clone() } else { list[1..2].to_vec() }, ..Names::default() }));
+                r.item = std::sync::Arc::new(it);
+            }
+            assert_eq!(crate::logos::first(&a.rows[0].item).unwrap().logo, harbor);
+            assert!(crate::logos::first(&a.rows[1].item).is_none());
+            let id = a.rows[0].id;
+            let at = a.view.iter().position(|v| a.rows[*v].id == id).unwrap();
+            a.pick(at, false, false);
+            let shown = |h: &H| h.query_all_by_label("The logo of Harbor TV").count();
+            let start = std::time::Instant::now();
+            while (shown(&h) == 0 || h.query_all_by_label("The logo of Lantern Works").count() == 0) && start.elapsed().as_secs() < 20 {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                h.step();
+            }
+            h.step();
+            // One company, once in the details. The title row has it too.
+            assert_eq!(shown(&h), if tag == "c" { 2 } else { 1 }, "{tag} {end}");
+            assert!(h.query_by_label("Paper Boat").is_some());
+            shot(&mut h, &format!("{tag}-logos-{end}"));
+            app(&mut h).st.logos = false;
+            h.step();
+            h.step();
+            assert_eq!(shown(&h), 0);
+            assert!(h.query_by_label("Harbor TV").is_some());
+        }
+    }
+}
+
+/// "Try again, better quality" with a real film, without sound: the held file goes, a better one is made from the
+/// original, and the original stays as it is.
+#[test]
+fn a_held_file_is_made_again() {
+    use crate::saves::{Fate, Held};
+    let Some(ff) = wmr_core::tools::find("ffmpeg") else { return };
+    let d = tempfile::tempdir().unwrap();
+    let film = d.path().join("Night Ferry (1987).mkv");
+    let ok = std::process::Command::new(ff).args(["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=2", "-an", "-c:v", "mpeg4", "-q:v", "2"]).arg(&film).status().unwrap();
+    assert!(ok.success());
+    let was = std::fs::read(&film).unwrap();
+    let mut h = harness(vec2(1280.0, 800.0), false, vec![d.path().to_path_buf()]);
+    planned(&mut h, 1);
+    let a = app(&mut h);
+    a.tab = Tab::Convert;
+    a.preset = a.presets.iter().position(|p| p.args.iter().any(|x| x == "-crf")).unwrap();
+    let (p, id) = (a.presets[a.preset].clone(), a.rows[0].id);
+    let bad = d.path().join("held (check this).mkv");
+    std::fs::write(&bad, "new").unwrap();
+    let made = wmr_core::convert::Made { path: bad.clone(), sizes: wmr_core::estimate::Sizes::real(was.len() as u64, 3), doubts: vec!["It is far smaller than these settings give".into()] };
+    a.was_made(id, Held { made, out: d.path().join("new.mkv"), preset: p.clone() });
+    h.step();
+    app(&mut h).settle_held(&[id], Fate::Again);
+    until(&mut h, "made again", |a| a.settled() && (a.rows[0].held.is_some() || a.rows[0].conv.is_some()));
+    assert!(!bad.exists());
+    assert_eq!(std::fs::read(&film).unwrap(), was);
+    let r = &app(&mut h).rows[0];
+    let new = match &r.held {
+        Some(n) => {
+            assert_ne!(n.preset, p, "with better settings than before");
+            n.made.path.clone()
+        }
+        None => {
+            assert_eq!(r.conv, Some(Ok(1.0)));
+            std::fs::read_dir(d.path()).unwrap().map(|e| e.unwrap().path()).find(|x| *x != film && x.extension().is_some_and(|e| e == "mkv")).expect("a new file")
+        }
+    };
+    assert!(wmr_core::estimate::measure(&new).unwrap().seconds > 1.5);
+}
+
 #[test]
 fn a_renamed_file_is_shown_by_its_new_name() {
     for l in Layout::ALL {

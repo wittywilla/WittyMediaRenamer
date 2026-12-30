@@ -268,7 +268,13 @@ fn a_strangers_record_moves_nothing_out() {
     assert_eq!(seal.as_str().unwrap().len(), 64);
     let lines = r["renames"].as_array_mut().unwrap();
     let whole = start.join("evil.mkv").to_string_lossy().into_owned();
-    for (old, new) in [("../../start/evil.mkv", "a.mkv"), (whole.as_str(), "b.mkv"), ("../../start/c.plist", "c.plist"), ("x.command", "d.mkv"), (".hidden.mkv", "e.mkv")] {
+    for (old, new) in [
+        ("../../start/evil.mkv", "a.mkv"),
+        (whole.as_str(), "b.mkv"),
+        ("../../start/c.plist", "c.plist"),
+        ("x.command", "d.mkv"),
+        (".hidden.mkv", "e.mkv"),
+    ] {
         lines.push(serde_json::json!({"batch": "2", "oldPath": old, "newName": new, "seal": seal}));
     }
     fs::write(pack.join(record::FILE), r.to_string()).unwrap();
@@ -312,7 +318,10 @@ fn copies_and_links_are_taken_away_again() {
         }
         let t = tempfile::tempdir().unwrap();
         put(&t.path().join("in/a.mkv"), "a film");
-        let steps = [step(&t.path().join("in/a.mkv"), &t.path().join("in/B.mkv")), step(&t.path().join("in/a.mkv"), &t.path().join("out/a.mkv"))];
+        let steps = [
+            step(&t.path().join("in/a.mkv"), &t.path().join("in/B.mkv")),
+            step(&t.path().join("in/a.mkv"), &t.path().join("out/a.mkv")),
+        ];
         for s in &steps {
             let (mut b, bad) = rename::apply(std::slice::from_ref(s), action, &Pacer::none(), |_, _| true).unwrap();
             assert!(bad.is_empty() && s.to.exists(), "{bad:?}");

@@ -24,7 +24,8 @@ impl Authenticator for Door {
 }
 
 fn names(d: &Path) -> Vec<String> {
-    let mut v: Vec<String> = std::fs::read_dir(d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let mut v: Vec<String> =
+        std::fs::read_dir(d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     v.sort();
     v
 }
@@ -51,13 +52,21 @@ fn works_on_a_server() {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     let root = near.clone();
     rt.spawn(async move {
-        let b = ServerBuilder::new(Box::new(move || Filesystem::new(root.clone()).unwrap())).authenticator(Arc::new(Door));
+        let b =
+            ServerBuilder::new(Box::new(move || Filesystem::new(root.clone()).unwrap())).authenticator(Arc::new(Door));
         b.passive_ports(49152..=65535).build().unwrap().listen(format!("127.0.0.1:{port}")).await.unwrap()
     });
     while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
         std::thread::sleep(Duration::from_millis(20));
     }
-    let site = netfs::Site { scheme: netfs::Scheme::Ftp, host: "127.0.0.1".into(), port, user: "me".into(), password: "x".into(), ..Default::default() };
+    let site = netfs::Site {
+        scheme: netfs::Scheme::Ftp,
+        host: "127.0.0.1".into(),
+        port,
+        user: "me".into(),
+        password: "x".into(),
+        ..Default::default()
+    };
     add(&site);
     let far = |n: &str| -> PathBuf { site.root().join(n) };
     let film = far("film.mkv");
@@ -134,7 +143,7 @@ fn failing(server: u16, all: bool) -> u16 {
                         continue;
                     }
                     let _ = to.write_all(format!("{l}\r\n").as_bytes());
-                    if l.starts_with("RNTO") && l.contains(".wmr-") {
+                    if l.starts_with("RNTO") && l.contains("wmr-") {
                         // Its answer still comes through.
                         std::thread::sleep(Duration::from_millis(200));
                         bad.store(true, Ordering::SeqCst);
@@ -160,15 +169,25 @@ fn an_only_copy_on_a_server_is_kept() {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     let root = near.clone();
     rt.spawn(async move {
-        let b = ServerBuilder::new(Box::new(move || Filesystem::new(root.clone()).unwrap())).authenticator(Arc::new(Door));
+        let b =
+            ServerBuilder::new(Box::new(move || Filesystem::new(root.clone()).unwrap())).authenticator(Arc::new(Door));
         b.passive_ports(49152..=65535).build().unwrap().listen(format!("127.0.0.1:{port}")).await.unwrap()
     });
     while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
         std::thread::sleep(Duration::from_millis(20));
     }
-    let site = netfs::Site { scheme: netfs::Scheme::Ftp, host: "localhost".into(), port, user: "me".into(), password: "x".into(), ..Default::default() };
+    let site = netfs::Site {
+        scheme: netfs::Scheme::Ftp,
+        host: "localhost".into(),
+        port,
+        user: "me".into(),
+        password: "x".into(),
+        ..Default::default()
+    };
     add(&site);
-    for (new, old) in [("Caf\u{e9}.mkv", "Cafe\u{301}.mkv"), ("Stra\u{df}e.mkv", "STRASSE.mkv"), ("Holiday.mkv", "holiday.mkv")] {
+    for (new, old) in
+        [("Caf\u{e9}.mkv", "Cafe\u{301}.mkv"), ("Stra\u{df}e.mkv", "STRASSE.mkv"), ("Holiday.mkv", "holiday.mkv")]
+    {
         for action in ["copy", "hard-link", "sym-link"] {
             std::fs::write(near.join(new), "the only one").unwrap();
             let r = serde_json::json!({"format": "wittymediarenamer", "version": 1, "renames": [{"batch": "1", "action": action, "oldPath": old, "newName": new}]});
@@ -177,19 +196,21 @@ fn an_only_copy_on_a_server_is_kept() {
                 let _ = wmr_core::job::undo(&mut b, &Settings::default(), None);
             }
             assert_eq!(std::fs::read_to_string(near.join(new)).unwrap(), "the only one", "{action} {old}");
-            assert!(!names(&near).iter().any(|n| n.starts_with(".wmr-")), "{:?}", names(&near));
+            assert!(!names(&near).iter().any(|n| n.contains("wmr-")), "{:?}", names(&near));
         }
         std::fs::remove_file(near.join(new)).unwrap();
     }
     // The "original" is only a link to the copy, also by another spelling.
     #[cfg(unix)]
-    for (action, leads_to) in [("copy", "New.mkv"), ("hard-link", "New.mkv"), ("copy", "NEW.mkv"), ("hard-link", "NEW.mkv")] {
+    for (action, leads_to) in
+        [("copy", "New.mkv"), ("hard-link", "New.mkv"), ("copy", "NEW.mkv"), ("hard-link", "NEW.mkv")]
+    {
         std::fs::write(near.join("New.mkv"), "the only one").unwrap();
         std::os::unix::fs::symlink(leads_to, near.join("Old.mkv")).unwrap();
         let left = undo_line(&near, &site, action);
         assert_eq!(left.len(), 1, "{action} {leads_to}");
         assert_eq!(std::fs::read_to_string(near.join("New.mkv")).unwrap(), "the only one", "{action} {leads_to}");
-        assert!(!names(&near).iter().any(|n| n.starts_with(".wmr-")), "{:?}", names(&near));
+        assert!(!names(&near).iter().any(|n| n.contains("wmr-")), "{:?}", names(&near));
         ["New.mkv", "Old.mkv"].iter().for_each(|n| std::fs::remove_file(near.join(n)).unwrap());
     }
     // A stranger's file can have the same size and the same ends, and be another one.
@@ -212,18 +233,25 @@ fn an_only_copy_on_a_server_is_kept() {
         ["New.mkv", "Old.mkv"].iter().for_each(|n| std::fs::write(near.join(n), "a film").unwrap());
         let left = undo_line(&near, &through, "copy");
         assert_eq!(left.len(), 1);
-        let films: Vec<String> = names(&near).into_iter().filter(|n| n.ends_with(".mkv") || n.ends_with(".tmp")).collect();
+        let films: Vec<String> =
+            names(&near).into_iter().filter(|n| n.ends_with(".mkv") || n.ends_with(".tmp")).collect();
         assert_eq!(films.len(), 2, "{films:?}");
         assert!(films.iter().all(|n| std::fs::read_to_string(near.join(n)).unwrap() == "a film"));
         // Where it couldn't be put back, its name for now is told.
         let put_back = near.join("New.mkv").exists();
-        assert!(put_back != all && (put_back || films.iter().any(|n| left[0].1.contains(n.as_str()))), "{films:?} {}", left[0].1);
+        assert!(
+            put_back != all && (put_back || films.iter().any(|n| left[0].1.contains(n.as_str()))),
+            "{films:?} {}",
+            left[0].1
+        );
         films.iter().for_each(|n| std::fs::remove_file(near.join(n)).unwrap());
     }
     // A real copy still goes.
     std::fs::write(near.join("a.mkv"), "a film").unwrap();
     let step = wmr_core::rename::Step { from: site.root().join("a.mkv"), to: site.root().join("b.mkv"), info: None };
-    let (mut b, bad) = wmr_core::rename::apply(&[step], wmr_core::rename::Action::Copy, &wmr_core::pace::Pacer::none(), |_, _| true).unwrap();
+    let (mut b, bad) =
+        wmr_core::rename::apply(&[step], wmr_core::rename::Action::Copy, &wmr_core::pace::Pacer::none(), |_, _| true)
+            .unwrap();
     assert!(bad.is_empty() && near.join("b.mkv").exists(), "{bad:?}");
     let left = wmr_core::job::undo(&mut b, &Settings::default(), None);
     assert!(left.is_empty() && near.join("a.mkv").exists() && !near.join("b.mkv").exists(), "{left:?}");

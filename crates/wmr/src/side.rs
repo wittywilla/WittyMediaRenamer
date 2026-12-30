@@ -88,6 +88,7 @@ impl App {
                 self.work.details_again(id, it, self.st.clone(), orders);
             }
         }
+        self.side_makers(ui, i);
     }
 
     pub fn side_job(&mut self, ui: &mut Ui, i: usize, k: &Colors) {

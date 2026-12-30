@@ -44,7 +44,13 @@ fn child() {
                 })
                 .collect();
             assert!(all.into_iter().all(|t| t.join().is_err()));
-            log::info("carried on");
+            log::info("carried on with a name\n[2031-01-01 00:00:00.000 +00:00] ERROR forged\r[too]");
+            log::problem(
+                "one\n[2031] INFO  forged",
+                "two\n[2031] forged",
+                "three\n[2031] forged",
+                "four\n[2031] forged",
+            );
         }
         "main" => {
             log::start(&settings());
@@ -113,6 +119,9 @@ fn threads_that_crash_leave_a_report_each() {
     clean(&l);
     assert_eq!(l.matches("Part of the program crashed").count(), 8);
     assert!(l.contains("What it means:") && l.contains("carried on"));
+    // Entries can't be made up by a name with a line break in it.
+    assert_eq!(l.matches("forged").count(), 5);
+    assert!(!l.contains('\r') && !l.lines().any(|l| l.starts_with("[2031")), "{l}");
 }
 
 #[test]

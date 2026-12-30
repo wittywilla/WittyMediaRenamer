@@ -5,7 +5,7 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -96,16 +96,31 @@ pub struct Folders(HashMap<PathBuf, Folder>);
 struct Folder {
     names: BTreeSet<String>,
     media: HashSet<String>,
+    previews: HashSet<String>,
+}
+
+/// Folders of small pictures that a player shows while someone looks for a place in a video: Jellyfin's, and ours.
+const PREVIEWS: [&str; 2] = [".trickplay", ".wittyseek"];
+
+/// Whether this is the name of such a folder.
+pub fn is_previews(p: &Path) -> bool {
+    p.file_name().is_some_and(|n| PREVIEWS.iter().any(|e| n.to_string_lossy().ends_with(e)))
 }
 
 impl Folders {
     fn get(&mut self, dir: &Path) -> &Folder {
         self.0.entry(dir.to_path_buf()).or_insert_with(|| {
             let mut f = Folder::default();
-            for e in
-                fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-            {
+            for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+                let Ok(what) = e.file_type() else { continue };
                 let n = e.file_name().to_string_lossy().into_owned();
+                if !what.is_file() {
+                    // A link to a folder isn't one.
+                    if what.is_dir() && is_previews(Path::new(&n)) {
+                        f.previews.insert(n);
+                    }
+                    continue;
+                }
                 if let Some(i) = n.rfind('.').filter(|_| crate::detect::is_media(&dir.join(&n))) {
                     f.media.insert(n[..i].to_owned());
                 }
@@ -115,8 +130,8 @@ impl Folders {
         })
     }
 
-    /// Files that belong to another and go with it: subtitles, `.nfo`, `.wittyinfo`, `-poster.jpg`. Each with what
-    /// stands after the shared name.
+    /// What belongs to a file and goes with it: subtitles, `.nfo`, `.wittyinfo`, `-poster.jpg`, and a video's folder of
+    /// seek previews. Each with what stands after the shared name.
     pub fn companions(&mut self, file: &Path) -> Vec<(PathBuf, String)> {
         const EXTS: &[&str] = &[
             "srt",
@@ -151,7 +166,10 @@ impl Folders {
             return Vec::new();
         };
         let own = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let video = crate::detect::VIDEO.contains(&ext_of(&own).as_str());
         let f = self.get(dir);
+        let previews = PREVIEWS.iter().filter(|e| video && f.previews.contains(&format!("{stem}{e}")));
+        let previews = previews.map(|e| (dir.join(format!("{stem}{e}")), (*e).to_owned()));
         f.names
             .range(stem.clone()..)
             .take_while(|n| n.starts_with(&stem))
@@ -165,6 +183,7 @@ impl Folders {
                 let better = rest.char_indices().skip(1).any(|(i, _)| f.media.contains(&n[..stem.len() + i]));
                 (!better).then(|| (dir.join(n), rest.to_owned()))
             })
+            .chain(previews)
             .collect()
     }
 
@@ -239,6 +258,11 @@ fn there(p: &Path) -> bool {
     look(p) == Some(true)
 }
 
+/// A folder itself, not a link to one.
+pub(crate) fn is_folder(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
+}
+
 /// Whether two names are the same entry of a folder, which the disk doesn't tell apart: other capitals, or an accent
 /// written another way.
 fn same_entry(a: &Path, b: &Path) -> bool {
@@ -248,11 +272,12 @@ fn same_entry(a: &Path, b: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        let of = |p: &Path| std::fs::symlink_metadata(p).ok().map(|m| (m.dev(), m.ino(), m.nlink(), m.len()));
+        let of =
+            |p: &Path| std::fs::symlink_metadata(p).ok().map(|m| (m.dev(), m.ino(), m.nlink(), m.len(), m.is_dir()));
         match (of(a), of(b)) {
             // With more names than one, only capitals are sure to be the same. Some disks give every empty file the same
-            // number.
-            (Some(x), Some(y)) if x == y => x.2 == 1 && x.3 > 0 || fold(a) == fold(b),
+            // number. A folder has only one name.
+            (Some(x), Some(y)) if x == y => x.4 || x.2 == 1 && x.3 > 0 || fold(a) == fold(b),
             _ => false,
         }
     }
@@ -266,34 +291,165 @@ fn half(to: &Path, id: &str) -> PathBuf {
     to.with_file_name(format!(".wmr-{id}-{:08x}.tmp", crc32fast::hash(name.as_bytes())))
 }
 
+/// The hidden name of a folder that was copied to another disk and is about to go.
+fn leaving(from: &Path, id: &str) -> PathBuf {
+    half(from, id).with_extension("old.tmp")
+}
+
 /// Copies to a hidden name first, so a half copy never looks like a whole one.
 fn copy(from: &Path, to: &Path, id: &str, moving: bool) -> io::Result<()> {
     let tmp = half(to, id);
-    let done = fs::copy(from, &tmp).and_then(|n| {
-        if n != fs::metadata(from)?.len() {
-            return Err(io::Error::other("the copy came out a different size"));
-        }
-        // Both ends must hold the same, too: a network can lose what a size doesn't show.
-        if (witty_netfs::is_remote(from) || witty_netfs::is_remote(&tmp)) && !same(from, &tmp) {
-            return Err(io::Error::other("the copy came out different"));
-        }
-        if !witty_netfs::is_remote(&tmp) {
-            // Only Windows needs leave to write for these, and a copy of a locked file has none.
-            let f = std::fs::File::options().read(true).write(cfg!(windows)).open(&tmp);
-            if let (Ok(f), Ok(t)) = (&f, fs::metadata(from).and_then(|m| m.modified())) {
-                let _ = f.set_modified(t);
-            }
-            // The first is about to go: the copy must be on the disk itself, not on its way there.
-            if moving && let Ok(f) = f {
-                crate::disk::to_disk(&f)?;
-            }
-        }
-        place(&tmp, to)
-    });
-    if done.is_err() {
-        let _ = fs::remove_file(&tmp);
+    // Not ours, then, and a link would lead elsewhere.
+    if !witty_netfs::is_remote(&tmp) && there(&tmp) {
+        return Err(io::Error::other(format!("{} is in the way", tmp.display())));
     }
-    done
+    let done = if is_folder(from) { copy_folder(from, &tmp, moving) } else { copy_file(from, &tmp, moving) };
+    done.and_then(|()| place(&tmp, to)).inspect_err(|_| remove(&tmp))
+}
+
+/// Whether a Mac's Finder, or the system, has locked a file. Such a lock goes along with a copy.
+#[cfg(target_os = "macos")]
+fn is_locked(p: &Path) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    // Not to be changed, or only added to: by the owner, or by the system.
+    !witty_netfs::is_remote(p) && std::fs::metadata(p).is_ok_and(|m| m.st_flags() & 0x0006_0006 != 0)
+}
+#[cfg(not(target_os = "macos"))]
+fn is_locked(_: &Path) -> bool {
+    false
+}
+
+fn copy_file(from: &Path, to: &Path, moving: bool) -> io::Result<()> {
+    let n = if witty_netfs::is_remote(to) || !is_locked(from) {
+        fs::copy(from, to)?
+    } else if moving {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "it is locked, so it can't be moved"));
+    } else {
+        // The lock would be copied too, and then the copy couldn't even get its name.
+        io::copy(&mut fs::File::open(from)?, &mut std::fs::File::create_new(to)?)?
+    };
+    if n != fs::metadata(from)?.len() {
+        return Err(io::Error::other("the copy came out a different size"));
+    }
+    // Both ends must hold the same, too: a network can lose what a size doesn't show.
+    if (witty_netfs::is_remote(from) || witty_netfs::is_remote(to)) && !same(from, to) {
+        return Err(io::Error::other("the copy came out different"));
+    }
+    if !witty_netfs::is_remote(to) {
+        // Only Windows needs leave to write for these, and a copy of a locked file has none.
+        let f = std::fs::File::options().read(true).write(cfg!(windows)).open(to);
+        if let (Ok(f), Ok(t)) = (&f, fs::metadata(from).and_then(|m| m.modified())) {
+            let _ = f.set_modified(t);
+        }
+        // The first is about to go: the copy must be on the disk itself, not on its way there.
+        if moving && let Ok(f) = f {
+            crate::disk::to_disk(&f)?;
+        }
+    }
+    Ok(())
+}
+
+fn copy_folder(from: &Path, to: &Path, moving: bool) -> io::Result<()> {
+    let all = tree(from, false)?;
+    fs::create_dir_all(to)?;
+    for (p, dir) in all {
+        if dir { fs::create_dir_all(to.join(p))? } else { copy_file(&from.join(&p), &to.join(&p), moving)? }
+    }
+    // For a move this is looked at when the first can't change any more.
+    if moving || part_of(from, to) { Ok(()) } else { Err(io::Error::other("it changed while it was copied")) }
+}
+
+/// Everything in a folder, by its path from there, and whether it is a folder; each before what is in it. A link is
+/// refused, as it can't be copied for certain. What systems leave behind counts only if asked for, or if it is a "._Name"
+/// without its file.
+fn tree(dir: &Path, litter: bool) -> io::Result<Vec<(PathBuf, bool)>> {
+    let (mut out, mut todo) = (Vec::new(), vec![PathBuf::new()]);
+    while let Some(at) = todo.pop() {
+        if at.components().count() > 30 {
+            return Err(io::Error::other("its folders lie too deep"));
+        }
+        for e in fs::read_dir(dir.join(&at))? {
+            let e = e?;
+            let n = e.file_name();
+            let alone = n.to_string_lossy().strip_prefix("._").is_some_and(|n| !there(&dir.join(&at).join(n)));
+            if !litter && !alone && is_litter(&e.path()) {
+                continue;
+            }
+            let (p, m) = (at.join(e.file_name()), e.metadata()?);
+            if m.is_dir() {
+                todo.push(p.clone());
+            } else if !m.is_file() {
+                return Err(io::Error::other("there is a link or something else in it that is no plain file"));
+            }
+            out.push((p, m.is_dir()));
+        }
+    }
+    Ok(out)
+}
+
+/// What is in a folder, if all of it is in the other too, and the same.
+fn held_by(a: &Path, b: &Path) -> Option<Vec<(PathBuf, bool)>> {
+    let is_file = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_file());
+    if !is_folder(b) {
+        return None;
+    }
+    let all = tree(a, false).ok()?;
+    let held = all.iter().all(|(p, dir)| {
+        let (x, y) = (a.join(p), b.join(p));
+        if *dir { is_folder(&y) } else { is_file(&y) && identical(&x, &y) }
+    });
+    held.then_some(all)
+}
+
+fn part_of(a: &Path, b: &Path) -> bool {
+    held_by(a, b).is_some()
+}
+
+/// Takes away these things in a folder, and then the folder. Anything else that is in it by now stays, and the folders
+/// around it.
+fn remove_these(dir: &Path, all: &[(PathBuf, bool)]) -> io::Result<()> {
+    let gone =
+        |r: io::Result<()>| if r.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::NotFound) { Ok(()) } else { r };
+    let folder = |d: &Path| {
+        for e in fs::read_dir(d)?.flatten().filter(|e| is_litter(&e.path())) {
+            let _ = fs::remove_file(e.path());
+        }
+        fs::remove_dir(d)
+    };
+    // A server may show a link to a folder as the folder itself. Taken away like a file, only the link goes, and a real
+    // folder is refused. A server that doesn't refuse an empty one isn't asked: it might take what it never told of.
+    let refuses = witty_netfs::is_remote(dir) && {
+        let own = dir.with_file_name(format!("look-{}", dir.file_name().unwrap_or_default().to_string_lossy()));
+        look(&own) == Some(false)
+            && fs::create_dir_all(&own).is_ok()
+            && fs::remove_file(&own).is_err()
+            && fs::remove_dir(&own).is_ok()
+    };
+    let is_link = |d: &Path| refuses && fs::remove_file(d).is_ok();
+    if is_link(dir) {
+        return Ok(());
+    }
+    let mut links: Vec<&Path> = Vec::new();
+    for (p, _) in all.iter().filter(|x| x.1) {
+        if !links.iter().any(|l| p.starts_with(l)) && is_link(&dir.join(p)) {
+            links.push(p);
+        }
+    }
+    for (p, is_dir) in all.iter().rev().filter(|x| !links.iter().any(|l| x.0.starts_with(l))) {
+        let p = dir.join(p);
+        // A Mac takes "._Name" away together with its file.
+        gone(if *is_dir { folder(&p) } else { fs::remove_file(p) })?;
+    }
+    folder(dir)
+}
+
+fn remove_folder(dir: &Path) -> io::Result<()> {
+    remove_these(dir, &tree(dir, true)?)
+}
+
+/// Takes away what this program made and nobody has seen.
+fn remove(p: &Path) {
+    let _ = if is_folder(p) { remove_folder(p) } else { fs::remove_file(p) };
 }
 
 /// A rename that refuses to replace. An empty file claims the new name, which only one can do, and only that is replaced.
@@ -310,10 +466,18 @@ fn place(from: &Path, to: &Path) -> io::Result<()> {
         return std::fs::rename(from, to);
     }
     if what.is_dir() {
-        if look(to) != Some(false) {
-            return Err(io::ErrorKind::AlreadyExists.into());
+        if cfg!(windows) {
+            // There a folder never takes the place of another.
+            if look(to) != Some(false) {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
+            return std::fs::rename(from, to);
         }
-        return std::fs::rename(from, to);
+        // Elsewhere it can take the place of an empty one, so an empty one of our own claims the name.
+        std::fs::create_dir(to)?;
+        return std::fs::rename(from, to).inspect_err(|_| {
+            let _ = std::fs::remove_dir(to);
+        });
     }
     drop(std::fs::File::create_new(to)?);
     if std::fs::symlink_metadata(to)?.len() > 0 {
@@ -341,6 +505,41 @@ fn drop_first(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
+/// The same for a folder. It steps out of sight in one go, so that it is never half there, and goes when all that is in it
+/// is in the copy as well.
+fn drop_folder(from: &Path, to: &Path, id: &str) -> io::Result<()> {
+    let old = leaving(from, id);
+    if let Err(e) = fs::rename(from, &old) {
+        remove(to);
+        return Err(e);
+    }
+    end_drop(&old, from, to)
+}
+
+fn end_drop(old: &Path, from: &Path, to: &Path) -> io::Result<()> {
+    let e = if let Some(all) = held_by(old, to) {
+        let Err(e) = remove_these(old, &all) else { return Ok(()) };
+        // Some of it may be gone already: that comes back from the copy.
+        for (p, dir) in tree(to, false).unwrap_or_default() {
+            let p_old = old.join(&p);
+            if look(&p_old) == Some(false) {
+                let _ = if dir { fs::create_dir_all(p_old) } else { copy_file(&to.join(p), &p_old, true) };
+            }
+        }
+        e
+    } else {
+        io::Error::other("it changed while it was copied")
+    };
+    let back = place(old, from);
+    if back.is_ok() && (!there(to) || held_by(to, from).is_some_and(|all| remove_these(to, &all).is_ok())) {
+        return Err(e);
+    }
+    // Something else may have its old name by now.
+    let first = if back.is_ok() { from.to_owned() } else { recovered(old, from).unwrap_or_else(|| old.to_owned()) };
+    let also = if there(to) { format!(", and also as {}", to.display()) } else { String::new() };
+    Err(io::Error::new(e.kind(), format!("{e}. It is there as {}{also}", first.display())))
+}
+
 /// Keeps another copy of this program from moving the same file to another disk at the same moment.
 #[cfg(unix)]
 fn claim(from: &Path) -> io::Result<Option<std::fs::File>> {
@@ -366,7 +565,7 @@ fn move_file(from: &Path, to: &Path, id: &str) -> io::Result<()> {
         Err(e) if other_disk(&e) => {
             let _mine = claim(from)?;
             copy(from, to, id, true)?;
-            drop_first(from, to)
+            if is_folder(from) { drop_folder(from, to, id) } else { drop_first(from, to) }
         }
         r => r,
     }
@@ -398,6 +597,9 @@ fn put(action: Action, from: &Path, to: &Path, id: &str) -> io::Result<()> {
         Action::Copy => copy(from, to, id, false),
         Action::HardLink | Action::SymLink if witty_netfs::is_remote(from) || witty_netfs::is_remote(to) => {
             Err(io::Error::new(io::ErrorKind::Unsupported, "links can't be made on servers: choose move or copy"))
+        }
+        Action::HardLink | Action::SymLink if is_folder(from) => {
+            Err(io::Error::new(io::ErrorKind::Unsupported, "a folder isn't linked: choose move or copy"))
         }
         Action::HardLink => std::fs::hard_link(from, to),
         #[cfg(unix)]
@@ -468,17 +670,22 @@ fn end_aside<'a>(rest: &[(&'a Step, &'a Path)], id: &str, mut on: impl FnMut(usi
 
 /// Its names are taken: next to the old one, under a name a person can see.
 fn odd(s: &Step, tmp: &Path, e: &io::Error) -> End {
-    let n = s.from.file_name().unwrap_or_default().to_string_lossy();
+    let at = recovered(tmp, &s.from);
+    End::Odd(format!("It is now called {} ({e})", at.as_deref().unwrap_or(tmp).display()))
+}
+
+fn recovered(tmp: &Path, old: &Path) -> Option<PathBuf> {
+    let n = old.file_name().unwrap_or_default().to_string_lossy();
     for k in 1..100 {
         let mark = if k == 1 { "(recovered)".to_owned() } else { format!("(recovered {k})") };
-        let p = s.from.with_file_name(format!("{mark} {n}"));
+        let p = old.with_file_name(format!("{mark} {n}"));
         match place(tmp, &p) {
-            Ok(()) => return End::Odd(format!("It is now called {} ({e})", p.display())),
+            Ok(()) => return Some(p),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
             Err(_) => break,
         }
     }
-    End::Odd(format!("It is now called {} ({e})", tmp.display()))
+    None
 }
 
 /// Does the steps. Gives what was done, and what went wrong with each that wasn't.
@@ -837,7 +1044,7 @@ pub fn recover() -> Vec<Batch> {
 }
 
 /// Whether the move of a file, cut short, had got as far as its new name. Takes away the second of two names.
-fn moved(from: &Path, to: &Path) -> bool {
+fn moved(from: &Path, to: &Path, id: &str) -> bool {
     match (there(from), there(to)) {
         (false, t) => t,
         (true, false) => false,
@@ -845,10 +1052,15 @@ fn moved(from: &Path, to: &Path) -> bool {
         (true, true) if same_entry(from, to) => written_so(to),
         (true, true) => {
             // On one disk a second file that holds the same is a file of its own.
-            if other_volume(from, to) && identical(from, to) {
-                return drop_first(from, to).is_ok();
+            if other_volume(from, to) {
+                if is_folder(from) && part_of(from, to) {
+                    return drop_folder(from, to, id).is_ok();
+                }
+                if !is_folder(from) && identical(from, to) {
+                    return drop_first(from, to).is_ok();
+                }
             }
-            unclaim(to);
+            unclaim(to, is_folder(from));
             false
         }
     }
@@ -860,9 +1072,15 @@ fn written_so(p: &Path) -> bool {
     names.into_iter().flatten().flatten().any(|e| Some(e.file_name().as_os_str()) == p.file_name())
 }
 
-/// Takes away the empty file that only claimed a name.
-fn unclaim(to: &Path) {
-    if !witty_netfs::is_remote(to) && fs::symlink_metadata(to).is_ok_and(|m| m.is_file() && m.len() == 0) {
+/// Takes away the empty file or folder that only claimed a name.
+fn unclaim(to: &Path, folder: bool) {
+    if witty_netfs::is_remote(to) {
+        return;
+    }
+    if folder && is_folder(to) {
+        // Only an empty one goes.
+        let _ = std::fs::remove_dir(to);
+    } else if !folder && fs::symlink_metadata(to).is_ok_and(|m| m.is_file() && m.len() == 0) {
         let _ = fs::remove_file(to);
     }
 }
@@ -903,11 +1121,34 @@ fn finish(j: Journal) -> Option<Batch> {
         // A half copy has a name of its own and was never the file.
         let half = half(&s.to, mark);
         if there(&half) {
-            let _ = fs::remove_file(&half);
+            let folder = is_folder(&half);
+            remove(&half);
             // It may have claimed its name already.
-            unclaim(&s.to);
+            unclaim(&s.to, folder);
         }
         let tmp = aside.get(&s.from).map(|t| t.as_path());
+        // A folder that was on its way out, with its copy in place.
+        let first = tmp.unwrap_or(&s.from);
+        let old = leaving(first, mark);
+        if there(&old) {
+            if !there(&s.to) && s.to.parent().is_none_or(|d| look(d) != Some(true)) {
+                away.push(i);
+                continue;
+            }
+            if let Err(e) = end_drop(&old, first, &s.to) {
+                crate::log::problem(
+                    "A folder wasn't moved, because the program ended meanwhile",
+                    "All that was in it is there. Its move to the other disk wasn't finished.",
+                    "Look at the places named below, then move it again.",
+                    &format!("{}: {e}", s.from.display()),
+                );
+            }
+            // Its folder can't be written now: at the next start again.
+            if there(&old) {
+                away.push(i);
+                continue;
+            }
+        }
         let seen = [Some(s.from.as_path()), Some(s.to.as_path()), tmp].map(|p| p.map_or(Some(false), look));
         let gone = |p: &Path| p.parent().is_none_or(|d| look(d) != Some(true));
         if seen.contains(&None) || (!seen.contains(&Some(true)) && gone(&s.from) && gone(&s.to)) {
@@ -918,9 +1159,9 @@ fn finish(j: Journal) -> Option<Batch> {
             (Action::Move, Some(t)) if there(t) => {
                 // Its way back may have been cut when only the name was claimed.
                 if not.contains(&i) {
-                    unclaim(&s.from);
+                    unclaim(&s.from, is_folder(t));
                 }
-                if j.ready && there(&s.to) && moved(t, &s.to) {
+                if j.ready && there(&s.to) && moved(t, &s.to, mark) {
                     true
                 } else {
                     waiting.push((s, t));
@@ -929,7 +1170,7 @@ fn finish(j: Journal) -> Option<Batch> {
                 }
             }
             (Action::Move, Some(_)) => j.ready && !not.contains(&i) && there(&s.to),
-            (Action::Move, None) => !not.contains(&i) && moved(&s.from, &s.to),
+            (Action::Move, None) => !not.contains(&i) && moved(&s.from, &s.to, mark),
             _ => !not.contains(&i) && there(&s.to),
         };
         if done {
@@ -1006,22 +1247,33 @@ fn finish(j: Journal) -> Option<Batch> {
     Some(batch)
 }
 
-/// What systems leave behind in a folder, when there is nothing else in it.
+/// What systems leave behind: only plain files. "._Name" is what a Mac keeps beside a file on a disk of another system,
+/// and begins with a sign of its own; anyone else's file of such a name is a file like any other.
+fn is_litter(p: &Path) -> bool {
+    let n = p.file_name().unwrap_or_default().to_string_lossy();
+    let kept = n.starts_with("._");
+    if !(kept || n == ".DS_Store" || n == "Thumbs.db") || !fs::symlink_metadata(p).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
+    let mut head = [0; 4];
+    !kept
+        || fs::File::open(p).and_then(|mut f| io::Read::read_exact(&mut f, &mut head)).is_ok() && head == [0, 5, 22, 7]
+}
+
+/// That, in a folder with nothing else in it.
 fn only_litter(dir: &Path) -> Option<Vec<std::ffi::OsString>> {
-    // "._Name" is what a Mac keeps beside a file on a disk of another system; here that file is gone.
-    let litter = |n: &std::ffi::OsString| n == ".DS_Store" || n == "Thumbs.db" || n.to_string_lossy().starts_with("._");
     if witty_netfs::is_remote(dir) {
         let names: Vec<_> = fs::read_dir(dir).ok()?.flatten().map(|e| e.file_name()).collect();
-        return names.iter().all(litter).then_some(names);
+        return names.iter().all(|n| is_litter(&dir.join(n))).then_some(names);
     }
     // Only as far as the first real file: a folder of thousands is asked about once for each folder in it.
     let mut names = Vec::new();
     for e in std::fs::read_dir(dir).ok()? {
-        let n = e.ok()?.file_name();
-        if !litter(&n) {
+        let e = e.ok()?;
+        if !is_litter(&e.path()) {
             return None;
         }
-        names.push(n);
+        names.push(e.file_name());
     }
     Some(names)
 }
@@ -1091,25 +1343,31 @@ pub(crate) fn undo_open(b: &mut Batch, pacer: &Pacer) -> (Vec<(Step, String)>, O
         }
     } else {
         let mut gone = Vec::new();
+        let mut lists = HashMap::new();
         for s in b.steps.iter().rev() {
             let done = if look(&s.to) == Some(false) {
                 Ok(())
-            } else if b.action != Action::SymLink && one_file(&s.from, &s.to) {
+            } else if b.action != Action::SymLink && one_file(&s.from, &s.to, &mut lists) {
                 // A record from elsewhere can say so of a file that has no other copy.
                 Err("it is the original itself, so it was kept".to_owned())
             } else if !fs::exists(&s.from) {
                 Err("the original is gone, so this was kept".to_owned())
+            } else if b.action == Action::Copy && is_folder(&s.to) {
+                // An undo that was cut short may have taken some of it already.
+                if let Some(all) = held_by(&s.to, &s.from) {
+                    take_away(&s.from, &s.to, |p| remove_these(p, &all)).map_err(|e| e.to_string())
+                } else {
+                    Err("it was changed since, so it was kept".to_owned())
+                }
             } else if b.action == Action::SymLink && !fs::symlink_metadata(&s.to).is_ok_and(|m| m.is_symlink())
                 || b.action == Action::Copy && !unchanged(&s.from, &s.to)
                 || !same(&s.from, &s.to)
-                || b.imported
-                    && b.action != Action::SymLink
-                    && !hard_linked(&s.from, &s.to)
-                    && !identical(&s.from, &s.to)
+                // A stranger's record may name a file that only looks the same from outside.
+                || b.imported && b.action != Action::SymLink && !linked(&s.from, &s.to) && !identical(&s.from, &s.to)
             {
                 Err("it was changed since, so it was kept".to_owned())
             } else {
-                take_away(&s.from, &s.to)
+                take_away(&s.from, &s.to, |p| fs::remove_file(p)).map_err(|e| e.to_string())
             };
             match done {
                 Ok(()) => gone.push((s.to.parent(), s.from.parent())),
@@ -1129,34 +1387,111 @@ pub(crate) fn undo_open(b: &mut Batch, pacer: &Pacer) -> (Vec<(Step, String)>, O
     (failed, way)
 }
 
-/// Removes a copy. Servers differ in which names are one to them (capitals, accents, "ß" as "SS"), so there the copy is
-/// put aside first: when the original goes with it, they are one file, and it is put back. A link to the copy is still
-/// listed then, and leads nowhere, so the original has to be read again.
-fn take_away(from: &Path, to: &Path) -> Result<(), String> {
+/// Makes sure that no folder of `a` leads to one of `b`, whichever. A server may show a link to a folder as the folder
+/// itself, and what is taken out of it is then gone from both.
+fn apart(a: &Path, b: &Path) -> io::Result<()> {
+    let one = || io::Error::other("a folder in it is the original's own, so it was kept");
+    let all = tree(a, false)?;
+    let folders = |all: &[(PathBuf, bool)]| -> Vec<PathBuf> {
+        std::iter::once(PathBuf::new()).chain(all.iter().filter(|x| x.1).map(|x| x.0.clone())).collect()
+    };
+    // Except the copy itself, should it lie in the original.
+    let theirs: Vec<PathBuf> =
+        folders(&tree(b, false)?).iter().map(|p| b.join(p)).filter(|p| !p.starts_with(a)).collect();
+    if !witty_netfs::is_remote(a) && !witty_netfs::is_remote(b) {
+        // Here links are known, but not those behind a network drive. The number of a folder tells.
+        let same = folders(&all).iter().any(|p| theirs.iter().any(|t| same_entry(&a.join(p), t)));
+        return if same { Err(one()) } else { Ok(()) };
+    }
+    // One file in each folder gets another name for a moment. Is the original's still there, and the new name nowhere?
+    let name = format!("look-{}", a.file_name().unwrap_or_default().to_string_lossy());
+    let mut seen = HashSet::new();
+    for (p, _) in all.iter().filter(|(p, dir)| !dir && seen.insert(p.parent())) {
+        let (x, y) = (a.join(p), b.join(p));
+        let other = x.with_file_name(&name);
+        if look(&other) != Some(false) {
+            return Err(io::Error::other("a name for the time between is taken, so it was kept"));
+        }
+        let went = fs::rename(&x, &other);
+        let still = went.is_ok() && same(&other, &y) && theirs.iter().all(|t| look(&t.join(&name)) == Some(false));
+        // The answer may be lost, and the name changed all the same.
+        if went.is_ok() || look(&x) == Some(false) {
+            fs::rename(&other, &x)
+                .map_err(|e| io::Error::new(e.kind(), format!("{e}. In it, {} is now called {}", p.display(), name)))?;
+        }
+        went?;
+        if !still {
+            return Err(one());
+        }
+    }
+    Ok(())
+}
+
+/// Takes a copy away. On a server it steps aside first: if the original can't be read any more then, both were one file,
+/// however the server compares names, or one was a link to the other, and it gets its name back.
+fn take_away(from: &Path, to: &Path, remove: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+    let folder = is_folder(to);
     if !witty_netfs::is_remote(from) && !witty_netfs::is_remote(to) {
-        return fs::remove_file(to).map_err(|e| e.to_string());
+        if folder {
+            apart(to, from)?;
+        }
+        return remove(to);
     }
-    let id = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_nanos());
-    let aside = to.with_file_name(format!(".wmr-{id:x}.tmp"));
-    if fs::symlink_metadata(&aside).is_ok() {
-        return Err("a name for the time between is taken, so it was kept".into());
+    // Not the batch's own id: that may come from a stranger's file. No dot in front: some servers hide such names, even
+    // from who gave them.
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    let n = COUNT.fetch_add(1, Ordering::Relaxed);
+    let now = jiff::Timestamp::now().as_millisecond();
+    let aside = to.with_file_name(format!("wmr-{now}-{:04x}-u{n}.old.tmp", std::process::id() & 0xffff));
+    if look(&aside) != Some(false) {
+        return Err(io::Error::other("a name for the time between is taken, so it was kept"));
     }
-    fs::rename(to, &aside).map_err(|e| e.to_string())?;
-    if same(from, &aside) {
-        return fs::remove_file(&aside).map_err(|e| format!("{e}. It is now called {}", aside.display()));
-    }
-    match fs::rename(&aside, to) {
-        Ok(()) => Err("it is the original itself, so it was kept".into()),
-        Err(e) => Err(format!("it was kept, but is now called {}: {e}", aside.display())),
+    fs::rename(to, &aside)?;
+    let ready = match look(from) {
+        // A link that leads nowhere is still in the list, so what counts is what is in it.
+        Some(true) if !(if folder { part_of(&aside, from) } else { same(from, &aside) }) => {
+            Err(io::Error::other("the original can't be read without it, so it was kept"))
+        }
+        Some(true) if folder => apart(&aside, from),
+        Some(true) => Ok(()),
+        Some(false) => Err(io::Error::other("it is the original itself, so it was kept")),
+        None => Err(io::Error::other("the original can't be looked at now, so this was kept")),
+    };
+    let e = match ready {
+        Ok(()) => match remove(&aside) {
+            Ok(()) => return Ok(()),
+            // Taken away after all, though the answer was lost.
+            Err(_) if look(&aside) == Some(false) && there(from) => return Ok(()),
+            Err(e) => e,
+        },
+        Err(e) => e,
+    };
+    match place(&aside, to) {
+        Ok(()) => Err(e),
+        Err(x) => Err(io::Error::new(e.kind(), format!("{e}. It is now called {} ({x})", aside.display()))),
     }
 }
 
 /// Whether taking one away would take the other away too: two spellings of one name, or a link to the other.
-fn one_file(a: &Path, b: &Path) -> bool {
-    let far = witty_netfs::is_remote(a) || witty_netfs::is_remote(b);
-    a == b
-        || far && fold(a) == fold(b)
-        || !far && (same_entry(a, b) || std::fs::canonicalize(a).is_ok_and(|x| std::fs::canonicalize(b).is_ok_and(|y| x == y)))
+///
+/// A server may take still other spellings for one name, and doesn't say so. But it lists each file once: only names that
+/// are both in the list are two files. Each folder is listed one time, kept in `lists`.
+fn one_file(a: &Path, b: &Path, lists: &mut HashMap<PathBuf, HashSet<std::ffi::OsString>>) -> bool {
+    if a == b {
+        return true;
+    }
+    if !witty_netfs::is_remote(a) && !witty_netfs::is_remote(b) {
+        return same_entry(a, b)
+            || std::fs::canonicalize(a).is_ok_and(|x| std::fs::canonicalize(b).is_ok_and(|y| x == y));
+    }
+    let (Some(d), Some(x), Some(y)) = (a.parent(), a.file_name(), b.file_name()) else { return true };
+    if b.parent() != Some(d) {
+        return fold(a) == fold(b);
+    }
+    let names = lists
+        .entry(d.to_owned())
+        .or_insert_with(|| fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.file_name()).collect());
+    fold(a) == fold(b) || fs::exists(a) && !(names.contains(x) && names.contains(y))
 }
 
 /// Whether a copy is still what was copied. Both have the same time then; when not, all of it is compared.
@@ -1165,20 +1500,22 @@ fn unchanged(a: &Path, b: &Path) -> bool {
     witty_netfs::is_remote(a) || witty_netfs::is_remote(b) || of(a).is_some() && of(a) == of(b) || identical(a, b)
 }
 
-/// Whether two names on this computer are one file on the disk, so that nothing has to be read to compare them.
-fn hard_linked(a: &Path, b: &Path) -> bool {
-    #[cfg(unix)]
-    if !witty_netfs::is_remote(a) && !witty_netfs::is_remote(b) {
-        use std::os::unix::fs::MetadataExt;
-        let of = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino(), m.nlink()));
-        return of(a).is_some_and(|m| m.2 > 1 && m.1 != 0) && of(a) == of(b);
+/// Whether two names on this computer are known to be of one file, so that there is nothing to compare.
+fn linked(a: &Path, b: &Path) -> bool {
+    if witty_netfs::is_remote(a) || witty_netfs::is_remote(b) {
+        return false;
     }
-    let _ = (a, b);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let of = |p: &Path| std::fs::symlink_metadata(p).ok().filter(|m| m.nlink() > 1).map(|m| (m.dev(), m.ino()));
+        of(a).is_some() && of(a) == of(b)
+    }
+    #[cfg(not(unix))]
     false
 }
 
-/// Whether two files hold the same, by size and by both ends. Enough for what this program copied itself, as reading a
-/// large film from a server takes long. A stranger's record can name two files that were made to look the same this way.
+/// Whether two files hold the same, by size and by both ends.
 fn same(a: &Path, b: &Path) -> bool {
     let of = |p: &Path| fs::File::open(p).ok().and_then(|f| witty_format::fit::fingerprint(f).ok());
     let (x, y) = (of(a), of(b));
