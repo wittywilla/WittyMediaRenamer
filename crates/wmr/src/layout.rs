@@ -182,7 +182,7 @@ impl App {
             // The same in every layout.
             let k = colors(ui);
             Panel::top("top").frame(bar(&k, 10, 4)).resizable(false).show(ui, |ui| self.top(ui)).mark("pages");
-            CentralPanel::no_frame().show(ui, |ui| self.start_page(ui)).mark("tools");
+            CentralPanel::no_frame().show(ui, |ui| if self.learn { self.learn_page(ui) } else { self.start_page(ui) }).mark("tools");
             return;
         }
         match self.laid {

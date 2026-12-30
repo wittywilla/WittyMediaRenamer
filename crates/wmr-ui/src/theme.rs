@@ -129,7 +129,7 @@ pub fn setup(ctx: &egui::Context) {
             use egui::TextStyle::{Body, Button, Heading, Monospace, Small};
             s.text_styles = [(Small, font(SMALL)), (Body, font(BODY)), (Button, font(BODY)), (Heading, bold(TITLE)), (Monospace, FontId::monospace(SMALL))].into();
             s.spacing.item_spacing = vec2(6.0, 4.0);
-            s.spacing.button_padding = vec2(9.0, 3.0);
+            s.spacing.button_padding = vec2(11.0, 3.0);
             s.spacing.interact_size = vec2(26.0, 26.0);
             s.spacing.combo_width = 60.0;
             s.spacing.icon_width = 15.0;
@@ -165,17 +165,19 @@ pub fn setup(ctx: &egui::Context) {
             let w = &mut v.widgets;
             for (x, bg, line, fg) in [
                 (&mut w.noninteractive, k.tile, k.line, k.text),
-                (&mut w.inactive, k.tile, k.edge, k.text),
-                (&mut w.hovered, k.line, k.faint, k.text),
+                // Filled, and without an outline: a page full of outlines has no order. A text field, which is empty
+                // inside, keeps its edge this way.
+                (&mut w.inactive, k.line, k.line, k.text),
+                (&mut w.hovered, k.edge.gamma_multiply(0.75), k.edge, k.text),
                 (&mut w.active, k.accent, k.accent, Color32::WHITE),
                 (&mut w.open, k.line, k.line, k.text),
             ] {
                 // What a tick or a slider lies in has to be seen without its tick.
-                x.bg_fill = if fg == k.text && line == k.edge { k.line } else { bg };
+                x.bg_fill = bg;
                 x.weak_bg_fill = bg;
                 x.bg_stroke = Stroke::new(1.0, line);
                 x.fg_stroke = Stroke::new(1.0, fg);
-                x.corner_radius = CornerRadius::same(4);
+                x.corner_radius = CornerRadius::same(6);
                 x.expansion = 0.0;
             }
         });

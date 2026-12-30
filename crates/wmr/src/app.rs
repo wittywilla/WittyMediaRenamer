@@ -301,6 +301,8 @@ pub struct App {
     /// What is typed in the Format menu.
     pub typed: wmr_pages::naming::Typed,
     pub page: Page,
+    /// "Tell me more" is open.
+    pub learn: bool,
     pub inside: Option<crate::inside::Inside>,
     pub names: Option<crate::names::NamesWindow>,
     pub setup: Option<Setup>,
@@ -396,6 +398,7 @@ impl App {
             prefs,
             typed: wmr_pages::naming::Typed::default(),
             page: Page::General,
+            learn: false,
             inside: None,
             names: None,
             setup,
