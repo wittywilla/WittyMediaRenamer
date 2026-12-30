@@ -40,13 +40,16 @@ echo "All good"
 '
 
 try() {
-  local n="$1" what="$2" image name arch platform=() shot screen=() x="" run code
+  local n="$1" what="$2" image from name arch platform=() shot screen=() x="" run code
   name="${what##*=}"; image="${what%=*}"; arch="$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')"
   case "$image" in
     linux/386:*) platform=(--platform linux/386); arch=386; image="${image#*:}" ;;
     linux/arm/v7:*) platform=(--platform linux/arm/v7); arch=armv7; image="${image#*:}" ;;
   esac
   shot="$(echo "$image-$arch" | tr '/:' '--')"
+  # The same name for two processors, fetched at the same moment, gets one of them the other's copy.
+  from="$image"
+  case "$arch" in 386) from="i386/$image" ;; armv7) from="arm32v7/$image" ;; esac
   # Software drawing through an emulated processor is too slow to say anything.
   if [ "$arch" != armv7 ]; then
     # As root, like the app inside: another account may not share its memory, and newer systems then draw nothing.
@@ -54,7 +57,7 @@ try() {
     screen=(-e "DISPLAY=:$n" -v /tmp/.X11-unix:/tmp/.X11-unix)
   fi
   timeout 600 docker run --rm --ipc=host ${platform[@]+"${platform[@]}"} ${screen[@]+"${screen[@]}"} -e ARCH="$arch" -e NAME="$name" -e SHOT="$shot" \
-    -e WITTYMEDIARENAMER_MUTE=1 -v "$PACKAGES:/p:ro" -v "$OUT:/out" "$image" sh -c "$inside" > "$OUT/$shot.log" 2>&1 & run=$!
+    -e WITTYMEDIARENAMER_MUTE=1 -v "$PACKAGES:/p:ro" -v "$OUT:/out" "$from" sh -c "$inside" > "$OUT/$shot.log" 2>&1 & run=$!
   while kill -0 "$run" 2>/dev/null; do
     if [ -e "$OUT/$shot.ready" ] && [ ! -e "$OUT/$shot.png" ]; then import -display ":$n" -window root "$OUT/$shot.png"; fi
     sleep 1
