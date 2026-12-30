@@ -66,15 +66,24 @@ impl App {
         }
     }
 
+    /// What the next files are. Hardly ever needed, so it says that it is worked out without being asked.
     pub fn hint_pick(&mut self, ui: &mut Ui) {
-        let label = self.hint.map_or("Any kind", Kind::label);
-        let r = egui::ComboBox::from_id_salt("hint").width(96.0).selected_text(format!("Add as: {label}")).show_ui(ui, |ui| {
-            ui.selectable_value(&mut self.hint, None, "Any kind");
+        let label = self.hint.map_or("New files: detect kind".to_owned(), |k| format!("New files: {}", k.label()));
+        self.hint_box(ui, &label);
+    }
+
+    pub fn hint_box(&mut self, ui: &mut Ui, label: &str) {
+        let r = egui::ComboBox::from_id_salt("hint").width(96.0).height(420.0).selected_text(label).show_ui(ui, |ui| {
+            ui.set_min_width(250.0);
+            ui.selectable_value(&mut self.hint, None, RichText::new("Detect it for me").font(bold(13.0)));
+            note(ui, "Works it out from each file's name. Best for almost everything.");
+            ui.separator();
+            note(ui, "Or say it yourself, if it guesses wrong. All files you add next are then taken for:");
             for x in Kind::ALL {
                 ui.selectable_value(&mut self.hint, Some(x), x.label());
             }
-        }).response.on_hover_text("Take what is added next for this kind");
-        named(&r, "Kind of what is added");
+        }).response.on_hover_text("What the files are that you add next");
+        named(&r, "What the files are that you add next");
     }
 
     pub fn find_box(&mut self, ui: &mut Ui, w: f32) {
@@ -270,12 +279,12 @@ impl App {
         let k = colors(ui);
         let (name, on, left) = self.rename_words();
         self.save_line(ui);
-        ui.add_space(2.0);
+        ui.add_space(6.0);
         ui.horizontal(|ui| {
             let wide = ui.available_width();
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let g = RichText::new(&name).font(bold(14.0)).color(if on { egui::Color32::WHITE } else { k.dim });
-                let b = egui::Button::new(g).fill(if on { k.accent } else { k.line }).min_size(vec2(150.0, 40.0));
+                let g = RichText::new(&name).font(bold(16.0)).color(if on { egui::Color32::WHITE } else { k.dim });
+                let b = egui::Button::new(g).fill(if on { k.accent } else { k.line }).stroke(egui::Stroke::NONE).corner_radius(8).min_size(vec2(180.0, 48.0));
                 let tip = if self.counts.guessed > 0 && !self.guesses_too { "Search online first, or tick “Guesses too”" } else { "Nothing ticked has a new name" };
                 let r = ui.add_enabled(on, b).on_disabled_hover_text(tip);
                 if r.on_hover_text(crate::keys::written(ui.ctx(), egui::Modifiers::COMMAND, Key::Enter)).clicked() || (go && on) {
