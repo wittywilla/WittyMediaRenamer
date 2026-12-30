@@ -102,7 +102,7 @@ impl App {
 
     /// The choice of details, the same on every job.
     fn details(&mut self, ui: &mut Ui) {
-        ui.colored_label(colors(ui).dim, "Save info for");
+        ui.colored_label(colors(ui).dim, "Info saved as");
         self.save_for(ui, 200.0);
         self.details_ticks(ui);
     }
@@ -266,7 +266,7 @@ impl App {
         let tip = if langs.is_empty() { "Choose languages in Preferences first".to_owned() } else { format!("{}: found and saved right after the names, where a match is sure. The others wait for you on the Subtitles page", langs.join(", ")) };
         let mut hit = ui.add_enabled_ui(free && !langs.is_empty(), |ui| wmr_ui::widgets::check(ui, &mut self.st.also_subtitles, "Subtitles too").on_hover_text(&tip).on_disabled_hover_text(&tip).changed()).inner;
         let fit = self.chapters_fit();
-        let tip = if fit { "Intros, credits and chapters are saved inside the .wittyinfo file, where a list surely fits" } else { "Chapters are kept inside a .wittyinfo file: choose “WittyMediaServer” or “Both of these” under “Save info for” first" };
+        let tip = if fit { "Intros, credits and chapters are saved inside the .wittyinfo file, where a list surely fits" } else { "Chapters are kept inside a .wittyinfo file: choose “One file” or “Both together” under “Info saved as” first" };
         hit |= ui.add_enabled_ui(free && fit, |ui| wmr_ui::widgets::check(ui, &mut self.st.also_chapters, "Chapters too").on_hover_text(tip).on_disabled_hover_text(tip).changed()).inner;
         if hit {
             self.changed();
@@ -302,7 +302,7 @@ impl App {
                             self.folder_pick(ui, false, if wide < 1000.0 { 12 } else { 24 });
                         }
                         if wide >= 1080.0 {
-                            ui.colored_label(k.dim, "with info for");
+                            ui.colored_label(k.dim, "info saved as");
                             self.save_for(ui, 170.0);
                         }
                     });
@@ -313,7 +313,7 @@ impl App {
                         let m = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
                         egui::containers::menu::MenuButton::new("More…").config(m).ui(ui, |ui| {
                             if wide < 1080.0 {
-                                ui.label("Save info for");
+                                ui.label("Info saved as");
                                 self.save_for(ui, 200.0);
                             }
                             self.details_ticks(ui);
