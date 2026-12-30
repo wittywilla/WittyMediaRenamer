@@ -1,8 +1,7 @@
-# Builds and tests on the three systems. It publishes nothing.
+# One short check for a pull request. The tests run on a developer's computer before each push; the release builds the
+# program on every system. All tests on the three systems: only by hand (Actions, ci, Run workflow).
 name: ci
 on:
-  push:
-    branches: [testing, nightly]
   pull_request:
   workflow_dispatch:
 
@@ -13,18 +12,37 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: check-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: check-
+      - name: The compiler in rust-toolchain.toml
+        run: rustup toolchain install
+      - name: The list of crates is up to date
+        run: python3 scripts/crates.py --check
+      - name: It compiles
+        run: cargo clippy --workspace --all-targets --locked
+
   test:
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
-        # The older Ubuntu, so that the program also starts on older systems.
         os: [macos-latest, windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -32,27 +50,4 @@ jobs:
       - name: The compiler in rust-toolchain.toml
         run: rustup toolchain install
       - name: Test
-        run: cargo test --workspace --locked
-      # Without the tools: they are never downloaded here.
-      - name: Portable folder
-        run: python scripts/package.py --without ffmpeg --without handbrake --without vlc
-        env:
-          PYTHONUTF8: "1"
-        if: runner.os == 'Windows'
-      - name: Portable folder
-        run: python3 scripts/package.py --without ffmpeg --without handbrake --without vlc
-        if: runner.os != 'Windows'
-
-  lists:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: The compiler in rust-toolchain.toml
-        run: rustup toolchain install
-      - name: The list of crates is up to date
-        run: python3 scripts/crates.py --check
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked
+        run: cargo test --workspace --locked --no-fail-fast
