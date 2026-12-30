@@ -1,6 +1,6 @@
 # Everything the app can do
 
-A checklist, so that no feature gets lost when the window changes. It was made from the code: "where it was" is commit `1c9fd99`, before the redesign, and "where it is now" is commit `83c9188`. It says that a feature is in the code and can be reached, not that each one was tried by hand.
+A checklist, so that no feature gets lost when the window changes. It was made from the code: "where it was" is commit `1c9fd99`, before the redesign, and "where it is now" is commit `8951e85`. It says that a feature is in the code and can be reached, not that each one was tried by hand.
 
 How to read it:
 
@@ -18,9 +18,10 @@ How to read it:
 | Files on a server or NAS | "Network" on the main window of every layout | "From a server or NAS" on the start page, an icon above the list in Compact, and Preferences, History and servers, "Servers…". In Covers with files in the list: **not found**, only through Preferences |
 | Paste copied paths | Ctrl+V or ⌘V in the list | Same |
 | Open files given on the command line | `wittymediarenamer FILES` | Same |
-| Say what kind the next files are | "Add as: Any kind" | Same. In Covers it is hidden when the window is narrow, as it was in By title |
+| Say what kind the next files are | "Add as: Any kind" | "What are you adding?" on the start page, then "New files: detect kind" at the left in Covers and above the list in Compact. In Covers it is hidden when the window is narrow, as it was in By title |
 | Search for titles as soon as files are added | On by itself, without a switch in the window | Preferences, General, "Search online for titles as soon as files are added" |
 | Page before there are files | "Drop files or folders here" | A start page with examples for Rename, Subtitles, Chapters and Convert, and a line that says what is set |
+| The app explained with drawings, and a list of words | Not there | "Tell me more" on the start page. Only while the list is empty |
 | Earlier renames found in an added folder | A question: "Add to history" or "Leave them" | Same |
 
 ## What it recognizes
@@ -110,7 +111,7 @@ How to read it:
 | Chapters in the same run, inside the `.wittyinfo` | Bar at the foot, "Chapters too" | Same |
 | Names that are only guesses wait | "Guesses too" | Same |
 | Only the selected files | "Only the … selected" | Same |
-| Say beforehand what will happen | "What will happen" above the bar | Same |
+| Say beforehand what will happen | "What will happen" above the bar | The sentence above the bar, without that heading |
 | Summary at the end, with "Undo" and "Show in folder" | Above the list | Same, larger |
 | A name that is taken stops that file | State "Name taken" | Same |
 | Save the info again when it failed | Details, "Save the info again" | Same |

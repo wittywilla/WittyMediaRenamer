@@ -22,7 +22,7 @@ At the first start the app asks **Where do you watch?** Choose your media server
 | --- | --- |
 | WittyMediaServer | One `.wittyinfo` file beside each video, with everything inside |
 | Plex, Jellyfin or Emby, Kodi | Separate files beside each video: info, pictures and subtitles |
-| I just open the files | Good names, and every file stays in its folder |
+| I just open the files | Good names, every file stays in its folder, and separate files beside each video |
 
 Under it are ticks for info, pictures and subtitles. Take a tick away for whatever you don't want, whichever player you use. "Save it for" also lets you have both forms, or none.
 
@@ -30,9 +30,13 @@ Press **Start**. All of this can be changed later in Preferences.
 
 ## 3. Add a folder
 
+The start page shows a few examples. **Tell me more** explains the app with drawings, and the words you may meet.
+
 Press **Choose a folder**, or drop a folder on the window. Nothing is changed by this.
 
-The app reads the old names and searches online for the right titles. It sends what it read from the name, such as the title and year. It doesn't send your files. You can turn the search off in Preferences, General. Then it starts only when you press the button.
+The app works out from each name what the file is. If it guesses wrong, say it yourself under **What are you adding?** before you add the files.
+
+It reads the old names and searches online for the right titles. It sends what it read from the name, such as the title and year. It doesn't send your files. You can turn the search off in Preferences, General. Then it starts only when you press the button.
 
 ## 4. Look at the new names
 

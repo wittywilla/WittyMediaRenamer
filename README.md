@@ -26,7 +26,7 @@ New here? [Your first folder](docs/getting-started.md) goes from the download to
 ## The window
 
 - **At the first start** it asks one question, "Where do you watch?", and sets the names and the form of the rest by your answer. More choices are there for those who want them.
-- **A start page** shows what each part does, and how to add files.
+- **A start page** shows what each part does, and how to add files. "Tell me more" explains the app with drawings.
 - **Two layouts.** Covers shows posters with the files under each title. Compact is a dense list with one line for each file. More can be added later. Change it in Preferences, General. The size of the text is there too.
 - **Tutorials** for each page are short and can be turned off. The "?" at the top starts one.
 
