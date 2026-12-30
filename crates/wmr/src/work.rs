@@ -805,8 +805,12 @@ fn get_one(st: &Settings, it: &Item, s: &Sub, anyway: bool) -> Result<PathBuf, S
         return Err("It has one already".into());
     }
     let data = subs::download(st, s)?;
-    if !anyway && let Some(d) = vet::subtitle("OpenSubtitles", &data, None).first() {
+    if !anyway && let Some(d) = vet::subtitle(s.source.label(), &data, None).first() {
         return Err(format!("{ODD}{}", d.what));
+    }
+    let to = subs::path_of(&it.path, s, &data);
+    if wmr_core::disk::exists(&to) {
+        return Err("It has one already".into());
     }
     wmr_core::settings::write_whole(&to, &data, false).map_err(|e| e.to_string())?;
     Ok(to)

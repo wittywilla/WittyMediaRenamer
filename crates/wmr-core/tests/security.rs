@@ -812,6 +812,82 @@ fn subtitles_from_the_net() {
 }
 
 #[test]
+fn subtitles_from_every_service() {
+    data_dir();
+    let line = |t: &str| format!("1\n00:00:01,000 --> 00:00:02,000\n{t}\n");
+    let zip = |files: &[(&str, &str)]| {
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (n, t) in files {
+            z.start_file(*n, zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut z, t.as_bytes()).unwrap();
+        }
+        z.finish().unwrap().into_inner()
+    };
+    let (one, two) = (line("first"), line("second"));
+    let pack = zip(&[("../../Show.S01E01.srt", &one), ("Show.S01E02.srt", &two), ("run.exe", "MZ")]);
+    let wrong = zip(&[("Show.S01E07.srt", &one)]);
+    let (_g, _s) = serve(move |p| {
+        let j = |v: serde_json::Value| ok(v.to_string());
+        if p.starts_with("/api.gestdown.info/shows/search/") {
+            j(json!({"shows": [{"id": "old", "name": "Show (1984)"}, {"id": "new", "name": "Show (2020)"}]}))
+        } else if p.starts_with("/api.gestdown.info/subtitles/get/new/1/2/English") {
+            j(json!({"matchingSubtitles": [
+                {"subtitleId": "g", "version": "GRP", "completed": true, "downloadUri": "/subtitles/download/g"},
+                {"subtitleId": "h", "version": "half", "completed": false, "downloadUri": "/subtitles/download/h"}]}))
+        } else if p.starts_with("/api.gestdown.info/subtitles/download/g") {
+            ok(two.clone())
+        } else if p.starts_with("/api.subdl.com/") && p.contains("season_number=1&episode_number=2") {
+            j(json!({"status": true, "subtitles": [
+                {"release_name": "pack", "language": "EN", "url": "/subtitle/1.zip"},
+                {"release_name": "away", "language": "EN", "url": "https://elsewhere.example.com/x"}]}))
+        } else if p.starts_with("/dl.subdl.com/subtitle/1.zip") {
+            ok(pack.clone())
+        } else if p.starts_with("/api.subsource.net/api/v1/movies/search") {
+            j(json!({"data": [{"movieId": 3, "title": "Another"}, {"movieId": 4, "title": "Show"}]}))
+        } else if p.starts_with("/api.subsource.net/api/v1/subtitles?movieId=4&language=english") {
+            j(json!({"data": [{"subtitleId": 8, "releaseInfo": ["a", "Show-GRP"]}]}))
+        } else if p.starts_with("/api.subsource.net/api/v1/subtitles/8/download") {
+            ok(wrong.clone())
+        } else {
+            j(json!([]))
+        }
+    });
+    let v = Path::new("/nowhere/Show.S01E02.mkv");
+    let info = Info {
+        kind: Kind::Episode,
+        title: "Show".into(),
+        year: Some(2020),
+        season: Some(1),
+        episodes: vec![2],
+        group: "GRP".into(),
+        ..Info::default()
+    };
+    let st = Settings { subdl_key: "subdlkey12".into(), subsource_key: "subsrckey1".into(), ..Settings::default() };
+    let all = subs::search(&st, v, &info, &["en".into()]).unwrap();
+    assert_eq!(all.len(), 3, "{all:?}");
+    let of = |s| all.iter().find(|x| x.source == s).unwrap();
+    let text = |s| subs::download(&st, of(s)).map(|b| String::from_utf8(b).unwrap());
+    assert!(text(subs::Source::Subvault).unwrap().contains("second"));
+    // The right episode out of a whole season.
+    assert!(text(subs::Source::SubDl).unwrap().contains("second"));
+    assert_eq!(of(subs::Source::SubSource).release, "Show-GRP");
+    assert!(text(subs::Source::SubSource).is_err(), "another episode's");
+    // Without keys only the open ones are asked.
+    let open = subs::search(&Settings::default(), v, &info, &["en".into()]).unwrap();
+    assert!(open.iter().all(|x| x.source == subs::Source::Subvault) && open.len() == 1);
+    for (text, kind) in [
+        ("[Script Info]\n", "ass"),
+        ("[INFORMATION]\n[TITLE]\n00:00:01.06,00:00:03.27\nHi", "sub"),
+        ("00:00:01.06,00:00:03.27\nHi", "sub"),
+        ("{1}{20}Hi", "sub"),
+        ("\u{FEFF}WEBVTT\n", "vtt"),
+        ("1\n00:00:01,000 --> 00:00:02,000\nHi", "srt"),
+    ] {
+        assert_eq!(subs::format_of(text.as_bytes()), kind, "{text}");
+    }
+}
+
+#[test]
 fn nothing_said_can_drive_a_terminal() {
     let s = text::printable("a\u{1b}[2J\u{9b}31m\u{7}\r\u{202E}b\tc\nd é 日本");
     assert_eq!(s, "a[2J31mb\tc\nd é 日本");
@@ -965,6 +1041,20 @@ fn replies() -> Vec<(&'static str, Value)> {
             json!({"data": [{"attributes": {"language": "en", "release": "R", "download_count": 3, "files": [{"file_id": 5}]}}]}),
         ),
         ("/api.opensubtitles.com/api/v1/download", json!({"link": "https://dl.example.com/x"})),
+        ("/api.gestdown.info/shows/", json!({"shows": [{"id": "s1", "name": "Show (2020)", "tmdbId": 9}]})),
+        (
+            "/api.gestdown.info/subtitles/get/",
+            json!({"matchingSubtitles": [{"subtitleId": "g1", "version": "R", "completed": true, "downloadUri": "/subtitles/download/g1", "downloadCount": 4}]}),
+        ),
+        (
+            "/api.subdl.com/",
+            json!({"status": true, "subtitles": [{"release_name": "R", "language": "EN", "url": "/subtitle/1.zip", "hi": false, "releases": ["R", "S"]}]}),
+        ),
+        ("/api.subsource.net/api/v1/movies/", json!({"data": [{"movieId": 3, "title": "Show", "releaseYear": 2020}]})),
+        (
+            "/api.subsource.net/api/v1/subtitles",
+            json!({"data": [{"subtitleId": 4, "language": "english", "releaseInfo": ["R"], "hearingImpaired": true}]}),
+        ),
     ]
 }
 
@@ -975,6 +1065,8 @@ fn settings(with_keys: bool) -> Settings {
         tvdb_key: k("tvdbkey123"),
         chapterdb_key: k("chapterkey"),
         opensubtitles_key: k("subskey123"),
+        subdl_key: k("subdlkey12"),
+        subsource_key: k("subsrckey1"),
         ..Settings::default()
     }
 }

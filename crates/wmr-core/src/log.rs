@@ -64,6 +64,8 @@ pub fn start(st: &crate::settings::Settings) -> Option<String> {
             &st.chapterdb_key,
             &st.opensubtitles_key,
             &st.opensubtitles_token,
+            &st.subdl_key,
+            &st.subsource_key,
         ]
         .into_iter()
         .chain(st.sites.iter().map(|x| &x.password))

@@ -10,7 +10,7 @@ Gives your media files proper names. It works out what each file is, looks up th
 - **Puts things back.** Each rename is kept in a history and can be undone. A record that came with someone else's folder only gives the files their old names, and never moves them out of that folder.
 - **Knows several episode orders.** A show can be numbered as first aired, by disc, by one count across all seasons, or by a region's order where a source has one. Files can be changed from one order to another.
 - **Writes details** beside the files: `.wittyinfo`, `.wittyaudio` and `.wittyplay` for WittyMediaServer, or NFO files and pictures for Kodi, Jellyfin, Emby and Plex. Or both, or none.
-- **Finds subtitles** on OpenSubtitles.
+- **Finds subtitles** on OpenSubtitles and Subvault, and with your own free key on SubDL and SubSource.
 - **Finds chapters** and parts to skip, such as intros, and saves them in a `.wittyinfo` or in the video itself.
 - **Converts** video and sound with FFmpeg or HandBrake, from ready choices. It says beforehand about how much smaller a file will be, and at worst. Each new file is checked. One that is far too small, too short or broken is set aside for you to look at. Your original always stays.
 - **Knows networks, studios and labels**, and keeps their names and logos in the witty files. The logos belong to their owners.
@@ -79,15 +79,17 @@ Much works without a key: TV shows from TVmaze, movies from Wikidata, and music 
 | TMDB | Movies and shows, with better pictures and descriptions | Make a free account, then [Settings, API](https://www.themoviedb.org/settings/api). For non-commercial use |
 | TheTVDB | Shows, with many episode orders | [Sign up for a key](https://www.thetvdb.com/api-information/signup). A key of the kind paid for by its users also needs a PIN, which comes with a [subscription](https://thetvdb.com/subscribe) |
 | ChapterDB | Named chapters | Make a [free account](https://chapterdb.net/register), then make a key in its settings |
-| OpenSubtitles.com | Subtitles | See below |
+| SubDL | Subtitles | Make a free account at [subdl.com](https://subdl.com), then a key in your account there |
+| SubSource | Subtitles | Make a free account at [subsource.net](https://subsource.net), then a key in your account there |
+| OpenSubtitles.com | Subtitles | See below. Not needed |
 
-The keys go into `WittyMediaRenamer-data/settings.json`, as `tmdb_key`, `tvdb_key`, `tvdb_pin`, `chapterdb_key` and `opensubtitles_key`. The first run of any command makes the folder. The file may not be there yet; then make one like this:
+The keys go into `WittyMediaRenamer-data/settings.json`, as `tmdb_key`, `tvdb_key`, `tvdb_pin`, `chapterdb_key`, `subdl_key`, `subsource_key` and `opensubtitles_key`. The first run of any command makes the folder. The file may not be there yet; then make one like this:
 
 ```json
 { "tmdb_key": "your key", "tvdb_key": "", "chapterdb_key": "" }
 ```
 
-`TMDB_API_KEY`, `TVDB_API_KEY` and `OPENSUBTITLES_API_KEY` in the environment work too.
+`TMDB_API_KEY`, `TVDB_API_KEY`, `SUBDL_API_KEY`, `SUBSOURCE_API_KEY` and `OPENSUBTITLES_API_KEY` in the environment work too.
 
 **OpenSubtitles** is changing. Without a key, the app asks an older address of theirs that they have said they will shut down. Their newer service wants one key for the whole app, with each person signing in to their own account, and doesn't allow apps that send people to make a key themselves. So please don't make one for this app. This has to be arranged with them first.
 
@@ -123,7 +125,7 @@ For a whole portable folder, with Python 3.9 or newer, see [docs/packaging.md](d
 - **Files on a network** (SMB, NFS, SFTP, FTP, WebDAV) have been tested against servers on the same computer, not yet against real network drives.
 - **HandBrake** conversions haven't been tried yet.
 - **The tools in the download, installers and signing.** On Linux, HandBrake and VLC will have to be installed separately.
-- **Subtitles** may stop working when OpenSubtitles closes its older address.
+- **Subtitles** of movies may need a SubDL or SubSource key once OpenSubtitles closes its older address. Shows also have Subvault, which needs none. SubDL and SubSource are written after their documentation and haven't been tried with a real key.
 - **Windows and Linux** haven't been tried by hand yet.
 
 ## License

@@ -16,13 +16,13 @@ pub fn page(ui: &mut Ui, cx: &mut Cx<'_>) {
         "Every key is optional. Keys are kept only on this computer, in the settings folder, and are sent only to their own service.",
     );
     ui.add_space(2.0);
-    flow(ui, cx, &[tmdb, tvdb, opensubtitles, chapterdb], &[open]);
+    flow(ui, cx, &[tmdb, tvdb, opensubtitles, subdl, subsource, chapterdb], &[open]);
 }
 
-type Links = [(&'static str, &'static str); 2];
+type Links<'a> = &'a [(&'static str, &'static str)];
 
 /// The name, the key and where to get one, then what it is for. True when the key changed.
-fn head(ui: &mut Ui, name: &str, key: &mut String, what: &str, links: Links) -> bool {
+fn head(ui: &mut Ui, name: &str, key: &mut String, what: &str, links: Links<'_>) -> bool {
     let hit = ui
         .horizontal(|ui| {
             cell(ui, LABEL, |ui| strong(ui, name));
@@ -66,7 +66,7 @@ pub fn tmdb(ui: &mut Ui, cx: &mut Cx<'_>) {
     let links =
         [("Register", "https://www.themoviedb.org/signup"), ("Get a key", "https://www.themoviedb.org/settings/api")];
     let what = "Movies and shows in many languages, with posters. Without it: Wikidata and TVmaze.";
-    if spot(ui, "TMDB", |ui| card(ui, |ui| head(ui, "TMDB", &mut cx.st.tmdb_key, what, links))) {
+    if spot(ui, "TMDB", |ui| card(ui, |ui| head(ui, "TMDB", &mut cx.st.tmdb_key, what, &links))) {
         cx.changed();
     }
 }
@@ -80,7 +80,7 @@ pub fn tvdb(ui: &mut Ui, cx: &mut Cx<'_>) {
     spot(ui, "TheTVDB", |ui| {
         card(ui, |ui| {
             let what = "Shows and anime in every episode order.";
-            hit |= head(ui, "TheTVDB", &mut cx.st.tvdb_key, what, links);
+            hit |= head(ui, "TheTVDB", &mut cx.st.tvdb_key, what, &links);
             line(ui, "PIN", |ui| {
                 hit |= key_edit(ui, "TheTVDB subscriber PIN", &mut cx.st.tvdb_pin, 170.0);
                 note(ui, "Only for a subscriber's own key");
@@ -93,14 +93,12 @@ pub fn tvdb(ui: &mut Ui, cx: &mut Cx<'_>) {
 }
 
 pub fn opensubtitles(ui: &mut Ui, cx: &mut Cx<'_>) {
-    let links = [
-        ("Register", "https://www.opensubtitles.com/en/users/sign_up"),
-        ("Get a key", "https://www.opensubtitles.com/en/consumers"),
-    ];
+    // No link to make a key: they want one for the whole app, not one for each person.
+    let links = [("Register", "https://www.opensubtitles.com/en/users/sign_up")];
     spot(ui, "OpenSubtitles", |ui| {
         card(ui, |ui| {
-            let what = "Subtitles. Signing in allows more downloads a day. The password is never kept.";
-            if head(ui, "OpenSubtitles", &mut cx.st.opensubtitles_key, what, links) {
+            let what = "Not needed: subtitles are found without it. Their key is for a whole app, not for one person. The password is never kept.";
+            if head(ui, "OpenSubtitles", &mut cx.st.opensubtitles_key, what, &links) {
                 cx.changed();
             }
             line(ui, "Account", |ui| sign_in(ui, cx));
@@ -112,6 +110,22 @@ pub fn opensubtitles(ui: &mut Ui, cx: &mut Cx<'_>) {
             }
         });
     });
+}
+
+pub fn subdl(ui: &mut Ui, cx: &mut Cx<'_>) {
+    let links = [("Register", "https://subdl.com/")];
+    let what = "Subtitles for movies and shows. A free account has a key in its own pages.";
+    if spot(ui, "SubDL", |ui| card(ui, |ui| head(ui, "SubDL", &mut cx.st.subdl_key, what, &links))) {
+        cx.changed();
+    }
+}
+
+pub fn subsource(ui: &mut Ui, cx: &mut Cx<'_>) {
+    let links = [("Register", "https://subsource.net/")];
+    let what = "Subtitles for movies and shows. A free account has a key in its own pages.";
+    if spot(ui, "SubSource", |ui| card(ui, |ui| head(ui, "SubSource", &mut cx.st.subsource_key, what, &links))) {
+        cx.changed();
+    }
 }
 
 fn sign_in(ui: &mut Ui, cx: &mut Cx<'_>) {
@@ -147,7 +161,7 @@ fn sign_in(ui: &mut Ui, cx: &mut Cx<'_>) {
 pub fn chapterdb(ui: &mut Ui, cx: &mut Cx<'_>) {
     let links = [("Register", "https://chapterdb.net/register"), ("Get a key", "https://chapterdb.net/developers")];
     let what = "Whole chapter lists with names, for movies and shows.";
-    if spot(ui, "ChapterDB", |ui| card(ui, |ui| head(ui, "ChapterDB", &mut cx.st.chapterdb_key, what, links))) {
+    if spot(ui, "ChapterDB", |ui| card(ui, |ui| head(ui, "ChapterDB", &mut cx.st.chapterdb_key, what, &links))) {
         cx.changed();
     }
 }
@@ -161,6 +175,7 @@ pub const OPEN: &[(&str, &str, &str)] = &[
     ("MusicBrainz", "https://musicbrainz.org/", "Songs, albums and artists"),
     ("Cover Art Archive", "https://coverartarchive.org/", "Album covers"),
     ("YouTube", "https://www.youtube.com/", "A video's title and channel"),
+    ("Subvault", "https://www.subvault.tv/", "Subtitles for shows"),
     ("OpenSubtitles.org", "https://www.opensubtitles.org/", "Subtitles, while no key is set"),
     ("TheIntroDB", "https://theintrodb.org/", "Intros, recaps and credits"),
     ("IntroDB", "https://introdb.app/", "Intros, recaps and credits"),

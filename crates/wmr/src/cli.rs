@@ -245,19 +245,21 @@ pub fn run(c: Command, mut st: Settings) -> Result<(), String> {
                 println!("{}: {} found", it.name(), all.len());
                 for x in all.iter().take(5) {
                     println!(
-                        "  {} {:>5.0} {}{}",
+                        "  {} {:>5.0} {:<13} {}{}",
                         x.language,
                         x.score,
+                        x.source.label(),
                         if x.exact { "[exact] " } else { "" },
                         x.release
                     );
                 }
                 if get && let Some(x) = all.first() {
-                    let to = subs::path_for(&it.path, x);
+                    let data = subs::download(&st, x)?;
+                    let to = subs::path_of(&it.path, x, &data);
                     if to.exists() {
                         return Err(format!("{} is already there", to.display()));
                     }
-                    wmr_core::settings::write_whole(&to, &subs::download(&st, x)?, false).map_err(|e| e.to_string())?;
+                    wmr_core::settings::write_whole(&to, &data, false).map_err(|e| e.to_string())?;
                     println!("  saved {}", to.display());
                 }
             }

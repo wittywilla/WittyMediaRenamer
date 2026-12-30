@@ -131,7 +131,8 @@ fn step(ui: &mut Ui, cx: &mut Cx<'_>, n: usize) {
             );
             keys::tmdb(ui, cx);
             keys::tvdb(ui, cx);
-            keys::opensubtitles(ui, cx);
+            keys::subdl(ui, cx);
+            keys::subsource(ui, cx);
             keys::chapterdb(ui, cx);
         }
         3 => {
@@ -181,6 +182,8 @@ fn summary(ui: &mut Ui, cx: &mut Cx<'_>) {
         ("TMDB", &st.tmdb_key),
         ("TheTVDB", &st.tvdb_key),
         ("OpenSubtitles", &st.opensubtitles_key),
+        ("SubDL", &st.subdl_key),
+        ("SubSource", &st.subsource_key),
         ("ChapterDB", &st.chapterdb_key),
     ]
     .into_iter()
