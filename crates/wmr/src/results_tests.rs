@@ -1,4 +1,4 @@
-//! "Look for another" against a made-up service on this computer. The titles belong to everyone: the series of 1954 and
+//! "Wrong title? Search again" against a made-up service on this computer. The titles belong to everyone: the series of 1954 and
 //! the films of 1921 to 1923. The posters are drawn here.
 
 use std::io::{BufRead, BufReader, Write};
@@ -192,13 +192,13 @@ fn told_apart_and_chosen() {
 /// Pictures that take long, or never come, are nothing a person waits for.
 #[test]
 fn typing_goes_on_while_posters_come() {
-    let (_d, mut h) = open(vec2(1280.0, 800.0), false, None);
+    let (_d, mut h) = open(vec2(1280.0, 1000.0), false, None);
     let a = app(&mut h);
     let many: Vec<Found> = (0..60).map(|n| Found { id: format!("9{n}"), thumb: format!("https://posters.example.org/slow/{}", 100 + n), ..results()[0].clone() }).collect();
     a.rows.iter_mut().for_each(|r| r.cands = Arc::new(many.clone()));
     let (id, source) = (a.rows[a.current().unwrap()].id, Source::TvMaze);
     a.results.open.insert((id, source));
-    h.step();
+    (0..3).for_each(|_| h.step());
     assert!(!app(&mut h).results.at_rest());
     // Two pictures' time, had they been waited for one after the other.
     let t = std::time::Instant::now();
@@ -224,7 +224,7 @@ fn the_panel_stays_as_wide() {
                 app(&mut h).rows.iter_mut().for_each(|r| r.cands = Arc::new(Vec::new()));
             }
             (0..5).for_each(|_| h.step());
-            let wide = |h: &H| h.get_by_label("Look for another").rect();
+            let wide = |h: &H| h.get_by_label("Wrong title? Search again").rect();
             let before = wide(&h);
             (0..60).for_each(|_| h.step());
             assert_eq!(before.left(), wide(&h).left(), "{l:?} {with}");
@@ -241,12 +241,12 @@ fn the_foot_of_by_title_fits() {
             app(&mut h).st.output = folder.into();
             (0..4).for_each(|_| h.step());
             let end = h.get_by_label("Rename 4 files").rect().left();
-            let last = h.query_by_label("Everything").unwrap_or_else(|| h.get_by_label("More to keep beside each file")).rect();
+            let last = h.query_by_label("Logos and other names").unwrap_or_else(|| h.get_by_label("More to save")).rect();
             assert!(last.right() <= end, "{w} {folder}: {last:?} and the button at {end}");
         }
     }
     let (_d, mut h) = open(vec2(900.0, 560.0), false, Some(Layout::Titles));
-    h.get_by_label("More to keep beside each file").click();
+    h.get_by_label("More to save").click();
     h.step();
     h.step();
     h.get_by_label("Video format").click();

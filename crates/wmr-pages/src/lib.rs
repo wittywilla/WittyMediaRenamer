@@ -3,7 +3,7 @@
 
 mod credits;
 mod files;
-mod general;
+pub mod general;
 mod keys;
 mod names;
 pub mod naming;
@@ -110,8 +110,7 @@ const INDEX: &[(Page, &str, &str)] = &[
     (Page::General, "Details files", "metadata wittyinfo nfo standard kodi jellyfin plex both none"),
     (Page::General, "Everything found", "all metadata scrape studio network logo titles complete"),
     (Page::General, "Pictures", "artwork poster fanart cover logo network studio label distributor publisher channel"),
-    (Page::General, "Subtitle languages", "subs translation"),
-    (Page::General, "Hearing impaired", "subtitles sdh deaf"),
+    (Page::General, "Subtitle languages", "subs translation types hearing impaired sdh deaf forced"),
     (Page::General, "Renamed files go to", "output folder destination"),
     (Page::General, "Converted files go to", "output folder destination convert"),
     (Page::General, "Read video quality", "resolution codec ffprobe streams"),

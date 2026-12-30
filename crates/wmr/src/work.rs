@@ -18,7 +18,10 @@ use wmr_core::pace::Pacer;
 use wmr_core::record::{self, Row as Past};
 use wmr_core::rename::{self, Action, Batch, Step};
 use wmr_core::settings::Settings;
+use wmr_core::submatch::{self, Want};
 use wmr_core::subs::{self, Sub};
+
+use crate::subs_page::{Got, Slot, State};
 use wmr_core::titles::{self, Names};
 use wmr_core::{log, probe, vet};
 
@@ -59,10 +62,14 @@ pub enum Msg {
     Progress(Lane, String, f32),
     Renamed(Box<Result<Outcome, String>>),
     Undone { id: String, back: Vec<(PathBuf, PathBuf)>, failed: Vec<(Step, String)>, batch: Box<Batch> },
-    Subs(Id, Result<Vec<Sub>, String>),
+    /// All that was found for a file, and what was picked of it.
+    Slots(Id, Vec<Sub>, Vec<Slot>),
+    /// One of them again, or a new one.
+    Slot(Id, Option<usize>, Slot),
+    SubSaved(Id, usize, Result<subs::Kept, String>),
+    SubsDone { saved: usize, failed: usize, place: Option<subs::Kept>, folder: Option<PathBuf> },
+    SavedSubs(Id, Vec<submatch::Saved>),
     SubNote(Id, Result<String, String>),
-    /// A subtitle that looks odd. It wasn't saved.
-    SubDoubt(Id, String),
     Chapters(Id, Vec<Set>, Vec<String>),
     ChapterNote(Id, Result<String, String>),
     Convert(Id, Result<f32, String>),
@@ -419,67 +426,98 @@ impl Work {
         });
     }
 
-    pub fn find_subs(&mut self, items: Vec<(Id, Arc<Item>)>, st: Settings, get: bool, mode: Mode) {
+    /// What each video has, and the best match for what is missing. It is fetched and looked at, not saved.
+    pub fn find_subs(&mut self, items: Vec<(Id, Arc<Item>)>, st: Settings) {
         self.run(Lane::Subs, move |t| {
             log::doing("finding subtitles");
             let total = items.len();
             let done = Mutex::new(0);
+            let wants = st.subtitle_wants();
             share(items, 2, t, |(id, it)| {
-                let langs = st.subtitle_languages.clone();
-                let have = subs::have(&it.path);
-                let want: Vec<String> = langs.into_iter().filter(|l| !get || !have.contains(l)).collect();
-                if want.is_empty() {
-                    t.say(Msg::SubNote(id, Ok("Has them already".into())));
-                } else {
-                    match subs::search(&st, &it.path, &it.info, &want) {
-                        Ok(all) => {
-                            t.say(Msg::Subs(id, Ok(all.clone())));
-                            if get {
-                                let mut got = Vec::new();
-                                let mut bad = String::new();
-                                let mut place = subs::Kept::with(mode);
-                                for l in &want {
-                                    match all.iter().find(|s| s.language == *l).map(|s| get_one(&st, &it, s, mode, false)) {
-                                        Some(Ok(p)) => {
-                                            got.push(l.to_uppercase());
-                                            place = p;
-                                        }
-                                        Some(Err(e)) => bad = e,
-                                        None => {}
-                                    }
-                                }
-                                t.say(Msg::SubNote(
-                                    id,
-                                    if got.is_empty() { Err(if bad.is_empty() { "None found".into() } else { bad }) } else { Ok(format!("{}, saved {}", got.join(", "), place.label())) },
-                                ));
-                                details(&it, mode, &st, &[]);
-                            }
-                        }
-                        Err(e) => {
-                            log::failure(&format!("No subtitles for {}", it.name()), &e);
-                            t.say(Msg::Subs(id, Err(e)));
-                        }
-                    }
+                let has = submatch::has(&it.path);
+                let there = |w: &Want| has.iter().find(|h| h.want == *w).map(|h| h.place);
+                let mut langs: Vec<String> = wants.iter().filter(|w| there(w).is_none()).map(|w| w.language.clone()).collect();
+                langs.dedup();
+                let found = if langs.is_empty() { Ok(Vec::new()) } else { subs::search(&st, &it.path, &it.info, &langs) };
+                let length = if found.as_ref().is_ok_and(|f| !f.is_empty()) { wmr_core::probe::duration(&it.path) } else { None };
+                let slots = wants.iter().map(|w| {
+                    let state = match (there(w), &found) {
+                        (Some(p), _) => State::Has(p),
+                        (_, Err(e)) => State::Missing(format!("Couldn't search: {e}")),
+                        (None, Ok(all)) => fetch(&st, w, submatch::pick(w, all, &stem(&it), &it.info), length),
+                    };
+                    Slot::new(w.clone(), state)
+                });
+                let slots: Vec<Slot> = slots.collect();
+                if let Err(e) = &found {
+                    log::failure(&format!("No subtitles for {}", it.name()), e);
                 }
+                t.say(Msg::Slots(id, found.unwrap_or_default(), slots));
                 let mut d = done.lock().unwrap_or_else(|e| e.into_inner());
                 *d += 1;
-                t.say(Msg::Progress(Lane::Subs, format!("Subtitles: {} of {total}", *d), *d as f32 / total as f32));
+                t.say(Msg::Progress(Lane::Subs, format!("{} of {total} files", *d), *d as f32 / total as f32));
             });
         });
     }
 
-    pub fn get_sub(&mut self, id: Id, it: Arc<Item>, s: Sub, st: Settings, mode: Mode, anyway: bool) {
+    /// The next best, after one was turned down.
+    pub fn another_sub(&mut self, id: Id, n: usize, it: Arc<Item>, s: Slot, all: Vec<Sub>, st: Settings) {
         self.run(Lane::Subs, move |t| {
-            let r = get_one(&st, &it, &s, mode, anyway);
-            if let Err(e) = &r
-                && e.starts_with(ODD)
-            {
-                t.say(Msg::SubDoubt(id, s.id.clone()));
+            let p = submatch::pick_after(&s.want, &all, &stem(&it), &it.info, &s.not);
+            let state = fetch(&st, &s.want, p, wmr_core::probe::duration(&it.path));
+            t.say(Msg::Slot(id, Some(n), Slot { not: s.not, ..Slot::new(s.want, state) }));
+        });
+    }
+
+    /// One chosen by hand, to be looked at before it is saved.
+    pub fn get_sub(&mut self, id: Id, it: Arc<Item>, sub: Sub, st: Settings) {
+        self.run(Lane::Subs, move |t| {
+            let w = Want { language: sub.language.clone(), kind: submatch::Type::of(&sub) };
+            let p = submatch::Pick { sub, sure: true, why: "Chosen by you" };
+            let state = fetch(&st, &w, Some(p), wmr_core::probe::duration(&it.path));
+            t.say(Msg::Slot(id, None, Slot { another: true, ..Slot::new(w, state) }));
+        });
+    }
+
+    pub fn save_subs(&mut self, jobs: Vec<SaveSub>, st: Settings, mode: Mode) {
+        self.run(Lane::Subs, move |t| {
+            let total = jobs.len();
+            let (mut saved, mut failed, mut place, mut folder) = (0, 0, None, None);
+            for (n, j) in jobs.iter().enumerate() {
+                if t.stopped() {
+                    break;
+                }
+                t.say(Msg::Progress(Lane::Subs, format!("Saving {} of {total}", n + 1), n as f32 / total as f32));
+                let r = subs::keep_as(&j.item.path, &j.sub, &j.data, mode, &j.set);
+                match &r {
+                    Ok(p) => {
+                        saved += 1;
+                        place = Some(*p);
+                        folder = folder.or_else(|| j.item.path.parent().map(PathBuf::from));
+                    }
+                    Err(e) => {
+                        failed += 1;
+                        log::failure(&format!("A subtitle of {} wasn't saved", j.item.name()), e);
+                    }
+                }
+                t.say(Msg::SubSaved(j.id, j.slot, r));
+                // Its other details go with it once the title is known.
+                if jobs.get(n + 1).is_none_or(|next| next.id != j.id) && j.item.found.is_some() {
+                    details(&j.item, mode, &st, &[]);
+                }
             }
-            if r.is_ok() {
-                details(&it, mode, &st, &[]);
-            }
-            t.say(Msg::SubNote(id, r.map(|p| format!("{}, saved {}", s.language.to_uppercase(), p.label()))));
+            t.say(Msg::SubsDone { saved, failed, place, folder });
+        });
+    }
+
+    pub fn saved_subs(&mut self, id: Id, path: PathBuf) {
+        self.run(Lane::Names, move |t| t.say(Msg::SavedSubs(id, submatch::saved(&path))));
+    }
+
+    pub fn adjust_sub(&mut self, id: Id, path: PathBuf, file: String, timing: submatch::Timing, first: bool, look: Option<submatch::Look>) {
+        self.run(Lane::Subs, move |t| {
+            t.say(Msg::Said(submatch::adjust(&path, &file, timing, first, look.as_ref()).map(|()| "The subtitle's changes are saved inside the .wittyinfo file".into())));
+            t.say(Msg::SavedSubs(id, submatch::saved(&path)));
         });
     }
 
@@ -514,7 +552,7 @@ impl Work {
                     t.say(Msg::SubNote(*id, r.and_then(|v| match (v.failed.first(), v.made.len()) {
                         (Some(e), _) => Err(e.clone()),
                         (None, 0) => Err("No new text tracks".into()),
-                        (None, n) => Ok(format!("{n} taken out")),
+                        (None, n) => Ok(format!("{n} copied out")),
                     })));
                 }
             }
@@ -802,14 +840,34 @@ fn past(t: &Tell, db: &record::Db, words: &str) {
     }
 }
 
-const ODD: &str = "Odd data: ";
+fn stem(it: &Item) -> String {
+    it.path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+}
 
-fn get_one(st: &Settings, it: &Item, s: &Sub, mode: Mode, anyway: bool) -> Result<subs::Kept, String> {
-    let data = subs::download(st, s)?;
-    if !anyway && let Some(d) = vet::subtitle(s.source.label(), &data, None).first() {
-        return Err(format!("{ODD}{}", d.what));
+/// Fetches what was picked and looks for what is wrong with it.
+fn fetch(st: &Settings, want: &Want, pick: Option<submatch::Pick>, length: Option<f64>) -> State {
+    let Some(pick) = pick else { return State::Missing("None was found".into()) };
+    match subs::download(st, &pick.sub) {
+        Err(e) => State::Missing(format!("One was found, but it couldn't be fetched: {e}")),
+        Ok(data) => {
+            let text = subs::to_utf8(&data);
+            let mut doubts: Vec<String> = vet::subtitle(pick.sub.source.label(), &data, length).into_iter().map(|d| d.what).collect();
+            if !submatch::letters_fit(&want.language, &text) {
+                doubts.push(format!("The text doesn't look like {}", wmr_core::lang::name(&want.language)));
+            }
+            State::Got(Got { pick, lines: Arc::new(submatch::lines(&text, 20_000)), data: Arc::new(data), doubts })
+        }
     }
-    subs::keep(&it.path, s, &data, mode)
+}
+
+/// A subtitle to save, with what a person set about it.
+pub struct SaveSub {
+    pub id: Id,
+    pub slot: usize,
+    pub item: Arc<Item>,
+    pub sub: Sub,
+    pub data: Arc<Vec<u8>>,
+    pub set: subs::Set,
 }
 
 fn details(it: &Item, mode: Mode, st: &Settings, orders: &[Order]) {

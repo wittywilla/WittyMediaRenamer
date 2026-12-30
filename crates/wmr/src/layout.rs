@@ -126,12 +126,14 @@ impl App {
         let all = [
             (Filter::All, "All", c.all),
             (Filter::Go, "Ready", c.go),
-            (Filter::Look, "Need a look", c.look),
+            (Filter::Look, "Need your check", c.look),
             (Filter::Right, "Right already", c.right),
             (Filter::Done, "Done", c.done),
         ];
+        // They are about names: elsewhere they would be taken for that page's own.
+        let named = self.listed() == Tab::Rename;
         // One with nothing in it only takes room.
-        all.into_iter().filter(|(f, _, n)| *n > 0 || *f == Filter::All || self.filter == *f).collect()
+        all.into_iter().filter(|(f, _, n)| *f == Filter::All || named && (*n > 0 || self.filter == *f)).collect()
     }
 
     pub fn facets(&self) -> Facets {
@@ -216,6 +218,7 @@ impl App {
         }
         Panel::top("tools").frame(bar(&k, 8, 4)).resizable(false).show(ui, |ui| self.toolbar(ui));
         if !self.rows.is_empty() {
+            Panel::top("guide").frame(bar(&k, 0, 0)).resizable(false).show(ui, |ui| self.guide(ui));
             Panel::bottom("keys").frame(bar(&k, 8, 1)).resizable(false).exact_size(22.0).show(ui, |ui| self.key_bar(ui));
             Panel::bottom("job").frame(bar(&k, 8, 5)).resizable(false).show(ui, |ui| self.job_bar(ui));
             let narrow = ui.max_rect().width() < 1000.0;
@@ -242,6 +245,7 @@ impl App {
         }
         Panel::top("chips").frame(bar(&k, 6, 0)).resizable(false).exact_size(28.0).show(ui, |ui| self.chips(ui));
         if !self.rows.is_empty() {
+            Panel::top("guide").frame(bar(&k, 0, 0)).resizable(false).show(ui, |ui| self.guide(ui));
             Panel::bottom("keys").frame(bar(&k, 8, 1)).resizable(false).exact_size(22.0).show(ui, |ui| self.key_bar(ui));
             let f = if self.tab == Tab::Rename { bar(&k, 0, 0) } else { bar(&k, 8, 5) };
             Panel::bottom("job-wide").frame(f).resizable(false).show(ui, |ui| self.job_bar(ui));
@@ -280,6 +284,7 @@ impl App {
             CentralPanel::no_frame().frame(block(&k, Margin::same(8), main)).show(ui, |ui| self.empty(ui));
             return;
         }
+        Panel::top("guide").frame(block(&k, Margin::same(0), m(3, 6, 6, 0))).resizable(false).show_separator_line(false).show(ui, |ui| self.guide(ui));
         Panel::bottom("job-titles").frame(block(&k, Margin::symmetric(9, 6), m(3, 6, 3, 6))).resizable(false).show_separator_line(false).show(ui, |ui| self.job_bar(ui));
         Panel::right("side-titles")
             .frame(block(&k, Margin::symmetric(10, 8), m(3, 6, 6, 3)))
@@ -349,9 +354,6 @@ impl App {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             self.adders(ui, true);
-            if self.tab == Tab::Rename && !self.rows.is_empty() {
-                self.look_button(ui);
-            }
             self.hint_pick(ui);
             if self.rows.is_empty() {
                 return;
@@ -451,18 +453,20 @@ impl App {
             }
         };
         let radio = egui::Role::RadioButton;
-        head(ui, "State");
-        for (f, name, n) in self.states() {
-            let (i, tint) = match f {
-                Filter::All => (Icon::Dot, None),
-                Filter::Go => (Icon::Check, None),
-                Filter::Look => (Icon::Warn, Some(k.warn)),
-                Filter::Right => (Icon::Ring, None),
-                Filter::Done => (Icon::Check, Some(k.accent_text)),
-            };
-            if rail_row(ui, i, name, &thousands(n), radio, self.filter == f, tint).clicked() {
-                self.filter = f;
-                self.dirty = true;
+        if self.listed() == Tab::Rename {
+            head(ui, "State");
+            for (f, name, n) in self.states() {
+                let (i, tint) = match f {
+                    Filter::All => (Icon::Dot, None),
+                    Filter::Go => (Icon::Check, None),
+                    Filter::Look => (Icon::Warn, Some(k.warn)),
+                    Filter::Right => (Icon::Ring, None),
+                    Filter::Done => (Icon::Check, Some(k.accent_text)),
+                };
+                if rail_row(ui, i, name, &thousands(n), radio, self.filter == f, tint).clicked() {
+                    self.filter = f;
+                    self.dirty = true;
+                }
             }
         }
         if self.facets.kinds.len() > 1 {
@@ -502,7 +506,7 @@ impl App {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let mut all = vec![("↑ ↓".to_owned(), "Move"), ("Space".into(), "Tick"), ("Enter".into(), "Change the title"), (cmd(Key::A), "Select all")];
                 if self.tab == Tab::Rename {
-                    all.push((cmd(Key::L), "Look up"));
+                    all.push((cmd(Key::L), "Search"));
                 }
                 all.extend([(cmd(Key::I), "Play"), (cmd(Key::F), "Find"), ("Delete".into(), "Take off the list"), (cmd(Key::Enter), "Start")]);
                 for (key, what) in all {

@@ -135,9 +135,14 @@ impl App {
         let job = |n: &Option<Result<String, String>>| match n {
             Some(Ok(s)) => (s.clone(), k.good, String::new()),
             Some(Err(e)) => (e.clone(), k.warn, String::new()),
-            None => ("Not looked for".into(), faint, String::new()),
+            None => ("Not searched yet".into(), faint, String::new()),
         };
         match self.tab {
+            Tab::Subtitles if !crate::subs_page::is_video(r) => return ("Not a video".into(), faint, String::new()),
+            Tab::Subtitles if !r.slots.is_empty() => {
+                let (s, good) = crate::subs_page::sums(&r.slots);
+                return (s, if good { k.good } else { k.warn }, String::new());
+            }
             Tab::Subtitles => return job(&r.sub_note),
             Tab::Chapters => return job(&r.set_note),
             _ => {}

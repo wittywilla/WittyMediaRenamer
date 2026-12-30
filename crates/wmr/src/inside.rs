@@ -85,7 +85,7 @@ impl App {
     pub fn took_out(&mut self) {
         let Some(w) = self.inside.take_if(|w| w.taking) else { return };
         let (n, x) = (w.took.made.len(), w.took.failed.len());
-        let mut text = format!("{} taken out", files(n));
+        let mut text = format!("{} copied out", files(n));
         if w.took.there > 0 {
             text += &format!(", {} were there already", w.took.there);
         }
@@ -119,7 +119,7 @@ impl App {
             let k = colors(ui);
             ui.set_width(500.0);
             let one = (w.list.len() == 1).then(|| w.list[0].1.name());
-            ui.label(RichText::new(if w.convert { "Before converting: take anything out?" } else { "Take out what is inside" }).font(bold(14.0)));
+            ui.label(RichText::new(if w.convert { "Before converting: copy anything out?" } else { "Copy out what is inside" }).font(bold(14.0)));
             cut(ui, RichText::new(one.unwrap_or_else(|| files(w.list.len()))).color(k.dim));
             if w.convert {
                 note(ui, "A conversion can drop or change these. Taken out, they are kept as files beside the video.");
@@ -197,8 +197,8 @@ impl App {
                 let ready = !looking && !w.taking;
                 let text = match (w.convert, n) {
                     (true, 0) => "Convert".to_owned(),
-                    (true, n) => format!("Take out {n} and convert"),
-                    (false, n) => format!("Take out {n}"),
+                    (true, n) => format!("Copy out {n} and convert"),
+                    (false, n) => format!("Copy out {n}"),
                 };
                 if primary(ui, &text, ready && (n > 0 || w.convert)).clicked() {
                     if n > 0 { take = true } else { skip = true }

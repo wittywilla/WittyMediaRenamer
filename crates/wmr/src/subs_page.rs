@@ -1,0 +1,604 @@
+//! Subtitles as a newcomer needs them: what each video has, what was found for it, a look at the text and its times,
+//! and only then saving.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use eframe::egui::{self, Align, Align2, CollapsingHeader, Color32, DragValue, Frame, Layout, Margin, RichText, ScrollArea, Sense, Stroke, Ui, vec2};
+use wmr_core::submatch::{FONTS, Line, Look, Pick, Place, Saved, Timing, Type, Want};
+use wmr_core::subs::{Kept, Sub};
+use wmr_ui::theme::{Colors, bold, colors, font};
+use wmr_ui::widgets::{badge, cut, named, note, primary};
+
+use crate::app::{App, Row};
+use crate::bars::files;
+use crate::work::{Id, Lane};
+
+/// One subtitle that was fetched and waits for a yes. Nothing of it is on the disk.
+#[derive(Clone, Debug)]
+pub struct Got {
+    pub pick: Pick,
+    pub data: Arc<Vec<u8>>,
+    pub lines: Arc<Vec<Line>>,
+    /// What looks wrong about it.
+    pub doubts: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+pub enum State {
+    Has(Place),
+    Missing(String),
+    Got(Got),
+    Saved(Kept),
+}
+
+/// A place for one language and type of one video.
+#[derive(Clone, Debug)]
+pub struct Slot {
+    pub want: Want,
+    pub state: State,
+    /// To be saved.
+    pub take: bool,
+    pub timing: Timing,
+    /// Turned down.
+    pub not: Vec<String>,
+    /// Asked for by hand, beside what is there.
+    pub another: bool,
+}
+
+impl Slot {
+    pub fn new(want: Want, state: State) -> Slot {
+        // Only what surely fits is ticked before anyone looked at it.
+        let take = matches!(&state, State::Got(g) if g.pick.sure && g.doubts.is_empty());
+        Slot { want, state, take, timing: Timing::default(), not: Vec::new(), another: false }
+    }
+    pub fn waits(&self) -> bool {
+        matches!(self.state, State::Got(_)) && !self.take
+    }
+}
+
+/// What the subtitles of a file come to, in a few words, and whether that is good.
+pub fn sums(slots: &[Slot]) -> (String, bool) {
+    let mut good = true;
+    let all: Vec<String> = slots
+        .iter()
+        .map(|s| {
+            let l = s.want.label();
+            match &s.state {
+                State::Has(_) => format!("{l}: there already"),
+                State::Saved(_) => format!("{l}: saved"),
+                State::Got(_) if s.take => format!("{l}: ready to save"),
+                State::Got(_) => {
+                    good = false;
+                    format!("{l}: check it")
+                }
+                State::Missing(_) => {
+                    good = false;
+                    format!("{l}: not found")
+                }
+            }
+        })
+        .collect();
+    (all.join("   "), good)
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Debug)]
+pub struct Tally {
+    pub ready: usize,
+    pub check: usize,
+    pub missing: usize,
+    pub there: usize,
+    pub saved: usize,
+}
+
+pub fn tally<'a>(rows: impl Iterator<Item = &'a Row>) -> Tally {
+    let mut t = Tally::default();
+    for s in rows.flat_map(|r| &r.slots) {
+        match &s.state {
+            State::Has(_) => t.there += 1,
+            State::Saved(_) => t.saved += 1,
+            State::Missing(_) => t.missing += 1,
+            State::Got(_) if s.take => t.ready += 1,
+            State::Got(_) => t.check += 1,
+        }
+    }
+    t
+}
+
+/// A time as a person reads it.
+fn clock(t: f64) -> String {
+    let s = t.max(0.0) as u64;
+    format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+}
+
+pub fn subtitles(n: usize) -> String {
+    format!("{n} subtitle{}", if n == 1 { "" } else { "s" })
+}
+
+/// Later or earlier, in words that need no plus or minus.
+fn timing(ui: &mut Ui, t: &mut Timing) -> bool {
+    let was = *t;
+    ui.horizontal(|ui| {
+        ui.label("Show it");
+        let r = ui.add(DragValue::new(&mut t.offset).speed(0.05).range(-600.0..=600.0).max_decimals(2).min_decimals(1).suffix(" s"));
+        named(&r, "Seconds later");
+        ui.label(if t.offset < 0.0 { "(earlier)" } else { "later" });
+        for by in [-0.5, 0.5] {
+            if ui.small_button(if by < 0.0 { "− ½ s" } else { "+ ½ s" }).clicked() {
+                t.offset = (t.offset + by).clamp(-600.0, 600.0);
+            }
+        }
+        if *t != Timing::default() && ui.small_button("Reset").clicked() {
+            *t = Timing::default();
+        }
+    });
+    ui.horizontal(|ui| {
+        let all = [(1.0, "Right speed"), (25.0 / 23.976, "Made for 25 pictures a second, the video has 24"), (23.976 / 25.0, "Made for 24 pictures a second, the video has 25")];
+        let now = all.iter().find(|a| (a.0 - t.rate).abs() < 1e-5).map_or("Its own speed", |a| a.1);
+        ui.label("Speed").on_hover_text("When it fits at the start and drifts away later on");
+        // The words are about what is wrong: the times are then stretched the other way.
+        let r = egui::ComboBox::from_id_salt("rate").width(170.0).selected_text(now).show_ui(ui, |ui| {
+            for (v, name) in all {
+                ui.selectable_value(&mut t.rate, v, name);
+            }
+        });
+        named(&r.response, "Speed");
+    });
+    *t != was
+}
+
+fn colour(c: [u8; 3]) -> Color32 {
+    Color32::from_rgb(c[0], c[1], c[2])
+}
+
+/// A line of text on a dark picture, as it will look.
+fn sample(ui: &mut Ui, l: &Look, text: &str) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 84.0), Sense::hover());
+    let p = ui.painter().with_clip_rect(r);
+    p.rect_filled(r, 4.0, Color32::from_rgb(46, 58, 74));
+    p.rect_filled(egui::Rect::from_min_max(r.min + vec2(0.0, 48.0), r.max), 4.0, Color32::from_rgb(30, 38, 46));
+    let size = 15.0 * l.size.clamp(0.5, 3.0);
+    let f = match (l.font.as_str(), l.bold) {
+        ("mono", _) => egui::FontId::monospace(size),
+        (_, true) => bold(size),
+        _ => font(size),
+    };
+    let at = egui::pos2(r.center().x, r.bottom() - 5.0 - (r.height() - size - 12.0).max(0.0) * l.height.clamp(0.0, 1.0));
+    let g = p.layout_no_wrap(text.to_owned(), f.clone(), colour(l.colour));
+    if l.background_opacity > 0.0 {
+        let b = egui::Rect::from_center_size(at - vec2(0.0, g.size().y / 2.0), g.size() + vec2(8.0, 2.0));
+        p.rect_filled(b, 2.0, colour(l.background).gamma_multiply(l.background_opacity));
+    }
+    let put = |d: egui::Vec2, c| {
+        p.text(at + d, Align2::CENTER_BOTTOM, text, f.clone(), c);
+    };
+    if l.shadow {
+        put(vec2(1.5, 2.0), Color32::from_black_alpha(150));
+    }
+    let w = (l.outline * size).clamp(0.0, 4.0);
+    if w > 0.0 {
+        for n in 0..12 {
+            let a = f32::from(n as u8) * std::f32::consts::TAU / 12.0;
+            put(vec2(a.cos(), a.sin()) * w, colour(l.outline_colour));
+        }
+    }
+    put(vec2(0.0, 0.0), colour(l.colour));
+}
+
+/// The look, with a sample. Gives whether it changed.
+fn look_pick(ui: &mut Ui, look: &mut Option<Look>, text: &str) -> bool {
+    let was = look.clone();
+    let mut own = look.is_some();
+    ui.checkbox(&mut own, "Save my own look with the subtitles");
+    note(ui, "Kept inside the .wittyinfo file, for WittyMediaServer. Other players use their own settings.");
+    if own != look.is_some() {
+        *look = own.then(Look::default);
+    }
+    if let Some(l) = look {
+        sample(ui, l, text);
+        egui::Grid::new("look").num_columns(2).spacing(vec2(10.0, 5.0)).show(ui, |ui| {
+            let slide = |ui: &mut Ui, name: &str, v: &mut f32, lo: f32, hi: f32| {
+                ui.label(name);
+                let r = ui.add(egui::Slider::new(v, lo..=hi).show_value(false));
+                named(&r, name);
+                ui.end_row();
+            };
+            slide(ui, "Size", &mut l.size, 0.5, 3.0);
+            ui.label("Letters");
+            ui.horizontal(|ui| {
+                let now = FONTS.iter().find(|f| f.0 == l.font).map_or("Plain", |f| f.1);
+                let r = egui::ComboBox::from_id_salt("font").width(96.0).selected_text(now).show_ui(ui, |ui| {
+                    for (id, name) in FONTS {
+                        ui.selectable_value(&mut l.font, id.to_owned(), name);
+                    }
+                });
+                named(&r.response, "Letters");
+                ui.checkbox(&mut l.bold, "Bold");
+                ui.checkbox(&mut l.italic, "Slanted");
+            });
+            ui.end_row();
+            ui.label("Colors");
+            ui.horizontal(|ui| {
+                for (name, c) in [("Text", &mut l.colour), ("Outline", &mut l.outline_colour), ("Box", &mut l.background)] {
+                    named(&ui.color_edit_button_srgb(c), name);
+                    ui.label(name);
+                }
+            });
+            ui.end_row();
+            slide(ui, "Outline", &mut l.outline, 0.0, 0.3);
+            slide(ui, "Box behind", &mut l.background_opacity, 0.0, 1.0);
+            slide(ui, "How high up", &mut l.height, 0.0, 1.0);
+            ui.label("");
+            ui.checkbox(&mut l.shadow, "Shadow");
+            ui.end_row();
+        });
+    }
+    *look != was
+}
+
+/// Songs, games and books have no subtitles.
+pub fn is_video(r: &Row) -> bool {
+    wmr_core::detect::VIDEO.contains(&wmr_core::text::ext_of(&r.item.path.to_string_lossy()).as_str())
+}
+
+/// What a card's buttons ask for.
+enum Asked {
+    Another(usize),
+    Remove(usize),
+    Get(Sub),
+    Adjust(String, Timing, bool),
+}
+
+impl App {
+    /// The files this page works on.
+    fn sub_rows(&self) -> Vec<usize> {
+        let many = self.sel.len() > 1;
+        (0..self.rows.len()).filter(|i| is_video(&self.rows[*i]) && if many { self.sel.contains(&self.rows[*i].id) } else { self.rows[*i].item.picked }).collect()
+    }
+
+    fn sub_list(&self) -> Vec<(Id, Arc<wmr_core::job::Item>)> {
+        self.sub_rows().into_iter().map(|i| (self.rows[i].id, self.rows[i].item.clone())).collect()
+    }
+
+    pub fn sub_count(&self) -> usize {
+        self.sub_rows().len()
+    }
+
+    pub fn sub_tally(&self) -> Tally {
+        tally(self.sub_rows().into_iter().map(|i| &self.rows[i]))
+    }
+
+    pub fn find_subs(&mut self) {
+        let list = self.sub_list();
+        if list.is_empty() || self.st.subtitle_languages.is_empty() || self.held_up() {
+            return;
+        }
+        self.report = None;
+        self.start(Lane::Subs);
+        self.work.find_subs(list, self.st.clone());
+    }
+
+    pub fn save_subs(&mut self) {
+        if self.held_up() {
+            return;
+        }
+        let types = self.st.subtitle_wants();
+        let mut jobs = Vec::new();
+        for i in self.sub_rows() {
+            let r = &self.rows[i];
+            for (n, s) in r.slots.iter().enumerate().filter(|(_, s)| s.take) {
+                let State::Got(g) = &s.state else { continue };
+                let first = types.iter().find(|w| w.language == s.want.language).is_some_and(|w| w.kind == s.want.kind);
+                let several = types.iter().filter(|w| w.language == s.want.language).count() > 1;
+                let set = wmr_core::subs::Set { timing: s.timing, default: first && several, look: self.st.subtitle_look.clone(), another: s.another };
+                jobs.push(crate::work::SaveSub { id: r.id, slot: n, item: r.item.clone(), sub: g.pick.sub.clone(), data: g.data.clone(), set });
+            }
+        }
+        if jobs.is_empty() {
+            return;
+        }
+        self.report = None;
+        self.start(Lane::Subs);
+        self.work.save_subs(jobs, self.st.clone(), self.st.metadata);
+    }
+
+    /// Goes to the next file with a subtitle that waits for a check.
+    pub fn next_check(&mut self) {
+        let from = self.current().and_then(|c| self.view.iter().position(|i| *i == c)).map_or(0, |n| n + 1);
+        let n = self.view.len();
+        let next = (0..n).map(|d| (from + d) % n).find(|at| self.rows[self.view[*at]].slots.iter().any(Slot::waits));
+        if let Some(at) = next {
+            self.pick(at, false, false);
+            self.groups.on_title = None;
+            self.follow = true;
+        }
+    }
+
+    pub fn subs_done(&mut self, saved: usize, failed: usize, place: Option<Kept>, folder: Option<PathBuf>) {
+        let head = if failed == 0 { format!("{} saved", subtitles(saved)) } else { format!("{} saved, {failed} not", subtitles(saved)) };
+        let more = place.map_or_else(|| "The files that didn't work say why.".to_owned(), |p| format!("They are {}. Your videos weren't changed.", p.label()));
+        self.report = Some(crate::guide::Report { tab: crate::app::Tab::Subtitles, good: failed == 0, head, more, folder, undo: None });
+    }
+
+    pub fn subs_bar(&mut self, ui: &mut Ui) {
+        let go = std::mem::take(&mut self.go_now);
+        let k = colors(ui);
+        let (rows, free) = (self.sub_rows(), !self.held_up());
+        let t = self.sub_tally();
+        ui.horizontal(|ui| {
+            ui.colored_label(k.dim, "I want");
+            self.wants_pick(ui);
+            ui.colored_label(k.dim, "Save info for");
+            self.save_for(ui, 200.0);
+            ui.separator();
+            let more = [
+                (false, "Copy subtitles out of the video", "Saves the subtitles inside a video as files beside it. The video isn't changed"),
+                (true, "Match loose subtitle files", "Gives subtitle files that lie in the folder the name of their video, so that players find them"),
+            ];
+            let m = ui.menu_button("Other ways", |ui| {
+                for (pair, name, about) in more {
+                    if ui.add_enabled(free && !rows.is_empty(), egui::Button::new(name)).on_hover_text(about).clicked() {
+                        let list = self.sub_list();
+                        self.start(Lane::Subs);
+                        self.work.local_subs(list, self.st.clone(), pair);
+                        ui.close();
+                    }
+                    note(ui, about);
+                }
+            });
+            m.response.on_hover_text("Subtitles you have already");
+        });
+        ui.horizontal(|ui| {
+            ui.set_min_height(30.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let can_find = free && !rows.is_empty() && !self.st.subtitle_languages.is_empty();
+                let find = format!("Find subtitles for {}", files(rows.len()));
+                if t.ready > 0 {
+                    if primary(ui, &format!("Save {}", subtitles(t.ready)), free).clicked() || (go && free) {
+                        self.save_subs();
+                    }
+                    if ui.add_enabled(can_find, egui::Button::new("Search again").min_size(vec2(0.0, 26.0))).clicked() {
+                        self.find_subs();
+                    }
+                } else if primary(ui, &find, can_find).on_hover_text("Looks at what each video has, and fetches the best match for what is missing. Nothing is saved yet").clicked() || (go && can_find) {
+                    self.find_subs();
+                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| self.save_line(ui));
+            });
+        });
+    }
+
+    /// The languages and types that every video should have.
+    fn wants_pick(&mut self, ui: &mut Ui) {
+        let mut s: Vec<String> = self.st.subtitle_languages.iter().map(|l| wmr_core::lang::name(l)).collect();
+        if s.is_empty() {
+            s.push("Choose languages".into());
+        }
+        let types: BTreeSet<Type> = self.st.subtitle_wants().iter().map(|w| w.kind).collect();
+        let mut shown = crate::guide::several(&s);
+        if types.len() > 1 || !types.contains(&Type::Full) {
+            shown = format!("{shown}, {} type{}", types.len().max(1), if types.len() > 1 { "s" } else { "" });
+        }
+        let stay = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let (r, _) = egui::containers::menu::MenuButton::new(shown).config(stay).ui(ui, |ui| {
+            ui.set_width(340.0);
+            if wmr_pages::general::subtitle_wants(ui, &mut self.st) {
+                self.changed();
+            }
+        });
+        named(&r, "Languages and types");
+        r.on_hover_text("Every video gets each of these, matched by itself where that is sure");
+    }
+
+    pub fn side_subs(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
+        if !is_video(&self.rows[i]) {
+            note(ui, "This isn't a video, so it needs no subtitles.");
+            return;
+        }
+        let mut asked = None;
+        let id = self.rows[i].id;
+        if self.rows[i].saved.is_none() && !self.rows[i].saved_asked {
+            self.rows[i].saved_asked = true;
+            self.start(Lane::Names);
+            self.work.saved_subs(id, self.rows[i].item.path.clone());
+        }
+        let free = !self.held_up();
+        if self.rows[i].slots.is_empty() {
+            let bad = self.rows[i].sub_note.as_ref().and_then(|n| n.as_ref().err()).cloned();
+            note(ui, bad.as_deref().unwrap_or("Press “Find subtitles” below. What is found is shown here first, so you can read it through before it is saved."));
+        }
+        let text = self.rows[i].slots.iter().find_map(|s| match &s.state {
+            State::Got(g) => g.lines.iter().find(|l| l.text.chars().count() < 34).map(|l| l.text.clone()),
+            _ => None,
+        });
+        let all = std::mem::take(&mut self.rows[i].subs);
+        for (n, s) in self.rows[i].slots.iter_mut().enumerate() {
+            ui.push_id(("slot", n), |ui| {
+                if let Some(a) = card(ui, n, s, &all, free, k) {
+                    asked = Some(a);
+                }
+            });
+        }
+        if !all.is_empty() {
+            CollapsingHeader::new(format!("All {} found", all.len())).id_salt("all-found").show(ui, |ui| {
+                note(ui, "Any of these can be added too, also a second one in the same language.");
+                for (n, s) in all.iter().enumerate().take(60) {
+                    ui.push_id(n, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui.add_enabled(free, egui::Button::new("Look at it")).clicked() {
+                                    asked = Some(Asked::Get(s.clone()));
+                                }
+                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                    badge(ui, &s.language.to_uppercase(), k.info);
+                                    marks(ui, s, k);
+                                    cut(ui, RichText::new(&s.release).size(11.5)).on_hover_text(told(s));
+                                });
+                            });
+                        });
+                    });
+                }
+            });
+        }
+        self.rows[i].subs = all;
+        if let Some(saved) = self.rows[i].saved.as_mut().filter(|s| !s.is_empty()) {
+            CollapsingHeader::new(format!("Inside the .wittyinfo file: {}", saved.len())).id_salt("saved").default_open(true).show(ui, |ui| {
+                for (n, (now, was)) in saved.iter_mut().enumerate() {
+                    ui.push_id(("saved", n), |ui| {
+                        if let Some(a) = saved_card(ui, now, was, free) {
+                            asked = Some(a);
+                        }
+                    });
+                }
+            });
+        }
+        CollapsingHeader::new("How the text looks").id_salt("look").show(ui, |ui| {
+            if look_pick(ui, &mut self.st.subtitle_look, text.as_deref().unwrap_or("This is how it will look")) {
+                self.changed();
+            }
+        });
+        let Some(a) = asked else { return };
+        let it = self.rows[i].item.clone();
+        match a {
+            Asked::Remove(n) => drop(self.rows[i].slots.remove(n)),
+            Asked::Another(n) => {
+                let all = self.rows[i].subs.clone();
+                let s = &mut self.rows[i].slots[n];
+                if let State::Got(g) = &s.state {
+                    s.not.push(g.pick.sub.id.clone());
+                }
+                let s = s.clone();
+                self.start(Lane::Subs);
+                self.work.another_sub(id, n, it, s, all, self.st.clone());
+            }
+            Asked::Get(sub) => {
+                self.start(Lane::Subs);
+                self.work.get_sub(id, it, sub, self.st.clone());
+            }
+            Asked::Adjust(file, t, first) => {
+                self.start(Lane::Subs);
+                self.work.adjust_sub(id, it.path.clone(), file, t, first, self.st.subtitle_look.clone());
+            }
+        }
+    }
+
+    pub fn slots_came(&mut self, id: Id, all: Vec<Sub>, slots: Vec<Slot>) {
+        if let Some(i) = self.at(id) {
+            let r = &mut self.rows[i];
+            // What a person asked for by hand stays until it is saved.
+            let own: Vec<Slot> = r.slots.drain(..).filter(|s| s.another && matches!(s.state, State::Got(_))).collect();
+            r.slots = slots;
+            r.slots.extend(own);
+            r.subs = all;
+            r.sub_note = None;
+            r.saved_asked = false;
+            r.saved = None;
+        }
+    }
+}
+
+fn told(s: &Sub) -> String {
+    let n = if s.downloads > 0 { format!(", downloaded {} times", crate::bars::thousands(s.downloads as usize)) } else { String::new() };
+    format!("{}\nFrom {}{n}", s.release, s.source.label())
+}
+
+fn marks(ui: &mut Ui, s: &Sub, k: &Colors) {
+    for (on, t, c) in [(s.exact, "for this file", k.good), (s.machine, "by a program", k.warn), (s.hearing_impaired, "SDH", k.dim), (s.forced, "foreign parts", k.dim)] {
+        if on {
+            badge(ui, t, c);
+        }
+    }
+}
+
+fn boxed(ui: &mut Ui, c: Color32, add: impl FnOnce(&mut Ui)) {
+    let k = colors(ui);
+    Frame::new().stroke(Stroke::new(1.0, c)).corner_radius(6).inner_margin(Margin::symmetric(8, 6)).show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        add(ui);
+    });
+    ui.add_space(3.0);
+}
+
+fn card(ui: &mut Ui, n: usize, s: &mut Slot, all: &[Sub], free: bool, k: &Colors) -> Option<Asked> {
+    let mut asked = None;
+    let title = |ui: &mut Ui, s: &Slot| drop(ui.label(RichText::new(s.want.label()).font(bold(13.0))));
+    match &s.state {
+        State::Has(p) => boxed(ui, k.line, |ui| {
+            title(ui, s);
+            note(ui, &format!("There already, {}.", p.label()));
+        }),
+        State::Saved(p) => boxed(ui, k.good, |ui| {
+            title(ui, s);
+            note(ui, &format!("Saved {}.", p.label()));
+        }),
+        State::Missing(why) => boxed(ui, k.warn, |ui| {
+            title(ui, s);
+            note(ui, why);
+        }),
+        State::Got(g) => {
+            let g = g.clone();
+            let good = g.doubts.is_empty() && g.pick.sure;
+            boxed(ui, if s.take { k.good } else { k.warn }, |ui| {
+                ui.horizontal(|ui| {
+                    title(ui, s);
+                    marks(ui, &g.pick.sub, k);
+                });
+                ui.colored_label(if good { k.good } else { k.warn }, RichText::new(g.pick.why).size(12.0));
+                for d in &g.doubts {
+                    ui.colored_label(k.warn, RichText::new(d).size(12.0));
+                }
+                cut(ui, RichText::new(format!("{} · {}", g.pick.sub.source.label(), g.pick.sub.release)).size(11.5).color(k.dim)).on_hover_text(told(&g.pick.sub));
+                Frame::new().fill(k.bg).corner_radius(4).inner_margin(Margin::symmetric(6, 4)).show(ui, |ui| {
+                    (ui.spacing_mut().interact_size.y, ui.spacing_mut().item_spacing.y) = (14.0, 2.0);
+                    ScrollArea::vertical().id_salt("read").max_height(112.0).auto_shrink([false, true]).show_rows(ui, 16.0, g.lines.len(), |ui, r| {
+                        for l in &g.lines[r] {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(clock(l.at * s.timing.rate + s.timing.offset)).monospace().size(11.0).color(k.faint));
+                                cut(ui, RichText::new(&l.text).size(12.0)).on_hover_text(&l.text);
+                            });
+                        }
+                    });
+                });
+                timing(ui, &mut s.timing);
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut s.take, "Save this one");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if s.another {
+                            if ui.button("Leave it out").clicked() {
+                                asked = Some(Asked::Remove(n));
+                            }
+                            return;
+                        }
+                        let more = all.iter().any(|x| x.language == s.want.language && x.id != g.pick.sub.id && !s.not.contains(&x.id));
+                        if ui.add_enabled(free && more, egui::Button::new("Try another")).on_disabled_hover_text("There is no other in this language").clicked() {
+                            asked = Some(Asked::Another(n));
+                        }
+                    });
+                });
+            });
+        }
+    }
+    asked
+}
+
+fn saved_card(ui: &mut Ui, now: &mut Saved, was: &Saved, free: bool) -> Option<Asked> {
+    let mut asked = None;
+    let k = colors(ui);
+    boxed(ui, k.line, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(Want { language: now.language.clone(), kind: now.kind }.label()).font(bold(12.5)));
+            cut(ui, RichText::new(now.file.trim_start_matches("subtitles/")).size(11.0).color(k.faint));
+        });
+        timing(ui, &mut now.timing);
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut now.default, "Show this one first").on_hover_text("When there are several in this language");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.add_enabled(free, egui::Button::new(if now == was { "Give it the look below" } else { "Save changes" })).clicked() {
+                    asked = Some(Asked::Adjust(now.file.clone(), now.timing, now.default));
+                }
+            });
+        });
+    });
+    asked
+}

@@ -79,7 +79,7 @@ impl App {
             let mut hit = false;
             callout(ui, c, |ui| {
                 note(ui, &says);
-                hit = again && ui.button("Save the details again").clicked();
+                hit = again && ui.button("Save the info again").clicked();
             });
             if hit && !self.is_busy(Lane::Other) {
                 let (id, it) = (self.rows[i].id, self.rows[i].item.clone());
@@ -204,7 +204,7 @@ impl App {
                     self.open_names(i);
                 }
             }
-            if ui.add_enabled(!self.held_up(), egui::Button::new("Extract…")).on_hover_text("Subtitles, chapters, covers, fonts, sound tracks and tags that are inside, saved as files").clicked() {
+            if ui.add_enabled(!self.held_up(), egui::Button::new("Copy parts out…")).on_hover_text("Subtitles, chapters, covers, fonts, sound tracks and tags that are inside, saved as files").clicked() {
                 self.look_inside(false);
             }
         });
@@ -381,7 +381,7 @@ impl App {
         if self.laid != Shape::Titles && !self.is_listed(i) {
             self.chosen_card(ui, i);
         }
-        head(ui, "Look for another");
+        head(ui, "Wrong title? Search again");
         let free = !self.is_busy(Lane::Other) && !self.is_busy(Lane::Match) && !self.held_up();
         ui.horizontal(|ui| {
             let r = ui.add(edit(&mut self.form.search).hint_text("Title").desired_width(ui.available_width() - 66.0));
@@ -448,54 +448,13 @@ impl App {
         }
     }
 
-    fn side_subs(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
-        head(ui, "Found online");
-        let r = &self.rows[i];
-        if r.subs.is_empty() {
-            note(ui, match &r.sub_note {
-                Some(Err(e)) => e,
-                _ => "Press “Only look” to see what there is for this file.",
-            });
-            return;
-        }
-        let free = !self.held_up();
-        let mut get = None;
-        for (n, s) in r.subs.iter().enumerate().take(60) {
-            let odd = r.sub_odd.as_ref() == Some(&s.id);
-            ui.push_id(n, |ui| {
-                ui.horizontal(|ui| {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add_enabled(free, egui::Button::new(if odd { "Get anyway" } else { "Get" })).clicked() {
-                            get = Some((s.clone(), odd));
-                        }
-                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            badge(ui, &s.language.to_uppercase(), if odd { k.warn } else { k.info });
-                            badge(ui, s.source.label(), k.dim);
-                            for (on, t, c) in [(s.exact, "exact", k.good), (s.machine, "by machine", k.warn), (s.hearing_impaired, "HI", k.dim), (s.forced, "forced", k.dim)] {
-                                if on {
-                                    badge(ui, t, c);
-                                }
-                            }
-                            cut(ui, RichText::new(&s.release).size(11.5)).on_hover_text(format!("{}\nFrom {}{}", s.release, s.source.label(), if s.downloads > 0 { format!(", {} downloads", s.downloads) } else { String::new() }));
-                        });
-                    });
-                });
-            });
-        }
-        if let Some((s, anyway)) = get {
-            let (id, it) = (r.id, r.item.clone());
-            self.start(Lane::Subs);
-            self.work.get_sub(id, it, s, self.st.clone(), self.st.metadata, anyway);
-        }
-    }
-
     fn side_chapters(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
         head(ui, "Chapter lists");
         let r = &mut self.rows[i];
         if r.sets.is_empty() {
             note(ui, match &r.set_note {
                 Some(Err(e)) => e,
-                _ => "Press “Only look” to see what this file has, what lies beside it, and what is online.",
+                _ => "Press “Search first” to see what this file has, what lies beside it, and what is online.",
             });
             return;
         }

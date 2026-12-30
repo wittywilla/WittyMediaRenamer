@@ -31,9 +31,9 @@ pub fn word(r: &Row) -> &'static str {
         Stand::Doubt => "Odd data",
         Stand::Blocked if r.clash.is_some() => "Name taken",
         Stand::Blocked => "No name",
-        Stand::Choose => "Which title?",
-        Stand::Looking => "Looking up",
-        Stand::Read => "Not looked up",
+        Stand::Choose => "Which one?",
+        Stand::Looking => "Searching",
+        Stand::Read => "A guess",
         Stand::Ready => "Ready",
         Stand::Right => "Right already",
         Stand::Done => "Renamed",
@@ -180,7 +180,7 @@ impl App {
     }
 
     /// Its page: in the preferences the list is seen as it is while renaming.
-    fn listed(&self) -> Tab {
+    pub fn listed(&self) -> Tab {
         if self.tab == Tab::Prefs { Tab::Rename } else { self.tab }
     }
 
@@ -298,6 +298,8 @@ impl App {
             Tab::Rename => match stand {
                 Stand::Right => drop(lay(mid, text(ui, &row.name, names, faint, room), faint)),
                 Stand::Ready | Stand::Read | Stand::Done if !row.shown.is_empty() => {
+                    // A name that is only guessed is fainter than one that was looked for.
+                    let fade = if stand == Stand::Read { k.dim } else { fade };
                     let s = row.shown.replace('\\', "/");
                     let at = s.rfind('/').map_or(0, |i| i + 1);
                     // The name itself is what is read: folders give way first.
@@ -399,7 +401,7 @@ impl App {
         if ui.add_enabled(free, egui::Button::new(if many > 1 { format!("Look up {many} files") } else { "Look it up".into() })).clicked() {
             self.look_up(false);
         }
-        if ui.add_enabled(free, egui::Button::new("Extract what is inside…")).clicked() {
+        if ui.add_enabled(free, egui::Button::new("Copy parts out of the video…")).clicked() {
             self.look_inside(false);
         }
         if self.rows.iter().any(|r| ids.contains(&r.id) && !r.doubts.is_empty() && !r.allowed) && ui.button("Use the odd data anyway").clicked() {

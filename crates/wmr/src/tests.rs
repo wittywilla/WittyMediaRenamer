@@ -214,6 +214,8 @@ fn asks_before_converting() {
     let a = app(&mut h);
     a.tab = Tab::Convert;
     a.preset = a.presets.iter().position(|p| p.engine == wmr_core::convert::Engine::FFmpeg).unwrap();
+    // The bar under the list is lower on this page: it settles in a second step.
+    h.step();
     h.step();
     h.get_by_label("Convert 2 files").click();
     h.step();
@@ -223,7 +225,7 @@ fn asks_before_converting() {
     h.get_by_label("JA 2").click();
     h.step();
     h.step();
-    h.get_by_label("Take out 2 and convert").click();
+    h.get_by_label("Copy out 2 and convert").click();
     h.step();
     until(&mut h, "converted", |a| a.settled() && a.rows.iter().all(|r| r.conv == Some(Ok(1.0))));
     assert_eq!(app(&mut h).problems, Vec::<String>::new());

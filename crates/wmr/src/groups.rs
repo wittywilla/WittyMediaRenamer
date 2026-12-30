@@ -422,9 +422,6 @@ impl App {
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             self.find_box(ui, 120.0);
-            if self.tab == Tab::Rename {
-                self.look_button(ui);
-            }
             const SORTS: [(Sort, &str); 6] =
                 [(Sort::Added, "As added"), (Sort::Name, "Old name"), (Sort::New, "New name"), (Sort::Stand, "State"), (Sort::Kind, "Kind"), (Sort::Size, "Size")];
             let mut by = self.sort.0;

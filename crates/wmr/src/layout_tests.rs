@@ -46,6 +46,7 @@ fn every_page(l: Layout, tag: &str) {
                 r.doubts = bad.clone();
             }
         }
+        crate::guide_tests::some_subtitles(a);
         a.plan();
         let at = a.view.iter().position(|i| a.rows[*i].name.contains("e02")).unwrap();
         a.pick(at, false, false);
@@ -401,7 +402,7 @@ fn a_renamed_file_is_shown_by_its_new_name() {
             h.render().unwrap().save(format!("{o}/lacks-{l:?}.png")).unwrap();
         }
         std::fs::remove_dir_all(&block).unwrap();
-        h.get_by_label("Save the details again").click();
+        h.get_by_label("Save the info again").click();
         h.step();
         until(&mut h, "saved", |a| a.rows[i].lacks.is_none());
         assert!(block.is_file() && !app(&mut h).has_problems());

@@ -6,6 +6,9 @@ mod auto_tests;
 mod bars;
 mod cli;
 mod groups;
+mod guide;
+#[cfg(test)]
+mod guide_tests;
 mod inside;
 mod keys;
 mod layout;
@@ -16,6 +19,7 @@ mod results;
 #[cfg(all(test, debug_assertions))]
 mod results_tests;
 mod side;
+mod subs_page;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(test)]

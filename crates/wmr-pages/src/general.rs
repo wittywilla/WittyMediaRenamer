@@ -178,7 +178,7 @@ pub fn other_names(ui: &mut Ui, cx: &mut Cx<'_>) {
 }
 
 pub fn details(ui: &mut Ui, cx: &mut Cx<'_>) {
-    section(ui, "Details beside each file");
+    section(ui, "Save info for");
     spot(ui, "Details files", |ui| {
         for m in Mode::ALL {
             ui.spacing_mut().interact_size.y = 20.0;
@@ -195,11 +195,11 @@ pub fn details(ui: &mut Ui, cx: &mut Cx<'_>) {
     spot(ui, "Everything found", |ui| {
         ui.add_enabled_ui(cx.st.metadata != Mode::None, |ui| {
             let mut all = cx.st.everything();
-            if tick(ui, &mut all, "Include everything found") {
+            if tick(ui, &mut all, "Logos and other names") {
                 cx.st.set_everything(all);
                 cx.changed();
             }
-            note(ui, "Also logos of networks and studios, titles in every language, and what each service calls it. Kept in Witty files.");
+            note(ui, "Networks and studios with their logos, titles in every language, and what each service calls it. Kept inside the .wittyinfo file.");
         });
     });
     spot(ui, "Pictures", |ui| {
@@ -218,17 +218,40 @@ pub fn details(ui: &mut Ui, cx: &mut Cx<'_>) {
     });
 }
 
+/// The languages and types of subtitles that every video should have. Gives whether they changed.
+pub fn subtitle_wants(ui: &mut Ui, st: &mut wmr_core::settings::Settings) -> bool {
+    use wmr_core::submatch::Type;
+    note(ui, "Every video gets a subtitle in each of these languages:");
+    let mut hit = chips(ui, &mut st.subtitle_languages, "Add a subtitle language", "");
+    note(ui, "And of each of these types:");
+    let mut types: Vec<Type> = Type::ALL.into_iter().filter(|t| st.subtitle_wants().iter().any(|w| w.kind == *t)).collect();
+    if types.is_empty() {
+        types = if st.subtitle_types.is_empty() { vec![Type::Full] } else { st.subtitle_types.clone() };
+    }
+    for t in Type::ALL {
+        let mut on = types.contains(&t);
+        if tick(ui, &mut on, t.label()) {
+            types.retain(|x| *x != t);
+            if on {
+                types.push(t);
+            }
+            types.sort();
+            // One there has to be.
+            if !types.is_empty() {
+                st.hearing_impaired = types.contains(&Type::Sdh) && !types.contains(&Type::Full);
+                st.subtitle_types = types.clone();
+                hit = true;
+            }
+        }
+        note(ui, t.about());
+    }
+    hit
+}
+
 pub fn subtitles(ui: &mut Ui, cx: &mut Cx<'_>) {
     section(ui, "Subtitles");
     spot(ui, "Subtitle languages", |ui| {
-        field(ui, "Languages", |ui| {
-            if chips(ui, &mut cx.st.subtitle_languages, "Add a subtitle language", "") {
-                cx.changed();
-            }
-        });
-    });
-    spot(ui, "Hearing impaired", |ui| {
-        if tick(ui, &mut cx.st.hearing_impaired, "Prefer those for the hearing impaired") {
+        if subtitle_wants(ui, cx.st) {
             cx.changed();
         }
     });

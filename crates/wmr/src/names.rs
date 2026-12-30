@@ -162,7 +162,7 @@ fn company_rows(ui: &mut Ui, list: &mut Vec<Company>, logos: &Logos) {
                             note(ui, "1. Find the logo there and open its page.");
                             ui.hyperlink_to("Search Wikimedia Commons", format!("https://commons.wikimedia.org/w/index.php?ns6=1&search={find}"));
                             note(ui, "2. Copy that page's address and paste it here.");
-                            let id = ui.id().with("commons");
+                            let id = ui.scope_id().with("commons");
                             let mut t = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_default();
                             let r = ui.add(edit(&mut t).hint_text("https://commons.wikimedia.org/wiki/File:…").desired_width(310.0));
                             named(&r, "Address of the logo's page");

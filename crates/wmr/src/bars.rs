@@ -7,7 +7,7 @@ use wmr_core::model::Kind;
 use wmr_core::rename::Action;
 use wmr_core::settings::Layout as Shape;
 use wmr_ui::theme::{Icon, bold, colors, font, icon, logo};
-use wmr_ui::widgets::{edit, named, cut, icon_button, icon_text, note, primary, segmented};
+use wmr_ui::widgets::{edit, named, cut, icon_button, icon_text, note, primary};
 
 use crate::app::{App, Filter, Tab};
 use crate::work::Lane;
@@ -74,15 +74,6 @@ impl App {
         named(&r, "Kind of what is added");
     }
 
-    pub fn look_button(&mut self, ui: &mut Ui) {
-        let n = self.counts.unasked;
-        let on = n > 0 && !self.is_busy(Lane::Match) && !self.held_up();
-        let key = crate::keys::written(ui.ctx(), egui::Modifiers::COMMAND, Key::L);
-        if ui.add_enabled(on, egui::Button::new("Look up titles")).on_hover_text(format!("{} not looked up yet  {key}", files(n))).clicked() {
-            self.look_up(true);
-        }
-    }
-
     pub fn find_box(&mut self, ui: &mut Ui, w: f32) {
         let r = ui.add(edit(&mut self.find).hint_text("Find").desired_width(w));
         if std::mem::take(&mut self.focus_find) {
@@ -111,9 +102,6 @@ impl App {
             if self.rows.is_empty() {
                 return;
             }
-            if self.tab == Tab::Rename {
-                self.look_button(ui);
-            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 self.find_box(ui, 120.0);
                 self.kind_filter(ui);
@@ -133,38 +121,19 @@ impl App {
 
     /// The choice of details, the same on every job.
     fn details(&mut self, ui: &mut Ui) {
-        ui.colored_label(colors(ui).dim, "Details");
-        self.details_pick(ui, false);
+        ui.colored_label(colors(ui).dim, "Save info for");
+        self.save_for(ui, 200.0);
         self.details_ticks(ui);
-    }
-
-    fn details_pick(&mut self, ui: &mut Ui, short: bool) {
-        let all = [(Mode::Witty, "Witty"), (Mode::Standard, "Standard"), (Mode::Both, "Both"), (Mode::None, "None")].map(|(m, l)| (m, l, m.about()));
-        let was = self.st.metadata;
-        if short {
-            let now = all.iter().find(|a| a.0 == was).map_or("", |a| a.1);
-            let r = egui::ComboBox::from_id_salt("details").width(80.0).selected_text(now).show_ui(ui, |ui| {
-                for (m, name, about) in all {
-                    ui.selectable_value(&mut self.st.metadata, m, name).on_hover_text(about);
-                }
-            });
-            named(&r.response, "Details beside each file");
-        } else {
-            segmented(ui, &mut self.st.metadata, &all);
-        }
-        if was != self.st.metadata {
-            self.changed();
-        }
     }
 
     fn details_ticks(&mut self, ui: &mut Ui) {
         ui.add_enabled_ui(self.st.metadata != Mode::None, |ui| {
-            if ui.checkbox(&mut self.st.artwork, "Pictures").on_hover_text("Posters and other pictures: inside the Witty files, or as files of their own beside the video with Standard").changed() {
+            if ui.checkbox(&mut self.st.artwork, "Pictures").on_hover_text("Posters and other pictures: inside the .wittyinfo file, or as files of their own for other servers").changed() {
                 self.changed();
             }
             let mut all = self.st.everything();
-            let about = "Put all that is found in the files: also logos of networks and studios, titles in every language, and what each service calls it. For titles looked up from now on";
-            if ui.checkbox(&mut all, "Everything").on_hover_text(about).changed() {
+            let about = "Networks and studios with their logos, titles in every language, and what each service calls it. Kept inside the .wittyinfo file, for titles searched from now on";
+            if ui.checkbox(&mut all, "Logos and other names").on_hover_text(about).changed() {
                 self.st.set_everything(all);
                 self.changed();
             }
@@ -285,6 +254,7 @@ impl App {
         let k = colors(ui);
         let (name, on, left) = self.rename_words();
         if self.laid == Shape::Workbench {
+            self.save_line(ui);
             ui.horizontal(|ui| {
                 ui.colored_label(k.dim, "Names for");
                 self.style_pick(ui);
@@ -309,6 +279,14 @@ impl App {
         }
         // One large button at the end, with what it will take under it.
         let wide = self.laid == Shape::Wide;
+        if wide {
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                self.save_line(ui);
+            });
+        } else {
+            self.save_line(ui);
+        }
         let mut under = Vec::new();
         if left > 0 {
             under.push(format!("{} held back", thousands(left)));
@@ -348,7 +326,7 @@ impl App {
         // Under a name there is room only for what is chosen most: the rest is in the preferences.
         // A folder's own name takes more room than "The same folder".
         let room = rest.width() - if self.st.output.trim().is_empty() { 0.0 } else { 70.0 };
-        let (short, tight, least) = (room < 1030.0, room < 835.0, room < 730.0);
+        let (short, tight, least) = (room < 1060.0, room < 900.0, room < 800.0);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing = vec2(10.0, 2.0);
             let part = |ui: &mut Ui, name: &str, add: &mut dyn FnMut(&mut Ui)| {
@@ -362,12 +340,14 @@ impl App {
             };
             part(ui, "Names for", &mut |ui| self.style_pick(ui));
             part(ui, "Into", &mut |ui| self.folder_pick(ui, false, if least { 15 } else { 22 }));
-            part(ui, "How", &mut |ui| self.action_pick(ui));
+            if !least {
+                part(ui, "How", &mut |ui| self.action_pick(ui));
+            }
             if !least {
                 part(ui, "Keep", &mut |ui| self.format_tick(ui));
             }
-            part(ui, "Details beside each file", &mut |ui| {
-                self.details_pick(ui, short);
+            part(ui, "Save info for", &mut |ui| {
+                self.save_for(ui, if short { 130.0 } else { 200.0 });
                 if tight {
                     // Stays open while more than one is ticked.
                     let m = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
@@ -376,9 +356,10 @@ impl App {
                         if least {
                             ui.separator();
                             self.format_tick(ui);
+                            self.action_pick(ui);
                         }
                     });
-                    named(&r.0, "More to keep beside each file");
+                    named(&r.0, "More to save");
                 } else {
                     self.details_ticks(ui);
                 }
@@ -386,55 +367,8 @@ impl App {
         });
     }
 
-    fn many(&self) -> usize {
+    pub fn many(&self) -> usize {
         if self.sel.len() > 1 { self.sel.len() } else { self.counts.ticked }
-    }
-
-    fn subs_bar(&mut self, ui: &mut Ui) {
-        let go = std::mem::take(&mut self.go_now);
-        let k = colors(ui);
-        let (n, free) = (self.many(), !self.held_up());
-        ui.horizontal(|ui| {
-            ui.colored_label(k.dim, "Languages");
-            let id = ui.scope_id().with("langs");
-            let mut s = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| self.st.subtitle_languages.join(", "));
-            if ui.add(edit(&mut s).desired_width(110.0)).on_hover_text("Two letters each, the first wanted most: en, es, ja").changed() {
-                self.st.subtitle_languages = s.split(|c: char| !c.is_ascii_alphabetic()).filter(|l| l.len() == 2).map(str::to_lowercase).collect();
-                self.changed();
-            }
-            ui.data_mut(|d| d.insert_temp(id, s));
-            if ui.checkbox(&mut self.st.hearing_impaired, "For the hard of hearing").changed() {
-                self.changed();
-            }
-            ui.separator();
-            for (pair, name, about) in [
-                (false, "Take out of the video", "Saves the text tracks inside a video as files"),
-                (true, "Pair those nearby", "Gives loose subtitle files in the folder the name of their video"),
-            ] {
-                if ui.add_enabled(free && n > 0, egui::Button::new(name)).on_hover_text(about).clicked() {
-                    let list = self.chosen();
-                    self.start(Lane::Subs);
-                    self.work.local_subs(list, self.st.clone(), pair);
-                }
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.set_min_height(30.0);
-            self.details(ui);
-            let place = wmr_core::subs::Kept::with(self.st.metadata).label();
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let on = free && n > 0 && !self.st.subtitle_languages.is_empty();
-                for (get, name) in [(true, format!("Get subtitles for {}", files(n))), (false, "Only look".into())] {
-                    let hit = if get { primary(ui, &name, on) } else { ui.add_enabled(on, egui::Button::new(name).min_size(vec2(0.0, 26.0))) };
-                    if hit.clicked() || (get && go && on) {
-                        let list = self.chosen();
-                        self.start(Lane::Subs);
-                        self.work.find_subs(list, self.st.clone(), get, self.st.metadata);
-                    }
-                }
-                cut(ui, RichText::new(format!("Saved {place}")).size(11.5).color(k.dim));
-            });
-        });
     }
 
     fn chapters_bar(&mut self, ui: &mut Ui) {
@@ -442,9 +376,9 @@ impl App {
         let k = colors(ui);
         let (n, free) = (self.many(), !self.held_up());
         ui.horizontal(|ui| {
-            ui.colored_label(k.dim, "Save into");
-            ui.checkbox(&mut self.into.0, ".wittyinfo").on_hover_text("Chapters and the parts to skip, for WittyMediaServer. The video isn't touched");
-            ui.checkbox(&mut self.into.1, "The video itself").on_hover_text("For every other player. The video is copied into a new file with the chapters, which then takes its place");
+            ui.colored_label(k.dim, "Save them");
+            ui.checkbox(&mut self.into.0, "Inside the .wittyinfo file").on_hover_text("Chapters and the parts to skip, for WittyMediaServer. The video isn't touched");
+            ui.checkbox(&mut self.into.1, "In the video itself").on_hover_text("For every other player. The video is copied into a new file with the chapters, which then takes its place");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let on = free && n > 0;
                 let can = on && (self.into.0 || self.into.1);
@@ -456,13 +390,14 @@ impl App {
                     self.start(Lane::Chapters);
                     self.work.find_chapters(list, self.st.clone(), Some(self.into));
                 }
-                if ui.add_enabled(on, egui::Button::new("Only look").min_size(vec2(0.0, 26.0))).clicked() {
+                if ui.add_enabled(on, egui::Button::new("Search first").min_size(vec2(0.0, 26.0))).clicked() {
                     let list = self.chosen();
                     self.start(Lane::Chapters);
                     self.work.find_chapters(list, self.st.clone(), None);
                 }
             });
         });
+        self.save_line(ui);
     }
 
     fn convert_bar(&mut self, ui: &mut Ui) {
@@ -511,7 +446,7 @@ impl App {
                 if primary(ui, &format!("Convert {}", files(n)), can).on_hover_text("Makes new files. The old ones stay").on_disabled_hover_text(if waits { "First say what becomes of the files that are held back" } else { "Nothing to convert, or something else is running" }).clicked() || (go && can) {
                     self.look_inside(true);
                 }
-                if ui.add_enabled(free && n > 0, egui::Button::new("Extract…").min_size(vec2(0.0, 26.0))).on_hover_text("Subtitles, chapters, covers, fonts, sound tracks and tags, saved as files. Nothing is converted").clicked() {
+                if ui.add_enabled(free && n > 0, egui::Button::new("Copy parts out…").min_size(vec2(0.0, 26.0))).on_hover_text("Subtitles, chapters, covers, fonts, sound tracks and tags, saved as files. Nothing is converted").clicked() {
                     self.look_inside(false);
                 }
                 if ui.available_width() > 90.0 {
