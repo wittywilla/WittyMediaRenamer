@@ -262,9 +262,9 @@ impl App {
                 let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
                 icon(ui.painter(), r, Icon::Warn, k.warn);
             }
-            ui.label(RichText::new("What will happen:").font(bold(12.0)).color(k.dim));
+            
             let s = self.will_save();
-            cut(ui, RichText::new(&s).size(13.0).color(if warn { k.warn } else { k.text })).on_hover_text(&s);
+            cut(ui, RichText::new(&s).font(bold(14.0)).color(if warn { k.warn } else { k.text })).on_hover_text(&s);
         });
     }
 

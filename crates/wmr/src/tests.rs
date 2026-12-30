@@ -201,6 +201,27 @@ fn every_screen() {
     let mut h = harness(vec2(1280.0, 800.0), false, vec![d.path().join("nothing")]);
     h.step();
     shot(&mut h, "empty");
+    for (size, light, tag) in [(vec2(1280.0, 2900.0), false, "dark"), (vec2(900.0, 2900.0), true, "light")] {
+        let mut h = harness(size, light, vec![d.path().join("nothing")]);
+        h.step();
+        h.get_by_label("Tell me more").click();
+        h.step();
+        h.step();
+        shot(&mut h, &format!("learn-{tag}"));
+        h.get_by_label("Back").click();
+        h.step();
+        h.step();
+        h.get_by_label("Tell me more");
+    }
+    for (size, light, tag) in [(vec2(1280.0, 800.0), true, "light"), (vec2(900.0, 560.0), false, "small")] {
+        for (tab, name) in [(Tab::Rename, "names"), (Tab::Subtitles, "subs"), (Tab::Chapters, "marks"), (Tab::Convert, "smaller")] {
+            let mut h = harness(size, light, vec![d.path().join("nothing")]);
+            app(&mut h).tab = tab;
+            h.step();
+            h.step();
+            shot(&mut h, &format!("start-{name}-{tag}"));
+        }
+    }
 }
 
 /// The window comes before a conversion, takes out what is ticked, and only then converts.
