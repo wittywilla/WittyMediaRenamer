@@ -297,6 +297,10 @@ pub struct App {
     pub inside: Option<crate::inside::Inside>,
     pub names: Option<crate::names::NamesWindow>,
     pub setup: Option<Setup>,
+    /// The rest of a run, after the names.
+    pub run: Option<crate::run::Run>,
+    /// Files came that are to be searched for.
+    pub fresh: bool,
     /// Names that are only guesses are renamed too.
     pub guesses_too: bool,
     /// Jobs take the selected files instead of the ticked ones.
@@ -387,6 +391,8 @@ impl App {
             names: None,
             setup,
             tour: None,
+            run: None,
+            fresh: false,
             guesses_too: false,
             only_sel: false,
             sure: false,
@@ -564,6 +570,7 @@ impl App {
                     let id = self.next;
                     self.next += 1;
                     self.rows.push(Row { id, name: it.name(), item: Arc::new(it), ..Row::default() });
+                    self.fresh |= self.st.search_added && id < crate::tools_page::FIRST;
                 }
                 self.plan();
             }
@@ -683,13 +690,23 @@ impl App {
                         self.held.insert(id.clone(), o.batch);
                     }
                     let undo = self.last.clone().filter(|l| *l == id);
-                    self.report = Some(crate::guide::Report { tab: Tab::Rename, good, head: said, more: more.into(), folder, undo: undo.clone() });
+                    let report = crate::guide::Report { tab: Tab::Rename, good, head: said, more: more.into(), folder, undo: undo.clone() };
+                    let now: std::collections::HashSet<&PathBuf> = o.moved.values().collect();
+                    let ids = self.rows.iter().filter(|r| now.contains(&r.item.path)).map(|r| r.id).collect();
+                    let report = self.go_on(report, ids);
+                    self.report = report;
                     if self.tab != Tab::Rename {
                         self.toast_undo(text, x == 0, undo);
                     }
                     self.plan();
                 }
             },
+            Msg::Beside(m) => {
+                if let Some(r) = &mut self.run {
+                    r.before = m;
+                }
+            }
+            Msg::Also(b) => drop(self.held.insert(b.id.clone(), *b)),
             Msg::Undone { id, back, failed, batch } => {
                 let to: HashMap<PathBuf, PathBuf> = back.into_iter().collect();
                 for r in &mut self.rows {
@@ -738,7 +755,10 @@ impl App {
                     self.rows[i].saved_asked = false;
                 }
             }
-            Msg::SubsDone { saved, failed, place, folder } => self.subs_done(saved, failed, place, folder),
+            Msg::SubsDone { saved, failed, place, folder } => match &mut self.run {
+                Some(r) => (r.saved, r.failed) = (saved, failed),
+                None => self.subs_done(saved, failed, place, folder),
+            },
             Msg::SavedSubs(id, v) => {
                 if let Some(i) = self.at(id) {
                     self.rows[i].saved = Some(v.into_iter().map(|s| (s.clone(), s)).collect());
@@ -868,6 +888,8 @@ impl App {
         if self.save_at.is_some_and(|t| t <= begin) {
             self.save_now();
         }
+        self.run_on();
+        self.search_new();
         if let Some(t) = self.plan_at {
             let free = ![Lane::Plan, Lane::Rename, Lane::Scan].iter().any(|l| self.is_busy(*l));
             if free && t <= begin {

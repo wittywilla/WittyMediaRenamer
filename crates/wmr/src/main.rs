@@ -16,6 +16,7 @@ mod logos;
 mod saves;
 mod names;
 mod results;
+mod run;
 #[cfg(all(test, debug_assertions))]
 mod results_tests;
 mod side;

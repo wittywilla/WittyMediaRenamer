@@ -65,6 +65,8 @@ pub enum Msg {
     Planned(Plan),
     Progress(Lane, String, f32),
     Renamed(Box<Result<Outcome, String>>),
+    Beside(HashMap<PathBuf, u32>),
+    Also(Box<Batch>),
     Undone { id: String, back: Vec<(PathBuf, PathBuf)>, failed: Vec<(Step, String)>, batch: Box<Batch> },
     /// All that was found for a file, and what was picked of it.
     Slots(Id, Vec<Sub>, Vec<Slot>),
@@ -412,6 +414,22 @@ impl Work {
             }
             t.say(Msg::Undone { id, back, failed, batch: Box::new(b) });
             log::doing("");
+        });
+    }
+
+    /// What is beside a batch's files before more is saved for them.
+    pub fn beside(&mut self, b: Batch) {
+        self.run(Lane::Rename, move |t| t.say(Msg::Beside(wmr_core::rename::beside(&b))));
+    }
+
+    /// What was saved since belongs to the batch, so that Undo takes it away too.
+    pub fn also_made(&mut self, mut b: Batch, before: HashMap<PathBuf, u32>, st: Settings) {
+        self.run(Lane::Rename, move |t| {
+            wmr_core::rename::also_made(&mut b, &before);
+            if st.keep_history && let Some(mut db) = crate::cli::history(&st) && let Err(e) = db.save(&b) {
+                log::failure("The history wasn't told what was saved after the names", &e);
+            }
+            t.say(Msg::Also(Box::new(b)));
         });
     }
 

@@ -267,6 +267,18 @@ impl App {
             let text = format!("Only the {} selected", thousands(self.sel.len()));
             wmr_ui::widgets::check(ui, &mut self.only_sel, text).on_hover_text("Otherwise every ticked file is used");
         }
+        if self.tab == Tab::Rename {
+            let free = !self.held_up();
+            let langs: Vec<String> = self.st.subtitle_languages.iter().map(|l| wmr_core::lang::name(l)).collect();
+            let tip = if langs.is_empty() { "Choose languages in Preferences first".to_owned() } else { format!("{}: found and saved right after the names, where a match is sure. The others wait for you on the Subtitles page", langs.join(", ")) };
+            let mut hit = ui.add_enabled_ui(free && !langs.is_empty(), |ui| wmr_ui::widgets::check(ui, &mut self.st.also_subtitles, "Subtitles too").on_hover_text(&tip).on_disabled_hover_text(&tip).changed()).inner;
+            let fit = self.chapters_fit();
+            let tip = if fit { "Intros, credits and chapters are saved inside the .wittyinfo file, where a list surely fits" } else { "Chapters are kept inside a .wittyinfo file: choose “Save info for WittyMediaServer” or “Both” first" };
+            hit |= ui.add_enabled_ui(free && fit, |ui| wmr_ui::widgets::check(ui, &mut self.st.also_chapters, "Chapters too").on_hover_text(tip).on_disabled_hover_text(tip).changed()).inner;
+            if hit {
+                self.changed();
+            }
+        }
         if self.tab == Tab::Rename && self.counts.guessed > 0 {
             let text = format!("Guesses too ({})", thousands(self.counts.guessed));
             wmr_ui::widgets::check(ui, &mut self.guesses_too, text).on_hover_text("Names made only from the old file name, without searching online. They may be wrong");

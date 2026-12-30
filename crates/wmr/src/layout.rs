@@ -698,6 +698,9 @@ impl App {
                         let name = if w > 0.0 { "Stop".to_owned() } else { format!("Stop: {s}") };
                         if icon_button(ui, Icon::Cross, &name).clicked() {
                             self.work.stop(l);
+                            if let Some(r) = &mut self.run {
+                                r.stopped = true;
+                            }
                         }
                         if w > 0.0 {
                             wmr_ui::widgets::progress(ui, f, &s, w);

@@ -142,6 +142,12 @@ pub struct Settings {
     pub pace: crate::pace::Choice,
     /// A person's own waits, by kind of place; the rest have [`crate::pace::Place::preset`].
     pub paces: BTreeMap<crate::pace::Place, crate::pace::Pace>,
+    /// Search for the titles of files as soon as they are added.
+    pub search_added: bool,
+    /// Subtitles are found and saved in the same run as the names, where a match is sure.
+    pub also_subtitles: bool,
+    /// The same for chapters.
+    pub also_chapters: bool,
     /// Offer a tutorial when a page is opened for the first time.
     pub tutorials: bool,
     /// These start by themselves then: chosen in the first run.
@@ -196,6 +202,9 @@ impl Default for Settings {
             sites: Vec::new(),
             pace: Default::default(),
             paces: BTreeMap::new(),
+            search_added: true,
+            also_subtitles: false,
+            also_chapters: false,
             tutorials: true,
             tutorials_wanted: Default::default(),
             tutorials_seen: Default::default(),

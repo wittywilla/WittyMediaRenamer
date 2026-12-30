@@ -271,12 +271,18 @@ impl App {
     }
 
     pub fn save_subs(&mut self) {
+        let rows = self.sub_rows();
+        self.save_subs_of(rows);
+    }
+
+    /// False when there was nothing to save.
+    pub fn save_subs_of(&mut self, rows: Vec<usize>) -> bool {
         if self.held_up() {
-            return;
+            return false;
         }
         let types = self.st.subtitle_wants();
         let mut jobs = Vec::new();
-        for i in self.sub_rows() {
+        for i in rows {
             let r = &self.rows[i];
             for (n, s) in r.slots.iter().enumerate().filter(|(_, s)| s.take) {
                 let State::Got(g) = &s.state else { continue };
@@ -287,11 +293,12 @@ impl App {
             }
         }
         if jobs.is_empty() {
-            return;
+            return false;
         }
         self.report = None;
         self.start(Lane::Subs);
         self.work.save_subs(jobs, self.st.clone(), self.st.metadata);
+        true
     }
 
     /// Goes to the next file with a subtitle that waits for a check.
