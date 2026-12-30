@@ -74,6 +74,10 @@ fn try_open(path: &Path) -> Result<Connection, rusqlite::Error> {
     if version == 0 {
         c.execute_batch(&format!("BEGIN IMMEDIATE; {TABLES} COMMIT;"))?;
     }
+    // Came later. Older versions leave it alone.
+    c.execute_batch(
+        "CREATE TABLE IF NOT EXISTS named(path TEXT PRIMARY KEY, folder TEXT NOT NULL, at INTEGER NOT NULL, said TEXT NOT NULL) WITHOUT ROWID;",
+    )?;
     Ok(c)
 }
 

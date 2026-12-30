@@ -23,7 +23,7 @@ fn from_a_flow_to_the_figures() {
     assert!(list.contains("Ready to add"), "{list}");
     run(&["flows", "add", "ready-container"]);
     assert!(try_it(&["flows", "add", "ready-container"]).is_err());
-    assert!(run(&["look", films]).contains("no flow is turned on"));
+    assert!(run(&["look", films]).contains("no recipe is turned on"));
     run(&["flows", "on", "ready-container"]);
     let said = run(&["look", films]);
     assert!(said.contains("1 of 1 files would be worked on"), "{said}");

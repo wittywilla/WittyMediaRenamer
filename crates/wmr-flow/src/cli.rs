@@ -12,14 +12,14 @@ use crate::health::{self, Depth};
 use crate::office::{Folder, Office, Output, Running};
 
 pub const HELP: &str = "\
-Automatic conversion. Nothing is converted until a flow is turned on and `run` is given.
+Automatic conversion. Nothing is converted until a recipe is turned on and `run` is given.
 
-  flows                            The flows you have, and the ready ones
-  flows add NAME                   Take over a ready flow, by its name or id
-  flows on|off|remove NAME
-  flows export FILE [NAME...]      Write flows to a file, to pass on
-  flows import FILE                Read flows someone passed on. They stay off until you turn them on
-  flows agree NAME                 Allow a flow's own FFmpeg options, after reading them
+  recipes                            The recipes you have, and the ready ones
+  recipes add NAME                   Take over a ready recipe, by its name or id
+  recipes on|off|remove NAME
+  recipes export FILE [NAME...]      Write recipes to a file, to pass on
+  recipes import FILE                Read recipes someone passed on. They stay off until you turn them on
+  recipes agree NAME                 Allow a recipe's own FFmpeg options, after reading them
 
   folders                          The watched folders
   folders add PATH [--replace DAYS | --into PATH] [--every MINUTES] [--settle SECONDS]
@@ -27,6 +27,7 @@ Automatic conversion. Nothing is converted until a flow is turned on and `run` i
   folders remove PATH
 
   look PATH...                     Say what would be done with each file, and why. Changes nothing
+  names [on|off]                   Name new files in watched folders that are surely known; list the rest
   add FILE...                      Put files in the queue
   run [--once]                     Watch and convert. With --once, until nothing is left to do
   pause | resume | stop            After this file | go on | at once
@@ -78,7 +79,7 @@ fn whole_path(s: &str) -> Result<PathBuf, String> {
 
 fn find<'a>(all: &'a mut [Flow], name: &str) -> Result<&'a mut Flow, String> {
     let hit = all.iter_mut().find(|f| f.id == name || f.name.eq_ignore_ascii_case(name));
-    hit.ok_or_else(|| format!("There is no flow called “{}”", printable(name)))
+    hit.ok_or_else(|| format!("There is no recipe called “{}”", printable(name)))
 }
 
 fn shown(p: &Path) -> String {
@@ -97,7 +98,8 @@ pub fn run(words: &[String], out: &mut dyn Write) -> Done {
     let mut w = rest.to_vec();
     match first.as_str() {
         "help" | "--help" | "-h" => out.write_all(HELP.as_bytes()).map_err(io),
-        "flows" => flows(&Office::open()?, w, out),
+        "names" => names(&Office::open()?, w, out),
+        "flows" | "recipes" => flows(&Office::open()?, w, out),
         "folders" => folders(&Office::open()?, w, out),
         "look" => look(&Office::open()?, &w, out),
         "add" => {
@@ -162,6 +164,22 @@ pub fn run(words: &[String], out: &mut dyn Write) -> Done {
     }
 }
 
+fn names(o: &Office, w: Vec<String>, out: &mut dyn Write) -> Done {
+    match w.first().map(String::as_str) {
+        Some(s @ ("on" | "off")) => o.set_names(s == "on")?,
+        Some(_) => return Err("names takes on or off".into()),
+        None => {}
+    }
+    say!(out, "New files in watched folders are {}", if o.names_on()? { "named" } else { "not named" });
+    for (p, _, _) in o.named(false, 50)? {
+        say!(out, "Named: {}", printable(&p.to_string_lossy()));
+    }
+    for (p, _, why) in o.named(true, 50)? {
+        say!(out, "Left: {}: {}", printable(&p.to_string_lossy()), printable(&why));
+    }
+    Ok(())
+}
+
 fn flows(o: &Office, mut w: Vec<String>, out: &mut dyn Write) -> Done {
     let mut all = o.flows()?;
     if w.is_empty() {
@@ -186,7 +204,7 @@ fn flows(o: &Office, mut w: Vec<String>, out: &mut dyn Write) -> Done {
             if all.iter().any(|x| x.id == f.id) {
                 return Err("You have this one already".into());
             }
-            say!(out, "“{}” was added. It is off: `flows on {}` turns it on", f.name, f.name);
+            say!(out, "“{}” was added. It is off: `recipes on {}` turns it on", f.name, f.name);
             all.push(f);
         }
         "on" => {
@@ -197,7 +215,7 @@ fn flows(o: &Office, mut w: Vec<String>, out: &mut dyn Write) -> Done {
                 say!(out, "Note: {x}.");
             }
             if f.own_options().is_some_and(|(k, _)| !agreed.contains(&k)) {
-                say!(out, "It does nothing until you allow its options with `flows agree {}`.", printable(&f.name));
+                say!(out, "It does nothing until you allow its options with `recipes agree {}`.", printable(&f.name));
             }
             say!(out, "“{}” is on", printable(&f.name));
         }
@@ -232,12 +250,12 @@ fn flows(o: &Office, mut w: Vec<String>, out: &mut dyn Write) -> Done {
             }
             let mut f = std::fs::File::create_new(&to).map_err(|e| format!("{}: {e}", printable(&to)))?;
             f.write_all(flow::export(&chosen).as_bytes()).map_err(io)?;
-            say!(out, "{} flows written to {}", chosen.len(), printable(&to));
+            say!(out, "{} recipes written to {}", chosen.len(), printable(&to));
             return Ok(());
         }
         "import" => {
             if std::fs::metadata(&name).map_err(io)?.len() > 1 << 20 {
-                return Err("This is far too large for a file of flows".into());
+                return Err("This is far too large for a file of recipes".into());
             }
             for f in flow::import(&std::fs::read_to_string(&name).map_err(io)?)? {
                 say!(out, "“{}” was added. It is off", f.name);
@@ -247,7 +265,7 @@ fn flows(o: &Office, mut w: Vec<String>, out: &mut dyn Write) -> Done {
                 all.push(f);
             }
         }
-        _ => return Err("flows takes add, on, off, remove, agree, export or import".into()),
+        _ => return Err("recipes takes add, on, off, remove, agree, export or import".into()),
     }
     o.set_flows(&all)
 }

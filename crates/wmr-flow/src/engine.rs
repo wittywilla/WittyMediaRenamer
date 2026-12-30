@@ -31,6 +31,8 @@ pub struct View {
     pub looking: (usize, usize),
     /// Something is wrong with the engine itself, such as FFmpeg missing.
     pub problem: Option<String>,
+    /// Why new files can't be named at the moment.
+    pub names: Option<String>,
 }
 
 #[derive(Default)]
@@ -38,6 +40,8 @@ struct Shared {
     stop: AtomicBool,
     folders: Mutex<HashMap<String, Watched>>,
     problem: Mutex<Option<String>>,
+    names: Mutex<Option<String>>,
+    named_now: AtomicBool,
     hurry: Mutex<Vec<Option<String>>>,
     looked: AtomicUsize,
     to_look: AtomicUsize,
@@ -79,6 +83,8 @@ impl Engine {
         self.threads.push(std::thread::spawn(move || finder(&o, &s)));
         let (o, s) = (self.office.clone(), self.shared.clone());
         self.threads.push(std::thread::spawn(move || manager(&o, &s)));
+        let (o, s) = (self.office.clone(), self.shared.clone());
+        self.threads.push(std::thread::spawn(move || namer(&o, &s)));
     }
 
     /// Ends what runs and waits for it. It goes on at the next start; a file that was halfway begins anew.
@@ -96,6 +102,7 @@ impl Engine {
     /// Looks through a folder now, or all of them.
     pub fn look_now(&self, folder: Option<&str>) {
         hold(&self.shared.hurry).push(folder.map(str::to_owned));
+        self.shared.named_now.store(true, Ordering::Relaxed);
     }
 
     /// Adds files a person chose. In the background, as each has to be read. What came of them is in the queue and in
@@ -119,6 +126,7 @@ impl Engine {
             folders: hold(&self.shared.folders).clone(),
             looking: (self.shared.looked.load(Ordering::Relaxed), self.shared.to_look.load(Ordering::Relaxed)),
             problem: hold(&self.shared.problem).clone(),
+            names: hold(&self.shared.names).clone(),
         }
     }
 
@@ -222,6 +230,24 @@ fn finder(o: &Office, s: &Shared) {
             *hold(&s.folders) = w.states();
         }
         nap(s, Duration::from_secs(1));
+    }
+}
+
+fn namer(o: &Office, s: &Shared) {
+    let mut n = crate::names::Namer::default();
+    while !s.stop.load(Ordering::Relaxed) {
+        if o.names_on().unwrap_or(false) {
+            if s.named_now.swap(false, Ordering::Relaxed) {
+                n.hurry();
+            }
+            let st = wmr_core::settings::Settings::load();
+            let mut db = if st.keep_history { wmr_core::record::Db::open().ok() } else { None };
+            if let Err(e) = n.round(o, &st, &crate::names::online, db.as_mut(), &s.stop) {
+                log::failure("New files couldn't be named", &e);
+            }
+            *hold(&s.names) = n.problem.clone();
+        }
+        nap(s, Duration::from_secs(2));
     }
 }
 

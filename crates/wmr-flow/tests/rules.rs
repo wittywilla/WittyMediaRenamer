@@ -79,7 +79,7 @@ fn says_why_in_one_sentence() {
     assert_eq!(d.why, "Left alone: “Mine” doesn't fit, as its bitrate of 3 Mbit/s isn't over 8");
     let d = decide(&film("hevc", 30.0), std::slice::from_ref(&mine), &shelf());
     assert_eq!(d.why, "Left alone: “Mine” doesn't fit, as it is HEVC, not H.264");
-    assert_eq!(decide(&f, &[], &shelf()).why, "Left alone: no flow is turned on");
+    assert_eq!(decide(&f, &[], &shelf()).why, "Left alone: no recipe is turned on");
     let off = Flow { on: false, ..mine };
     assert!(!decide(&f, &[off], &shelf()).acts());
 }

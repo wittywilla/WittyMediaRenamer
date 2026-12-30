@@ -15,6 +15,7 @@ pub mod flow;
 pub mod hand;
 pub mod health;
 pub mod hours;
+pub mod names;
 pub mod office;
 pub mod options;
 pub mod places;
