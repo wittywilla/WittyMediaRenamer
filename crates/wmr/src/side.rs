@@ -69,10 +69,21 @@ impl App {
             self.side_held(ui, i, k);
         }
         let r = &self.rows[i];
-        if !matches!(r.stand(), Stand::Ready | Stand::Right | Stand::Done | Stand::Read | Stand::Doubt) {
-            let (_, c) = crate::table::mark(r.stand(), k);
+        if r.lacks.is_some() || !matches!(r.stand(), Stand::Ready | Stand::Right | Stand::Done | Stand::Read | Stand::Doubt) {
+            let (_, c) = crate::table::mark(r, k);
             let says = r.says();
-            callout(ui, c, |ui| drop(note(ui, &says)));
+            let again = r.lacks.is_some() && r.stand() == Stand::Done && self.st.metadata != wmr_core::metadata::Mode::None;
+            let mut hit = false;
+            callout(ui, c, |ui| {
+                note(ui, &says);
+                hit = again && ui.button("Save the details again").clicked();
+            });
+            if hit && !self.is_busy(Lane::Other) {
+                let (id, it) = (self.rows[i].id, self.rows[i].item.clone());
+                let orders = it.found.as_ref().and_then(|f| self.orders.get(&job::show_key(f))).cloned().unwrap_or_default();
+                self.start(Lane::Other);
+                self.work.details_again(id, it, self.st.clone(), orders);
+            }
         }
     }
 

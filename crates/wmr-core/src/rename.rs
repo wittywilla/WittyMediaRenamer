@@ -285,7 +285,7 @@ fn copy(from: &Path, to: &Path, id: &str, moving: bool) -> io::Result<()> {
             }
             // The first is about to go: the copy must be on the disk itself, not on its way there.
             if moving && let Ok(f) = f {
-                f.sync_all()?;
+                crate::disk::to_disk(&f)?;
             }
         }
         place(&tmp, to)

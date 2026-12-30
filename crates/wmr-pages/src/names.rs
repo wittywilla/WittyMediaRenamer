@@ -2,13 +2,14 @@
 
 use std::collections::BTreeMap;
 
-use eframe::egui::{self, Align, ComboBox, Layout, RichText, ScrollArea, TextEdit, Ui, vec2};
+use eframe::egui::{self, Align, Layout, RichText, ScrollArea, Ui, vec2};
 use wmr_core::chars::{Chars, ODD, Way};
 use wmr_core::model::{Info, Kind};
-use wmr_core::template::{FIELDS, Style, keeping_format, pattern_for, render, render_with};
-use wmr_ui::theme::{Icon, colors};
-use wmr_ui::widgets::{cut, edit, icon_button, named, note, section};
+use wmr_core::template::{keeping_format, render_with};
+use wmr_ui::theme::{Icon, bold, colors};
+use wmr_ui::widgets::{cut, edit, icon_button, named, note};
 
+use crate::naming;
 use crate::parts::{Cx, cell, edged, spot, wide};
 
 const LABEL: f32 = 112.0;
@@ -104,7 +105,7 @@ fn sample(kind: Kind) -> (Info, &'static str) {
 }
 
 /// Everything filled in, so that only a mistake in the pattern itself is one.
-fn full(kind: Kind) -> Info {
+pub fn full(kind: Kind) -> Info {
     let s = || "A1".to_owned();
     Info {
         kind,
@@ -147,66 +148,125 @@ fn full(kind: Kind) -> Info {
 pub fn page(ui: &mut Ui, cx: &mut Cx<'_>) {
     spot(ui, "Naming style", |ui| {
         ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            let c = colors(ui).dim;
-            cell(ui, LABEL, |ui| ui.label(RichText::new("Names for").color(c)));
-            let was = cx.st.style;
-            let r = ComboBox::from_id_salt("style").width(190.0).selected_text(was.label()).show_ui(ui, |ui| {
-                for s in Style::ALL {
-                    ui.selectable_value(&mut cx.st.style, s, s.label());
-                }
-            });
-            named(&r.response, "Naming style");
-            if was != cx.st.style {
-                cx.changed();
-            }
-            if was != Style::Custom && ui.button("Change these patterns").clicked() {
-                // What was changed by hand before is kept.
-                for k in Kind::ALL {
-                    if !cx.st.patterns.contains_key(k.key()) {
-                        let p = was.pattern(k).to_owned();
-                        if p != Style::Witty.pattern(k) {
-                            cx.st.patterns.insert(k.key().into(), p.clone());
-                        }
-                        cx.held.drafts.insert(k, p);
-                    }
-                }
-                cx.st.style = Style::Custom;
-                cx.changed();
-            }
-        });
+        presets(ui, cx);
     });
-    spot(ui, "Video format", |ui| {
-        ui.horizontal(|ui| {
-            let c = colors(ui).dim;
-            cell(ui, LABEL, |ui| ui.label(RichText::new("Video format").color(c)));
-            if edged(ui, |ui| ui.checkbox(&mut cx.st.keep_format, "Keep it from the old name")).changed() {
-                cx.changed();
-            }
-            note(ui, "x264, x.265, HEVC, as the old name writes it. Added at the end.");
-        });
-    });
-    spot(ui, "Odd characters", |ui| odd(ui, cx));
-    ui.add_space(6.0);
+    ui.add_space(2.0);
     let size = ui.available_size();
-    let words = (size.x * 0.34).clamp(236.0, 420.0);
-    ui.horizontal_top(|ui| {
-        ui.allocate_ui_with_layout(vec2(size.x - words - 8.0, size.y), Layout::top_down(Align::Min), |ui| {
-            ui.set_width(size.x - words - 8.0);
-            ScrollArea::vertical().id_salt("patterns").auto_shrink(false).show(ui, |ui| {
-                ui.set_width(ui.available_width() - 12.0);
-                spot(ui, "Patterns", |ui| {
-                    for k in Kind::ALL {
-                        pattern(ui, cx, k);
+    let high = (size.y - 128.0).max(150.0);
+    let list = (size.x * 0.4).clamp(230.0, 440.0);
+    spot(ui, "Patterns", |ui| {
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(vec2(list, high), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(list);
+                ScrollArea::vertical().id_salt("kinds").auto_shrink(false).show(ui, |ui| kinds(ui, cx));
+            });
+            let w = (ui.available_width() - 4.0).max(200.0);
+            ui.allocate_ui_with_layout(vec2(w, high), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(w);
+                ScrollArea::vertical().id_salt("change").auto_shrink(false).show(ui, |ui| {
+                    ui.set_width(ui.available_width() - 12.0);
+                    let kind = cx.held.kind;
+                    ui.label(RichText::new(kind.label()).font(bold(14.0)));
+                    let (info, old) = sample(kind);
+                    if naming::editor(ui, cx.st, &mut cx.held.typed, &info, old, &full(kind)) {
+                        cx.changed();
                     }
                 });
             });
         });
-        ui.allocate_ui_with_layout(vec2(words, size.y), Layout::top_down(Align::Min), |ui| {
-            ui.set_width(words);
-            ScrollArea::vertical().id_salt("words").auto_shrink(false).show(ui, |ui| help(ui, cx));
+    });
+    ui.separator();
+    spot(ui, "Odd characters", |ui| odd(ui, cx));
+}
+
+/// Which preset is in use, and what can be done with it.
+fn presets(ui: &mut Ui, cx: &mut Cx<'_>) {
+    ui.horizontal(|ui| {
+        let c = colors(ui).dim;
+        ui.label(RichText::new("Preset").color(c));
+        if naming::preset_pick(ui, cx.st, 210.0, "Preset") {
+            cx.held.naming = None;
+            cx.changed();
+        }
+        if ui.button("Save as new…").clicked() {
+            cx.held.naming = Some((false, String::new(), None));
+        }
+        if cx.st.preset().is_some() {
+            if ui.button("Rename…").clicked() {
+                cx.held.naming = Some((true, cx.st.naming().to_owned(), None));
+            }
+            if ui.button("Delete").on_hover_text("Goes back to the preset it began as").clicked() {
+                cx.st.delete_preset();
+                cx.held.naming = None;
+                cx.changed();
+            }
+        }
+        ui.add_space(8.0);
+        spot(ui, "Video format", |ui| {
+            let r = edged(ui, |ui| ui.checkbox(&mut cx.st.keep_format, "Keep the video format"));
+            if r.on_hover_text("x264, x.265 or HEVC, as the old name writes it. Added at the end").changed() {
+                cx.changed();
+            }
         });
     });
+    if let Some((rename, name, wrong)) = &mut cx.held.naming {
+        let (mut go, mut stop) = (false, false);
+        ui.horizontal(|ui| {
+            ui.label(if *rename { "New name" } else { "Name of the new preset" });
+            let r = ui.add(wide(edit(name), 220.0).char_limit(60));
+            named(&r, "Name of the preset");
+            go = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) || ui.button("Save").clicked();
+            stop = ui.button("Cancel").clicked();
+            if let Some(e) = wrong {
+                ui.colored_label(colors(ui).bad, e.as_str());
+            }
+        });
+        if go {
+            let done = if *rename { cx.st.rename_preset(name) } else { cx.st.save_preset(name) };
+            match done {
+                Ok(()) => {
+                    stop = true;
+                    cx.changed();
+                }
+                Err(e) => *wrong = Some(e),
+            }
+        }
+        if stop {
+            cx.held.naming = None;
+        }
+    } else {
+        naming::in_use(ui, cx.st);
+    }
+}
+
+/// Every kind with an example. A click chooses the one to change.
+fn kinds(ui: &mut Ui, cx: &mut Cx<'_>) {
+    let k = colors(ui);
+    ui.spacing_mut().item_spacing.y = 1.0;
+    let w = ui.available_width() - 12.0;
+    for kind in Kind::ALL {
+        let (info, old) = sample(kind);
+        let (r, resp) = ui.allocate_exact_size(vec2(w, 36.0), egui::Sense::click());
+        let on = cx.held.kind == kind;
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, format!("Change {}", kind.label())));
+        if resp.clicked() {
+            cx.held.kind = kind;
+        }
+        if on || resp.hovered() || resp.has_focus() {
+            ui.painter().rect_filled(r, 5.0, if on { k.accent.gamma_multiply(0.35) } else { k.hover });
+        }
+        let p = cx.st.pattern(kind);
+        let own = p != cx.st.base_style().pattern(kind);
+        let p = if cx.st.keep_format { keeping_format(p, kind) } else { p };
+        let name = render_with(&p, &info, old, &cx.st.chars).unwrap_or_else(|e| e);
+        let mut ui = ui.new_child(egui::UiBuilder::new().id_salt(kind.key()).max_rect(r.shrink2(vec2(8.0, 2.0))));
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let head = if own { format!("{} · changed", kind.label()) } else { kind.label().to_owned() };
+        // Text that can be selected would take the click.
+        for t in [RichText::new(head).size(12.5), RichText::new(name.rsplit('/').next().unwrap_or(&name)).size(11.5).color(k.accent_text)] {
+            ui.add(egui::Label::new(t).selectable(false).truncate());
+        }
+    }
 }
 
 const TITLE: &str = "What Is Art?: Part 1/2";
@@ -280,123 +340,4 @@ fn odd(ui: &mut Ui, cx: &mut Cx<'_>) {
     if *c != was {
         cx.changed();
     }
-}
-
-fn pattern(ui: &mut Ui, cx: &mut Cx<'_>, kind: Kind) {
-    let k = colors(ui);
-    let (info, old) = sample(kind);
-    let own = cx.st.style == Style::Custom;
-    let mut wrong = None;
-    ui.spacing_mut().item_spacing.y = 1.0;
-    ui.horizontal(|ui| {
-        cell(ui, LABEL, |ui| ui.label(kind.label()));
-        if !own {
-            let p = pattern_for(cx.st.style, kind, &cx.st.patterns);
-            let p = if cx.st.keep_format { keeping_format(p, kind) } else { p };
-            cut(ui, RichText::new(&p).monospace().color(k.dim));
-            return;
-        }
-        let normal = Style::Witty.pattern(kind);
-        let d = cx.held.drafts.entry(kind).or_default();
-        let reset = if d == normal { 0.0 } else { 30.0 };
-        let line = wide(edit(d), ui.available_width() - reset).font(egui::TextStyle::Monospace).hint_text(normal);
-        let r = ui.add(line);
-        named(&r, &format!("Pattern for {}", kind.label()));
-        if r.has_focus() {
-            cx.held.pattern = Some((kind, r.id));
-        }
-        let back = reset > 0.0
-            && icon_button(ui, Icon::Back, &format!("{}: back to the normal pattern", kind.label())).clicked();
-        if back {
-            normal.clone_into(d);
-        }
-        wrong = if d.trim().is_empty() { None } else { render(d, &full(kind), old).err() };
-        if (back || r.changed()) && wrong.is_none() {
-            keep(cx, kind);
-        }
-    });
-    ui.horizontal_top(|ui| {
-        ui.add_space(LABEL + ui.spacing().item_spacing.x);
-        let p = pattern_for(cx.st.style, kind, &cx.st.patterns);
-        let text = match (wrong, render_with(&p, &info, old, &cx.st.chars)) {
-            (Some(e), _) => RichText::new(format!("Not used: {e}")).color(k.bad),
-            (None, Ok(n)) => RichText::new(n).color(k.accent_text),
-            (None, Err(e)) => RichText::new(format!("{e} for “{old}”")).color(k.warn),
-        };
-        ui.add(egui::Label::new(text.size(11.5)).wrap());
-    });
-    ui.add_space(3.0);
-}
-
-/// Puts a good draft in the settings.
-fn keep(cx: &mut Cx<'_>, kind: Kind) {
-    let d = cx.held.drafts.get(&kind).cloned().unwrap_or_default();
-    if d.trim().is_empty() || d == Style::Witty.pattern(kind) {
-        cx.st.patterns.remove(kind.key());
-    } else {
-        cx.st.patterns.insert(kind.key().into(), d);
-    }
-    cx.changed();
-}
-
-/// Puts a word where the cursor was in the pattern typed in last.
-fn insert(ui: &Ui, cx: &mut Cx<'_>, word: &str) {
-    let Some((kind, id)) = cx.held.pattern else { return };
-    let d = cx.held.drafts.entry(kind).or_default();
-    let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-    let n = d.chars().count();
-    let at = state.cursor.char_range().map_or(n, |r| r.primary.index.0).min(n);
-    let byte = d.char_indices().nth(at).map_or(d.len(), |(i, _)| i);
-    let word = format!("{{{word}}}");
-    d.insert_str(byte, &word);
-    let end = egui::text::CCursor::new(at + word.chars().count());
-    state.cursor.set_char_range(Some(egui::text::CCursorRange::one(end)));
-    state.store(ui.ctx(), id);
-    ui.memory_mut(|m| m.request_focus(id));
-    if render(d, &full(kind), "a").is_ok() {
-        keep(cx, kind);
-    }
-}
-
-fn help(ui: &mut Ui, cx: &mut Cx<'_>) {
-    let k = colors(ui);
-    ui.spacing_mut().item_spacing.y = 2.0;
-    ui.spacing_mut().interact_size.y = 17.0;
-    let row = |ui: &mut Ui, a: &str, b: &str| {
-        ui.horizontal(|ui| {
-            cell(ui, 114.0, |ui| ui.label(RichText::new(a).monospace().color(k.accent_text)));
-            note(ui, b);
-        });
-    };
-    row(ui, "/", "A folder");
-    row(ui, "< - {year}>", "Left out when empty");
-    row(ui, "{season:02}", "Two digits");
-    row(ui, "{title|dots}", "Or underscores, upper, lower");
-    row(ui, "{title|article}", "Lattice, The");
-    row(ui, "{title|initial}", "First letter");
-    spot(ui, "Words", |ui| {
-        section(ui, "Words");
-        let on = cx.st.style == Style::Custom && cx.held.pattern.is_some();
-        if cx.st.style == Style::Custom {
-            note(ui, "Click one to put it in the pattern you are typing.");
-        }
-        for (w, about) in FIELDS {
-            ui.horizontal(|ui| {
-                let t = RichText::new(*w).monospace().color(if on { k.accent_text } else { k.text });
-                let hit = cell(ui, 114.0, |ui| {
-                    if !on {
-                        ui.label(t);
-                        return false;
-                    }
-                    let r = ui.link(t);
-                    named(&r, &format!("Insert {w}"));
-                    r.clicked()
-                });
-                note(ui, about);
-                if hit {
-                    insert(ui, cx, w);
-                }
-            });
-        }
-    });
 }

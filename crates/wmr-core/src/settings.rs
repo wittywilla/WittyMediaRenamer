@@ -92,6 +92,9 @@ pub struct Settings {
     pub chars: crate::chars::Chars,
     /// A person's own patterns, by kind.
     pub patterns: BTreeMap<String, String>,
+    /// Named presets of one's own, and the one in use when `style` is [`Style::Custom`].
+    pub presets: Vec<crate::naming::Preset>,
+    pub preset: String,
     /// The video format stays in the name as the old one writes it.
     pub keep_format: bool,
     /// Witty files say what the file was called before.
@@ -149,6 +152,8 @@ impl Default for Settings {
             style: Style::Witty,
             chars: Default::default(),
             patterns: BTreeMap::new(),
+            presets: Vec::new(),
+            preset: String::new(),
             keep_format: false,
             keep_name: true,
             metadata: Mode::Witty,
@@ -272,7 +277,7 @@ pub(crate) fn flush(files: &[PathBuf]) {
                 while let Some(p) = files.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
                     if !witty_netfs::is_remote(p) {
                         let f = std::fs::File::options().read(true).write(cfg!(windows)).open(p);
-                        let _ = f.and_then(|f| f.sync_all());
+                        let _ = f.and_then(|f| crate::disk::to_disk(&f));
                     }
                 }
             });
@@ -319,7 +324,7 @@ fn write_file(path: &Path, data: &[u8], private: bool, sure: bool) -> std::io::R
     let _ = private;
     let done = o
         .open(&tmp)
-        .and_then(|mut f| f.write_all(data).and_then(|()| if sure { f.sync_all() } else { Ok(()) }))
+        .and_then(|mut f| f.write_all(data).and_then(|()| if sure { crate::disk::to_disk(&f) } else { Ok(()) }))
         .and_then(|()| std::fs::rename(&tmp, path));
     if done.is_err() {
         let _ = std::fs::remove_file(&tmp);
@@ -349,8 +354,22 @@ impl Settings {
                 *slot = v;
             }
         }
+        s.old_patterns();
         s.use_tools();
         s
+    }
+
+    /// Whether the files get all that the services know.
+    pub fn everything(&self) -> bool {
+        self.artwork && self.logos && self.every_service && self.other_titles == crate::titles::Others::All
+    }
+
+    /// All that the services know, or only the usual details. Pictures have a choice of their own, and stay.
+    pub fn set_everything(&mut self, on: bool) {
+        self.artwork |= on;
+        self.logos = on;
+        self.every_service = on;
+        self.other_titles = if on { crate::titles::Others::All } else { crate::titles::Others::None };
     }
 
     pub fn use_tools(&self) {

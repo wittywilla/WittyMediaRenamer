@@ -491,7 +491,7 @@ impl App {
                     }
                 }
             } else {
-                let (i, c) = mark(row.stand(), k);
+                let (i, c) = mark(row, k);
                 one(&mut x, i, c, crate::table::word(row).into());
             }
             if r.width() > 520.0 && let Some(o) = t.show.as_ref().and_then(|s| self.order_words(s)) {

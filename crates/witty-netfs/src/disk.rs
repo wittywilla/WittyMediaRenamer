@@ -332,11 +332,26 @@ pub fn copy(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
         return put(to, &mut r, Some(len));
     }
     let mut w = fs::File::create_new(to)?;
-    let done = io::copy(&mut r, &mut w).and_then(|n| w.sync_all().map(|()| n));
+    let done = io::copy(&mut r, &mut w).and_then(|n| to_disk(&w).map(|()| n));
     if done.is_err() {
         let _ = fs::remove_file(to);
     }
     done
+}
+
+/// Waits until a file is on the disk itself. macOS asks a drive for more than a network share can promise, and a share
+/// then refuses: there, the usual request has to do.
+pub fn to_disk(f: &fs::File) -> io::Result<()> {
+    let r = f.sync_all();
+    #[cfg(unix)]
+    if r.is_err() {
+        return match rustix::fs::fsync(f) {
+            // Some network folders know neither. What they were given is theirs to keep.
+            Err(rustix::io::Errno::NOTSUP | rustix::io::Errno::INVAL | rustix::io::Errno::NOSYS) => Ok(()),
+            r => r.map_err(Into::into),
+        };
+    }
+    r
 }
 
 struct Watched<'a> {
@@ -364,7 +379,7 @@ pub fn copy_watched(from: &Path, to: &Path, on: &mut dyn FnMut(u64) -> bool) -> 
         return put(to, &mut r, Some(len));
     }
     let mut w = fs::File::create_new(to)?;
-    let done = io::copy(&mut r, &mut w).and_then(|n| w.sync_all().map(|()| n));
+    let done = io::copy(&mut r, &mut w).and_then(|n| to_disk(&w).map(|()| n));
     if done.is_err() {
         let _ = fs::remove_file(to);
     }

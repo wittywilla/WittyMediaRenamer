@@ -195,6 +195,7 @@ fn summary(ui: &mut Ui, cx: &mut Cx<'_>) {
         ("Titles in", st.title_style.label().to_owned()),
         ("Subtitles", or_none(langs.join(", "))),
         ("Details files", st.metadata.label().to_owned()),
+        ("Everything found", yes(st.everything() && st.metadata != Mode::None).to_owned()),
         ("Pictures", yes(st.artwork && st.metadata != Mode::None).to_owned()),
         ("Logos", yes(st.logos && st.metadata != Mode::None).to_owned()),
         ("Keys", or_none(keys.join(", "))),

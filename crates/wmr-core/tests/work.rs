@@ -185,11 +185,11 @@ fn whole_job_and_back() {
     for want in [
         "show.wittyinfo",
         "tvshow.nfo",
-        "Season 01/Show Name - S01E02 - Pilot.mkv",
-        "Season 01/Show Name - S01E02 - Pilot.en.srt",
-        "Season 01/Show Name - S01E02 - Pilot.wittyinfo",
-        "Season 01/Show Name - S01E02 - Pilot.nfo",
-        "Season 01/Show Name - S01E01 - Second.mkv",
+        "Season 01/Show Name (2020) - S01E02 - Pilot.mkv",
+        "Season 01/Show Name (2020) - S01E02 - Pilot.en.srt",
+        "Season 01/Show Name (2020) - S01E02 - Pilot.wittyinfo",
+        "Season 01/Show Name (2020) - S01E02 - Pilot.nfo",
+        "Season 01/Show Name (2020) - S01E01 - Second.mkv",
         "Season 01/.wittymediarenamer",
     ] {
         assert!(all.contains(&format!("{s}/{want}")), "{want} is missing in {all:#?}");
@@ -347,7 +347,6 @@ fn stays_in_the_folders_it_has() {
     assert_eq!(
         job::new_path(&i, &st).unwrap(),
         Path::new("/tv/Show Name (2020)/Season 01/Show Name (2020) - S01E02.mkv")
-            .with_file_name("Show Name - S01E02.mkv")
     );
     let i = Item::new("/m/The.Lattice.1999.1080p-X/The.Lattice.1999.1080p-X.mkv".into(), None);
     assert_eq!(job::new_path(&i, &st).unwrap(), Path::new("/m/The Lattice (1999)/The Lattice (1999) - 1080p.mkv"));

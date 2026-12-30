@@ -15,6 +15,7 @@ pub mod log;
 pub mod lookup;
 pub mod metadata;
 pub mod model;
+pub mod naming;
 pub mod near;
 pub mod net;
 pub mod pace;

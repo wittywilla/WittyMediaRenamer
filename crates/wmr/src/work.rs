@@ -77,6 +77,8 @@ pub enum Msg {
     Names(Id, (Option<Names>, Option<Names>)),
     Past(Vec<Past>, i64),
     Said(Result<String, String>),
+    /// The details of a renamed file were written again: what still didn't work.
+    Details(Id, Option<String>),
     Parts(convert::Parts, BTreeMap<&'static str, Option<(PathBuf, String)>>),
     Token(Result<String, String>),
     Still(Id, Option<Vec<u8>>),
@@ -573,6 +575,14 @@ impl Work {
 
     pub fn read_names(&mut self, id: Id, it: Arc<Item>) {
         self.run(Lane::Names, move |t| t.say(Msg::Names(id, metadata::names_there(&it.path, &it.info))));
+    }
+
+    pub fn details_again(&mut self, id: Id, it: Arc<Item>, st: Settings, orders: Arc<Vec<Order>>) {
+        self.run(Lane::Other, move |t| {
+            let a = About { info: &it.info, found: it.found.as_ref(), ep: it.ep.as_ref(), names: it.names.as_deref(), titles: it.titles.as_deref(), orders: &orders };
+            let w = metadata::write(&it.path, &a, st.metadata, st.artwork);
+            t.say(Msg::Details(id, w.problems.first().cloned()));
+        });
     }
 
     pub fn save_names(&mut self, it: Arc<Item>, st: Settings, orders: Arc<Vec<Order>>) {

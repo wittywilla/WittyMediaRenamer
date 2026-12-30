@@ -138,10 +138,14 @@ pub fn run(c: Command, mut st: Settings) -> Result<(), String> {
     match c {
         Command::Rename { paths, go, offline, metadata, action, style, output, kind, from_order, to_order } => {
             if let Some(s) = style {
+                if let Some(p) = st.presets.iter().map(|p| p.name.clone()).find(|n| n.eq_ignore_ascii_case(&s)) {
+                    st.use_preset(&p);
+                } else {
                 st.style = [Style::Witty, Style::Plex, Style::Jellyfin, Style::Kodi, Style::InPlace, Style::Custom]
                     .into_iter()
                     .find(|x| format!("{x:?}").eq_ignore_ascii_case(&s))
                     .ok_or("That style isn't known")?;
+                }
             }
             if let Some(o) = output {
                 st.output = o.to_string_lossy().into_owned();
