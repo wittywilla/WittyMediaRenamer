@@ -29,6 +29,9 @@ wmr-panes.workspace = true
 wmr-preview.workspace = true
 wmr-ui.workspace = true
 
+[build-dependencies]
+winresource = "0.1.34"
+
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["wgpu", "snapshot"] }
 tempfile = "3"

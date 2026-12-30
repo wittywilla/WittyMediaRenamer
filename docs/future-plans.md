@@ -44,4 +44,4 @@ Also wanted for specials:
 
 - **An own conversion node**: other computers help with converting. See [the proposal](proposals/conversion-nodes.md).
 - **WittyMediaPlayer** in place of VLC for the preview.
-- **Installers**, beside the portable folder.
+- **Signed installers**, so that no system warns about them. An app store listing or package repository, so that updates come by themselves.

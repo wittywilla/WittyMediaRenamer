@@ -1,0 +1,41 @@
+# The snap, from the tree packaging/linux/tree.sh made. packaging/linux/build-snap.sh runs this, with that tree beside
+# it as "stage" and the version filled in: nothing is compiled here.
+name: wittymediarenamer
+title: WittyMediaRenamer
+version: "${VERSION}"
+summary: Give your media files proper names
+description: |
+  Works out what each file is, looks up the details, and renames it so that WittyMediaServer, Plex, Jellyfin, Emby or
+  Kodi recognizes it. You see the new names first, and every rename can be undone.
+
+  FFmpeg, HandBrake and VLC add converting and the preview when they are installed on the computer.
+license: AGPL-3.0-or-later
+website: https://github.com/wittywilla/WittyMediaRenamer
+source-code: https://github.com/wittywilla/WittyMediaRenamer
+issues: https://github.com/wittywilla/WittyMediaRenamer/issues
+icon: snap/gui/wittymediarenamer.png
+base: core24
+grade: devel
+# It renames files wherever they are and uses the FFmpeg that is installed. A strict snap can do neither.
+confinement: classic
+platforms:
+  amd64:
+    build-on: [amd64]
+    build-for: [amd64]
+  arm64:
+    build-on: [arm64]
+    build-for: [arm64]
+lint:
+  ignore: [classic, library]
+apps:
+  wittymediarenamer:
+    command: lib/wittymediarenamer/wittymediarenamer
+    desktop: share/applications/com.wittywilla.WittyMediaRenamer.desktop
+    environment:
+      # Kept when the snap is updated.
+      WITTYMEDIARENAMER_DATA: $SNAP_USER_COMMON/data
+parts:
+  wittymediarenamer:
+    plugin: dump
+    source: stage
+    build-attributes: [no-patchelf]

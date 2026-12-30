@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>com.wittywilla.WittyMediaRenamer</string>
+    <key>CFBundleName</key><string>WittyMediaRenamer</string>
+    <key>CFBundleDisplayName</key><string>WittyMediaRenamer</string>
+    <key>CFBundleExecutable</key><string>wittymediarenamer</string>
+    <key>CFBundleIconFile</key><string>icon</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleShortVersionString</key><string>@NUMBER@</string>
+    <key>CFBundleVersion</key><string>@NUMBER@</string>
+    <key>CFBundleGetInfoString</key><string>WittyMediaRenamer @VERSION@</string>
+    <key>LSMinimumSystemVersion</key><string>11.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSLocalNetworkUsageDescription</key><string>To rename files on network drives, and to talk to your media server.</string>
+    <key>NSHumanReadableCopyright</key><string>WittyWilla and contributors. AGPL-3.0-or-later.</string>
+</dict>
+</plist>

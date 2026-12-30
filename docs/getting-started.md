@@ -6,9 +6,9 @@ This is an early version. **Use a copy of a few files the first time**, not your
 
 ## 1. Get the app
 
-1. Open the [releases page](https://github.com/wittywilla/WittyMediaRenamer/releases) and take the file for your computer. For a Mac with an Apple chip its name has `macos-arm64` in it.
-2. Unpack it, and put the folder where you like. There is no installer.
-3. Start `wittymediarenamer` in that folder.
+1. Open the [releases page](https://github.com/wittywilla/WittyMediaRenamer/releases) and take the installer for your computer. [Installing it](../README.md#installing-it) says which one that is.
+2. Open it, and follow the questions. Without installing: take the `.zip` or `.tar.gz`, unpack it, and put the folder where you like.
+3. Start WittyMediaRenamer from your apps, or `wittymediarenamer` in the folder.
 
 Your computer will warn you, because the app isn't signed yet. [The first start](../README.md#the-first-start) says what to press. The app was tried by hand on a Mac only. The versions for Windows and Linux are built, but nobody has tried them by hand yet.
 

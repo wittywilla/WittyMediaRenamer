@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 WittyWilla and contributors -->
+<component type="desktop-application">
+  <id>com.wittywilla.WittyMediaRenamer</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <name>WittyMediaRenamer</name>
+  <summary>Give your media files proper names</summary>
+  <developer id="com.wittywilla">
+    <name>WittyWilla and contributors</name>
+  </developer>
+  <description>
+    <p>Works out what each file is, looks up the details, and renames it so that WittyMediaServer, Plex, Jellyfin, Emby or Kodi recognizes it. You see the new names first, and every rename can be undone.</p>
+    <ul>
+      <li>Films, shows, anime, music, audiobooks, games, disc images and online videos.</li>
+      <li>Saves info, pictures and subtitles in the form your player reads.</li>
+      <li>Converts videos with FFmpeg or HandBrake, when they are installed.</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">com.wittywilla.WittyMediaRenamer.desktop</launchable>
+  <url type="homepage">https://github.com/wittywilla/WittyMediaRenamer</url>
+  <url type="bugtracker">https://github.com/wittywilla/WittyMediaRenamer/issues</url>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>wittymediarenamer</binary>
+  </provides>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

@@ -266,7 +266,8 @@ pub fn use_data_dir(dir: &Path) -> bool {
     std::fs::create_dir_all(dir).is_ok() && DIR.set(dir.to_path_buf()).is_ok()
 }
 
-/// Where everything is kept: beside the app, or in the system's own place when that can't be written.
+/// Where everything is kept: beside the app, or in the system's own place when an installer put the app there or its
+/// folder can't be written.
 pub fn data_dir() -> &'static Path {
     DIR.get_or_init(|| {
         if let Some(d) = std::env::var_os("WITTYMEDIARENAMER_DATA") {
@@ -275,7 +276,7 @@ pub fn data_dir() -> &'static Path {
             return d;
         }
         let beside = crate::tools::home().join(DATA_FOLDER);
-        if writable(&beside) {
+        if !crate::tools::installed() && writable(&beside) {
             return beside;
         }
         let own = directories::ProjectDirs::from("com", "WittyWilla", "WittyMediaRenamer")

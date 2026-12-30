@@ -1,4 +1,8 @@
-# Making the portable folder
+# Making the downloads
+
+Every download starts as the portable folder. [The installers](#the-installers) are made from it.
+
+## The portable folder
 
 `scripts/package.py` builds the program and puts it into one folder that runs from anywhere, with an archive of it. It downloads nothing. It needs Python 3.9 or newer and Rust.
 
@@ -94,6 +98,28 @@ Whoever publishes a folder with tools in it has to offer the matching source bes
 
 The script doesn't do this yet. It has to be done before the first folder with tools is published.
 
+## The installers
+
+`.github/workflows/release.yml` makes all of them when a `build-…` tag is pushed. Started by hand it makes and tries them, and publishes nothing. Each script takes the version, the portable folder made with `--build <version>`, the processor and the folder for the result:
+
+| Download | Script | Runs on |
+| --- | --- | --- |
+| Mac `.pkg` | `packaging/macos/build-pkg.sh` | macOS |
+| Windows `.msi` | `packaging/windows/build-msi.ps1` | Windows, with the WiX Toolset |
+| Debian, Ubuntu, Fedora, openSUSE, Arch | `packaging/linux/packages.py` | any, with nfpm |
+| AppImage | `packaging/linux/build-appimage.sh` | Linux |
+| Flatpak | `packaging/linux/build-flatpak.sh` | Linux |
+| Snap | `packaging/linux/build-snap.sh` | Ubuntu 24.04 |
+| FreeBSD `.pkg` | `packaging/freebsd/build-pkg.sh` | FreeBSD |
+
+- **Another Linux system** is one line in `packages.py`, with its names for what the window needs, and one image in the workflow's test.
+- **Installed copies** have `package-info.json` beside the program. With it, settings go to the account's app data and not beside the program.
+- **Windows has the program twice**: `wittymediarenamer.exe` opens the window without a black one beside it, and `wittymediarenamer.com` is the same for terminals.
+- **FreeBSD on ARM is missing**: Rust has no standard library for it.
+- **The icon** is drawn by `scripts/icon.py` into `assets/icon`.
+
+`packaging/linux/try.sh` and `packaging/windows/try.ps1` install each on a fresh system, open the window, take a picture and remove it.
+
 ## Signing
 
-Nothing is signed or notarized yet. macOS and Windows will warn when the program is first opened. The [README](../README.md#the-first-start) says what to do.
+Nothing is signed or notarized yet. `build-pkg.sh` does it when Apple's certificates are set. macOS and Windows will warn when the program is first opened. The [README](../README.md#the-first-start) says what to do.

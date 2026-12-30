@@ -1,73 +1,358 @@
-# Builds the portable apps and publishes them as a pre-release. A tag such as build-2026.12.29-testing.1 starts it.
+# Builds every download and publishes them as a pre-release. A tag such as build-2026.12.29-testing.1 starts it. Started by
+# hand (Actions, release, Run workflow) it builds and tries everything, and publishes nothing.
 # FFmpeg, HandBrake and VLC are not in these: whoever passes them on has to offer their source beside them, and that
 # archive isn't made yet (docs/packaging.md). The app uses the ones that are installed.
 name: release
 on:
   push:
     tags: ["build-*"]
+  workflow_dispatch:
 
 permissions: {}
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  # The name of the build, the same for every file.
+  name:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.name.outputs.version }}
+    steps:
+      - id: name
+        run: |
+          V="${GITHUB_REF_NAME#build-}"
+          [ "$GITHUB_REF_TYPE" = tag ] || V="$(date -u +%Y.%-m.%-d)-testing.999"
+          [[ "$V" =~ ^[0-9]{4}\.[0-9]+\.[0-9]+-(testing|nightly)\.[0-9]+$ ]]
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+  # The program for each system, as a folder that runs from anywhere, and the Mac's and Windows' installers.
   build:
+    needs: name
     strategy:
       fail-fast: false
       matrix:
         # The older Ubuntu, so that the program also starts on older systems.
-        os: [macos-latest, macos-15-intel, windows-latest, ubuntu-22.04, ubuntu-22.04-arm]
+        include:
+          - { os: macos-latest, system: macos, arch: arm64 }
+          - { os: macos-15-intel, system: macos, arch: amd64 }
+          - { os: windows-latest, system: windows, arch: amd64 }
+          - { os: windows-latest, system: windows, arch: arm64, target: aarch64-pc-windows-msvc }
+          - { os: ubuntu-22.04, system: linux, arch: amd64 }
+          - { os: ubuntu-22.04-arm, system: linux, arch: arm64 }
+          - { os: ubuntu-22.04, system: linux, arch: "386", target: i686-unknown-linux-gnu, gcc: i686-linux-gnu }
+          - { os: ubuntu-22.04, system: linux, arch: armv7, target: armv7-unknown-linux-gnueabihf, gcc: arm-linux-gnueabihf }
+    name: build (${{ matrix.system }} ${{ matrix.arch }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions:
       contents: read
+    env:
+      VERSION: ${{ needs.name.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.target }}
+      GCC: ${{ matrix.gcc }}
+      PYTHONUTF8: "1"
+      WITTYMEDIARENAMER_MUTE: "1"
     steps:
-      - name: The tag is one for a build
-        shell: bash
-        run: '[[ "$GITHUB_REF_NAME" =~ ^build-[0-9]{4}\.[0-9]+\.[0-9]+-(testing|nightly)\.[0-9]+$ ]]'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: The compiler in rust-toolchain.toml
-        run: rustup toolchain install
+        shell: bash
+        run: |
+          rustup toolchain install
+          [ -z "$TARGET" ] || rustup target add "$TARGET"
+      - name: The C compiler for the other processor
+        if: matrix.gcc
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "gcc-$GCC" "g++-$GCC" clang libclang-dev
+          T="$(echo "$TARGET" | tr - _)"
+          { echo "CARGO_TARGET_$(echo "$T" | tr a-z A-Z)_LINKER=$GCC-gcc"; echo "CC_$T=$GCC-gcc"; echo "CXX_$T=$GCC-g++"; echo "AR_$T=$GCC-ar"; } >> "$GITHUB_ENV"
       - name: Portable folder
         shell: bash
         run: |
           # Code in C writes its full path into the program, so it is kept out of the home folder.
           export CARGO_HOME="$RUNNER_TEMP/cargo"
           PY=python3; [ "$RUNNER_OS" != Windows ] || PY=python
-          $PY scripts/package.py --without ffmpeg --without handbrake --without vlc
-        env:
-          PYTHONUTF8: "1"
+          $PY scripts/package.py --without ffmpeg --without handbrake --without vlc --build "$VERSION" ${TARGET:+--target "$TARGET"}
+          mkdir -p files shots
+          for f in target/portable/*.zip target/portable/*.tar.gz; do [ ! -e "$f" ] || mv "$f" files/; done
+          ls -l files
+
+      - name: Mac installer
+        if: matrix.system == 'macos'
+        run: packaging/macos/build-pkg.sh "$VERSION" "target/portable/WittyMediaRenamer-$VERSION-macos-$ARCH" "$ARCH" files
+      - name: It installs and opens
+        if: matrix.system == 'macos'
+        timeout-minutes: 5
+        run: |
+          sudo installer -pkg files/*.pkg -target /
+          /usr/local/bin/wittymediarenamer --version
+          open /Applications/WittyMediaRenamer.app
+          sleep 10
+          pgrep -x wittymediarenamer
+          screencapture -x "shots/macos-$ARCH.png" || true
+          pkill -x wittymediarenamer
+          test -d "$HOME/Library/Application Support/com.WittyWilla.WittyMediaRenamer"
+          test ! -e /Applications/WittyMediaRenamer-data
+
+      - name: Windows installer
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: |
+          dotnet tool install --tool-path "$env:RUNNER_TEMP\wix" wix --version 6.0.2
+          $env:WIX_EXE = "$env:RUNNER_TEMP\wix\wix.exe"
+          & $env:WIX_EXE extension add -g WixToolset.UI.wixext/6.0.2
+          packaging\windows\build-msi.ps1 -Version $env:VERSION -PackageDir "target\portable\WittyMediaRenamer-$env:VERSION-windows-$env:ARCH" -Arch $env:ARCH -OutDir files
+      - name: It installs, opens and goes away
+        if: matrix.system == 'windows' && matrix.arch == 'amd64'
+        shell: pwsh
+        timeout-minutes: 8
+        run: packaging\windows\try.ps1 -Msi (Get-Item files\*.msi).FullName -Shot shots\windows-amd64.png
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: portable-${{ matrix.os }}
-          path: |
-            target/portable/*.zip
-            target/portable/*.tar.gz
+          name: files-${{ matrix.system }}-${{ matrix.arch }}
+          path: files
           if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always() && matrix.system != 'linux'
+        with:
+          name: shots-${{ matrix.system }}-${{ matrix.arch }}
+          path: shots
+          retention-days: 7
+
+  # Windows on ARM was built on another processor, so it is tried on its own.
+  windows-arm:
+    needs: build
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: files-windows-arm64
+          path: files
+      - shell: pwsh
+        env:
+          WITTYMEDIARENAMER_MUTE: "1"
+        run: packaging\windows\try.ps1 -Msi (Get-Item files\*.msi).FullName -Shot shots\windows-arm64.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: shots-windows-arm-tried
+          path: shots
+          retention-days: 7
+
+  # In a FreeBSD VM. amd64 only: Rust has no standard library for FreeBSD on arm64.
+  freebsd:
+    needs: name
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Build it, install it and run it on FreeBSD
+        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1
+        env:
+          VERSION: ${{ needs.name.outputs.version }}
+        with:
+          release: "14.4"
+          usesh: true
+          mem: 12288
+          envs: VERSION
+          prepare: pkg install -y bash rustup-init python3 cmake-core
+          run: |
+            set -e
+            export CARGO_HOME=/tmp/cargo RUSTUP_HOME=/tmp/rustup
+            rustup-init -y --profile minimal --default-toolchain none --no-modify-path
+            export PATH="$CARGO_HOME/bin:$PATH"
+            rustup toolchain install
+            export CARGO_TARGET_DIR=/tmp/target
+            python3 scripts/package.py --without ffmpeg --without handbrake --without vlc --build "$VERSION" --out /tmp/portable
+            mkdir -p files; cp /tmp/portable/*.tar.gz files/
+            sh packaging/freebsd/build-pkg.sh "$VERSION" "/tmp/portable/WittyMediaRenamer-$VERSION-freebsd-amd64" files
+            pkg install -y files/*.pkg
+            wittymediarenamer --version
+            pkg delete -y wittymediarenamer
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: files-freebsd-amd64
+          path: files
+          if-no-files-found: error
+          retention-days: 7
+
+  # The packages of each Linux system. One computer makes those for all processors.
+  linux-packages:
+    needs: [name, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.name.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: files-linux-*
+          path: from
+          merge-multiple: true
+      - name: Make them
+        run: |
+          scripts/nfpm.sh "$RUNNER_TEMP/bin"
+          export NFPM="$RUNNER_TEMP/bin/nfpm"
+          mkdir -p stage
+          for a in amd64 arm64 armv7 386; do
+            tar -xzf "from/WittyMediaRenamer-$VERSION-linux-$a.tar.gz" -C stage
+            python3 packaging/linux/packages.py "$VERSION" "stage/WittyMediaRenamer-$VERSION-linux-$a" "$a" files
+          done
+          ls -l files
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: files-linux-packages
+          path: files
+          if-no-files-found: error
+          retention-days: 7
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+        with:
+          platforms: arm
+      - name: They install, open and go away
+        run: |
+          sudo apt-get update -qq; sudo apt-get install -y -qq xvfb imagemagick
+          packaging/linux/try.sh files shots \
+            debian:12=debian debian:13=debian linux/386:debian:13=debian linux/arm/v7:debian:13=debian \
+            ubuntu:22.04=ubuntu ubuntu:24.04=ubuntu ubuntu:26.04=ubuntu \
+            fedora:43=fedora opensuse/tumbleweed=opensuse archlinux:latest=arch
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: shots-linux
+          path: shots
+          retention-days: 7
+
+  # The AppImage, the Flatpak and the snap, each on its own processor.
+  linux-bundles:
+    needs: [name, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        # 24.04 by name: the snap is built on the machine itself, which has to be its base, core24.
+        include:
+          - { os: ubuntu-24.04, arch: amd64 }
+          - { os: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.name.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: files-linux-${{ matrix.arch }}
+          path: from
+      - name: Install Flatpak and Snapcraft
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq flatpak flatpak-builder
+          for try in 1 2 3 4; do
+            sudo snap install snapcraft --classic && break
+            [ "$try" != 4 ]; echo "::warning::the Snap Store didn't answer (try $try)"; sleep 30
+          done
+          # flatpak-builder needs user namespaces, which Ubuntu 24.04 refuses it. This machine is thrown away after.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Make them
+        env:
+          SNAPCRAFT_BUILD_ENVIRONMENT: host
+        run: |
+          mkdir stage; tar -xzf from/*.tar.gz -C stage
+          FROM="stage/WittyMediaRenamer-$VERSION-linux-$ARCH"
+          packaging/linux/build-appimage.sh "$VERSION" "$FROM" "$ARCH" files
+          packaging/linux/build-flatpak.sh "$VERSION" "$FROM" "$ARCH" files
+          packaging/linux/build-snap.sh "$VERSION" "$FROM" "$ARCH" files
+          ls -l files
+      - name: They run
+        run: |
+          files/*.AppImage --appimage-extract-and-run --version | grep wittymediarenamer
+          flatpak install --user --noninteractive files/*.flatpak
+          flatpak run com.wittywilla.WittyMediaRenamer --version | grep wittymediarenamer
+          flatpak run --command=sh com.wittywilla.WittyMediaRenamer -c 'command -v ffmpeg ffprobe || echo "No FFmpeg in the Flatpak runtime"'
+          sudo snap install --dangerous --classic files/*.snap
+          snap run wittymediarenamer --version | grep wittymediarenamer
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: files-bundles-${{ matrix.arch }}
+          path: files
+          if-no-files-found: error
+          retention-days: 7
 
   publish:
-    needs: build
+    needs: [name, build, windows-arm, freebsd, linux-packages, linux-bundles]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      VERSION: ${{ needs.name.outputs.version }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: portable-*
+          pattern: files-*
           path: files
           merge-multiple: true
+      - name: Every file is there, and no other
+        run: |
+          for e in macos-{arm64,amd64}.{pkg,zip} windows-{arm64,amd64}.{msi,zip} freebsd-amd64.{pkg,tar.gz} linux-{amd64,arm64,armv7,386}.tar.gz \
+            linux-{amd64,arm64}.{AppImage,flatpak,snap} linux-{amd64,arm64,armv7,386}-{debian.deb,opensuse.rpm} linux-{amd64,arm64,armv7}-ubuntu.deb \
+            linux-{amd64,arm64}-{fedora.rpm,arch.pkg.tar.zst}; do echo "WittyMediaRenamer-$VERSION-$e"; done | sort > want.txt
+          ls files | sort | diff want.txt -
+          cd files && sha256sum * > SHA256SUMS.txt
       - name: Publish
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cd files
-          [ "$(ls | wc -l)" = 5 ] || { ls; exit 1; }
-          sha256sum * > SHA256SUMS.txt
-          cat > ../notes.md <<'N'
+          cat > notes.md <<'N'
           An early testing build. Try it on copies of your files first.
 
-          Unpack it anywhere and start `wittymediarenamer`. Your system will warn you, because the app isn't signed yet: the README inside says what to do.
+          | Your computer | Take the file that ends in |
+          | --- | --- |
+          | Mac with an Apple chip | `macos-arm64.pkg` |
+          | Mac with an Intel chip | `macos-amd64.pkg` |
+          | Windows | `windows-amd64.msi` |
+          | Windows on ARM | `windows-arm64.msi` |
+          | Debian | `linux-amd64-debian.deb` |
+          | Ubuntu, Linux Mint, Pop!_OS | `linux-amd64-ubuntu.deb` |
+          | Fedora | `linux-amd64-fedora.rpm` |
+          | openSUSE | `linux-amd64-opensuse.rpm` |
+          | Arch, Manjaro, EndeavourOS | `linux-amd64-arch.pkg.tar.zst` |
+          | Any other Linux | `linux-amd64.AppImage`, `.flatpak` or `.snap` |
+          | FreeBSD 14 | `freebsd-amd64.pkg` |
+
+          For Linux on an ARM processor take `arm64` instead of `amd64`, or `armv7` for a 32-bit one. `386` is for old 32-bit PCs.
+
+          The `.zip` and `.tar.gz` files are portable: unpack one anywhere and start `wittymediarenamer`. Its settings stay in its own folder.
+
+          Your system will warn you, because nothing is signed yet. [How to go on](https://github.com/wittywilla/WittyMediaRenamer/blob/testing/README.md#the-first-start). The snap needs `sudo snap install --dangerous --classic` and the file's name.
 
           **FFmpeg, HandBrake and VLC are not included in this build.** The app uses the ones that are installed on your computer. Renaming works without them. Converting, reading the picture size and the preview need them.
           N
-          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "WittyMediaRenamer ${GITHUB_REF_NAME#build-}" --notes-file ../notes.md *
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "WittyMediaRenamer $VERSION" --notes-file notes.md files/*

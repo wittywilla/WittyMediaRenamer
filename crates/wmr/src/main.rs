@@ -1,3 +1,6 @@
+// Opened from a menu, no black window comes along. For the command line, package.py makes a second copy.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod app;
 mod auto;
 mod auto_edit;
@@ -70,6 +73,8 @@ fn window(st: Settings, open: Vec<std::path::PathBuf>) -> Result<(), String> {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("WittyMediaRenamer")
+            // The name of the menu entry, so that Linux shows the app's icon.
+            .with_app_id("com.wittywilla.WittyMediaRenamer")
             .with_inner_size([1240.0, 760.0])
             .with_min_inner_size([900.0, 560.0])
             .with_icon(icon),

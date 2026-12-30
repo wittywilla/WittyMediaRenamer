@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>WittyMediaRenamer @VERSION@</title>
+    <organization>com.wittywilla</organization>
+    <options customize="never" require-scripts="false" hostArchitectures="@CPU@"/>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <os-version min="11.0"/>
+    <background file="background.png" alignment="bottomleft" scaling="none"/>
+    <background-darkAqua file="background.png" alignment="bottomleft" scaling="none"/>
+    <welcome mime-type="text/plain"><![CDATA[WittyMediaRenamer gives your films, shows, music and games proper names. This puts the app in Applications, and the command wittymediarenamer in the Terminal.
+
+Your settings and history stay in your Library folder, and are kept when you update.
+
+To remove it later, move WittyMediaRenamer from Applications to the Trash.
+
+Converting needs FFmpeg or HandBrake, and the preview needs VLC. They aren't part of this installer: the app uses the ones installed on this Mac.]]></welcome>
+    <choices-outline><line choice="app"/></choices-outline>
+    <choice id="app" title="WittyMediaRenamer"><pkg-ref id="com.wittywilla.WittyMediaRenamer"/></choice>
+    <pkg-ref id="com.wittywilla.WittyMediaRenamer" version="@NUMBER@">app.pkg</pkg-ref>
+</installer-gui-script>

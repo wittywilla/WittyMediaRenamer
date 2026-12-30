@@ -36,6 +36,9 @@ SYSTEMS = {
     "aarch64-pc-windows-msvc": ("windows", "arm64"),
     "x86_64-unknown-linux-gnu": ("linux", "x64"),
     "aarch64-unknown-linux-gnu": ("linux", "arm64"),
+    "i686-unknown-linux-gnu": ("linux", "386"),
+    "armv7-unknown-linux-gnueabihf": ("linux", "armv7"),
+    "x86_64-unknown-freebsd": ("freebsd", "x64"),
 }
 TOOLS = ("ffmpeg", "handbrake", "vlc")
 # VLC's own windows. The preview draws its picture itself.
@@ -80,7 +83,7 @@ def machines(path):
         n = min(struct.unpack_from(">I", b, 4)[0], 20)
         return {("macos", cpu.get(struct.unpack_from(">I", b, 8 + 20 * i)[0], "?")) for i in range(n)}
     if b[:4] == b"\x7fELF":
-        return {("linux", {62: "x64", 183: "arm64"}.get(struct.unpack_from("<H", b, 18)[0], "?"))}
+        return {("freebsd" if b[7] == 9 else "linux", {3: "386", 40: "armv7", 62: "x64", 183: "arm64"}.get(struct.unpack_from("<H", b, 18)[0], "?"))}
     if b[:2] == b"MZ":
         at = struct.unpack_from("<I", b, 0x3C)[0]
         if at + 6 <= len(b) and b[at : at + 4] == b"PE\0\0":
@@ -327,7 +330,7 @@ def everything(top):
 
 
 def archive(folder, system):
-    if system[0] == "linux":
+    if system[0] in ("linux", "freebsd"):
         to = folder.with_name(folder.name + ".tar.gz")
 
         def plain(i):
@@ -372,6 +375,7 @@ def main():
     a.add_argument("--target", choices=sorted(SYSTEMS), help="the system to package for. Default: this one")
     a.add_argument("--program", type=Path, help="a program that is built already")
     a.add_argument("--out", type=Path, default=ROOT / "target" / "portable", help="where to put the result")
+    a.add_argument("--build", help="the name of a release's build, such as 2026.12.30-testing.10, for the file names")
     a.add_argument("--jobs", type=int, help="how many processors to build with")
     a.add_argument("--offline", action="store_true", help="don't let cargo use the network")
     args = a.parse_args()
@@ -393,9 +397,13 @@ def main():
         raise Problem(f"{program} isn't there")
     check_machine(program, system)
 
-    version = next(p["version"] for p in cargo_metadata()["packages"] if p["name"] == PACKAGE)
+    version = args.build or next(p["version"] for p in cargo_metadata()["packages"] if p["name"] == PACKAGE)
     tail = "" if not without else "-without-tools" if set(without) == set(TOOLS) else "-without-" + "-".join(without)
-    final = args.out.resolve() / f"{NAME}-{version}-{'-'.join(system)}{tail}"
+    if args.build:
+        # As the server's downloads are named. The release says in its notes what is left out.
+        final = args.out.resolve() / f"{NAME}-{version}-{system[0]}-{system[1].replace('x64', 'amd64')}"
+    else:
+        final = args.out.resolve() / f"{NAME}-{version}-{'-'.join(system)}{tail}"
     if (final / DATA).exists():
         raise Problem(f"{final} was used: it has settings in {DATA}. Move or delete it first")
     # Made in a place of its own, so that a run that stops leaves nothing half done under the real name.
@@ -418,11 +426,27 @@ def main():
     print(f"{final}\n  {len(files)} files, {size / 1e6:.1f} MB\n{to}\n  {to.stat().st_size / 1e6:.1f} MB")
 
 
+def for_terminals(exe):
+    """The same program as one that belongs to a terminal. Windows decides that by two bytes in the file: with one kind,
+    a black window comes along when it is opened from a menu, and with the other nothing is shown in a terminal.
+    `wittymediarenamer` in a terminal finds the .com first."""
+    b = bytearray(exe.read_bytes())
+    at = struct.unpack_from("<I", b, 0x3C)[0] + 4 + 20 + 68
+    if struct.unpack_from("<H", b, at)[0] not in (2, 3):
+        raise Problem(f"{exe} isn't laid out as expected")
+    struct.pack_into("<H", b, at, 3)
+    to = exe.with_suffix(".com")
+    to.write_bytes(b)
+    return to
+
+
 def fill(args, folder, program, system, version, without, runs):
     """Puts everything into the folder and checks it."""
     notes = []
     exe = folder / (PACKAGE + (".exe" if system[0] == "windows" else ""))
     put(program, exe)
+    if system[0] == "windows":
+        exe = for_terminals(exe)
     notes.append(check_alone(exe, system))
     for n in ("README.md", "LICENSE", "THIRD-PARTY.md"):
         shutil.copyfile(ROOT / n, folder / n)
@@ -440,7 +464,7 @@ def fill(args, folder, program, system, version, without, runs):
         scratch = args.out.resolve() / ".try-data"
         code, text = run([exe, "--data", scratch, "--version"])
         shutil.rmtree(scratch, ignore_errors=True)
-        if code or version not in text:
+        if code or PACKAGE not in text:
             raise Problem(f"The packaged program doesn't run:\n{text[:500]}")
     if (folder / DATA).exists():
         raise Problem(f"{DATA} got into the package")

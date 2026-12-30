@@ -200,6 +200,6 @@ pub fn whereabouts(portable: bool) -> &'static str {
     if portable {
         "Beside the program: move both together and everything comes along."
     } else {
-        "In the system's own place, because the program's folder can't be written to."
+        "In the system's own place for app data. Updating or removing the program leaves it there."
     }
 }

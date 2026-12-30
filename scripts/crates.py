@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "licenses" / "RUST-CRATES.txt"
 
-# The systems a portable folder is made for. A crate only another system needs isn't in any of them.
+# The systems a download is made for. A crate only another system needs isn't in any of them.
 TARGETS = [
     "aarch64-apple-darwin",
     "x86_64-apple-darwin",
@@ -28,6 +28,9 @@ TARGETS = [
     "aarch64-pc-windows-msvc",
     "x86_64-unknown-linux-gnu",
     "aarch64-unknown-linux-gnu",
+    "i686-unknown-linux-gnu",
+    "armv7-unknown-linux-gnueabihf",
+    "x86_64-unknown-freebsd",
 ]
 RULE = "=" * 100
 
