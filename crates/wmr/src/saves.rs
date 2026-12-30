@@ -96,9 +96,15 @@ impl App {
         if self.saving.over { 0 } else { self.rows.iter().filter(|r| self.takes(r) && r.est.is_none() && r.conv.is_none()).count() }
     }
 
+    /// The chosen files that this page can do something with: a song has no chapters, and a game isn't converted.
+    pub fn works(&self) -> Vec<(Id, Arc<wmr_core::job::Item>)> {
+        let fits = |r: &&Row| crate::subs_page::is_video(r) || self.tab == Tab::Convert && !matches!(r.est, Some(Err(_)));
+        self.rows.iter().filter(|r| self.takes(r)).filter(fits).map(|r| (r.id, r.item.clone())).collect()
+    }
+
     pub fn convert_bar(&mut self, ui: &mut Ui) {
         let k = colors(ui);
-        let (n, free) = (self.many(), !self.held_up());
+        let (n, free) = (self.works().len(), !self.held_up());
         // One that waits has to be settled first, or its file would be forgotten.
         let waits = self.counts.held > 0 && self.rows.iter().any(|r| r.held.is_some() && self.takes(r));
         let can = free && n > 0 && self.preset < self.presets.len() && !waits;

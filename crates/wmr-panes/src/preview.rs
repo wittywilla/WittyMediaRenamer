@@ -250,7 +250,7 @@ impl Preview {
         } else if self.player.is_none() && self.tex.is_some() {
             // The picture is what there is.
         } else if self.player.is_none() {
-            say("VLC wasn't found, so this can't be played here. Preferences → Tools says how to add it.");
+            say("VLC wasn't found, so this can't be played here. Preferences, under Tools, says how to add it.");
         } else if !self.playing || (!s.playing && resp.hovered()) || s.ended {
             ui.painter().circle_filled(r.center(), 21.0, Color32::from_black_alpha(150));
             let at = egui::Rect::from_center_size(r.center() + vec2(2.0, 0.0), vec2(20.0, 20.0));

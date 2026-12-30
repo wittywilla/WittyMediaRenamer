@@ -372,7 +372,7 @@ pub fn batches_in(dir: &Path) -> Result<Vec<Batch>, String> {
 pub struct Db(Connection);
 
 /// A line of the history.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Row {
     pub batch: String,
     pub when: String,

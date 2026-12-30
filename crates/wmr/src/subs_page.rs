@@ -261,7 +261,7 @@ fn watch_button(ui: &mut Ui, on: bool, can: bool) -> bool {
     let text = if on { "Stop showing it" } else { "Play from the first words" };
     ui.add_enabled(can, egui::Button::new(RichText::new(text).font(bold(13.0))).min_size(vec2(0.0, 32.0)))
         .on_hover_text("Plays the video in the preview with this subtitle over it. Nothing is saved")
-        .on_disabled_hover_text("VLC wasn't found. Preferences → Tools says how to add it")
+        .on_disabled_hover_text("VLC wasn't found. Preferences, under Tools, says how to add it")
         .clicked()
 }
 
@@ -362,9 +362,6 @@ impl App {
                 if t.ready > 0 && ui.add_enabled(can_find, egui::Button::new("Search again")).clicked() {
                     a.find_subs();
                 }
-            });
-            ui.horizontal(|ui| {
-                a.reach(ui);
                 let stay = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
                 egui::containers::menu::MenuButton::new("More…").config(stay).ui(ui, |ui| {
                     ui.set_width(340.0);
@@ -393,6 +390,7 @@ impl App {
                     note(ui, "Library tools finds more for specials and extras");
                 });
             });
+            ui.horizontal(|ui| a.reach(ui));
         });
         if hit && t.ready > 0 {
             self.save_subs();

@@ -329,12 +329,8 @@ impl App {
         });
     }
 
-    pub fn many(&self) -> usize {
-        if self.narrowed() { self.sel.len() } else { self.counts.ticked }
-    }
-
     fn chapters_bar(&mut self, ui: &mut Ui) {
-        let (n, free) = (self.many(), !self.held_up());
+        let (n, free) = (self.works().len(), !self.held_up());
         let on = free && n > 0;
         let can = on && (self.into.0 || self.into.1);
         let text = match (n, self.into.1) {
@@ -353,7 +349,7 @@ impl App {
             });
             ui.horizontal(|ui| {
                 if ui.add_enabled(on, egui::Button::new("Search first")).on_hover_text("Shows what there is. Nothing is saved").clicked() {
-                    let list = a.chosen();
+                    let list = a.works();
                     a.start(Lane::Chapters);
                     a.work.find_chapters(list, a.st.clone(), None);
                 }
@@ -363,7 +359,7 @@ impl App {
         if hit && self.into.1 {
             self.sure = true;
         } else if hit {
-            let list = self.chosen();
+            let list = self.works();
             self.start(Lane::Chapters);
             self.work.find_chapters(list, self.st.clone(), Some(self.into));
         }

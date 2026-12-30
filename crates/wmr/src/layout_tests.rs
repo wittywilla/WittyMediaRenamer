@@ -310,9 +310,12 @@ fn savings_and_held_files() {
             until(&mut h, "kept", |a| a.settled() && a.counts.held == 2);
             assert!(d.path().join("0 new.mkv").exists() && !d.path().join("0 (check this).mkv").exists());
             assert_eq!(app(&mut h).rows[0].conv, Some(Ok(1.0)));
+            h.step();
+            h.step();
             h.get_by_label("Delete 2 new files…").click();
             h.step();
             h.step();
+            shot(&mut h, &format!("{tag}-delete-{end}"));
             h.get_by_label("Delete 2 files").click();
             until(&mut h, "discarded", |a| a.settled() && a.counts.held == 0);
             assert!(!d.path().join("2 (check this).mkv").exists() && !d.path().join("2 new.mkv").exists());

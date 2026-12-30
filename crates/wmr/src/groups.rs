@@ -510,7 +510,7 @@ impl App {
                 let bad = rows().filter(|r| matches!(r.conv, Some(Err(_)))).count();
                 let (sum, known, _, real) = App::saved(rows());
                 match (held, bad, known) {
-                    (1.., ..) => (format!("{} held back", thousands(held)), k.warn),
+                    (1.., ..) => (format!("{} need{} your look", thousands(held), if held == 1 { "s" } else { "" }), k.warn),
                     (_, 1.., _) => (format!("{} not converted", thousands(bad)), k.bad),
                     (.., 0) => (String::new(), k.faint),
                     _ => (sum.said(real), if sum.saves() < 0.0 { k.warn } else if real { k.good } else { k.dim }),

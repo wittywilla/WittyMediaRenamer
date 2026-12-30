@@ -457,11 +457,6 @@ impl App {
         if self.narrowed() { self.sel.contains(&r.id) } else { r.item.picked }
     }
 
-    /// The files a job is for.
-    pub fn chosen(&self) -> Vec<(Id, Arc<Item>)> {
-        self.rows.iter().filter(|r| self.takes(r)).map(|r| (r.id, r.item.clone())).collect()
-    }
-
     pub fn toast(&mut self, text: impl Into<String>, good: bool) {
         self.toast_undo(text, good, None);
     }
@@ -1186,7 +1181,7 @@ impl App {
 
     fn windows(&mut self, ctx: &egui::Context) {
         if self.sure {
-            let list = self.chosen();
+            let list = self.works();
             let size: u64 = list.iter().map(|(_, i)| i.size).sum();
             let mut done = false;
             let m = egui::Modal::new(egui::Id::unique("sure")).show(ctx, |ui| {

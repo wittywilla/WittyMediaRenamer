@@ -71,7 +71,7 @@ impl Inside {
 impl App {
     /// Looks into the chosen files and shows what they hold. With `convert`, the conversion comes after it.
     pub fn look_inside(&mut self, convert: bool) {
-        let list = self.chosen();
+        let list = self.works();
         if list.is_empty() || self.held_up() {
             return;
         }

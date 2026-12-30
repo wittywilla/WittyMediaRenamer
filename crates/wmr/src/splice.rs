@@ -5,7 +5,7 @@ use wmr_core::job;
 use wmr_core::lookup::Found;
 use wmr_core::model::{Info, Kind};
 use wmr_ui::theme::{Colors, Icon, bold, colors, font, icon};
-use wmr_ui::widgets::{Piece, note, pieces};
+use wmr_ui::widgets::{Piece, pieces};
 
 use crate::app::{App, Row, Stand, Tab};
 use crate::table::{spine, text, title_of};
@@ -374,27 +374,14 @@ impl App {
                     7 => self.facts(ui, i, &k),
                     _ => {
                         self.side_says(ui, i, &k);
-                        if self.tab == Tab::Convert { self.saves(ui, i, &k) } else { self.side_job(ui, i, &k) }
+                        // What converting does is said by the first already.
+                        if self.tab != Tab::Convert {
+                            self.side_job(ui, i, &k);
+                        }
                     }
                 })),
             }
         }
-    }
-
-    /// What converting it does, large.
-    fn saves(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
-        let row = &self.rows[i];
-        if row.held.is_some() {
-            return;
-        }
-        let (says, _, more) = self.tells(row, k, k.dim);
-        if says != "–" {
-            ui.label(RichText::new(says).font(bold(19.0)));
-            if !more.is_empty() {
-                ui.label(RichText::new(more).color(k.dim));
-            }
-        }
-        note(ui, &self.tells_all(row));
     }
 
     /// What is shown of the file, and whom a change is for.

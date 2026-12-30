@@ -242,6 +242,9 @@ fn asks_before_converting() {
     a.preset = a.presets.iter().position(|p| p.engine == wmr_core::convert::Engine::FFmpeg).unwrap();
     // The bar under the list is lower on this page: it settles in a second step.
     h.step();
+    // It can't be pressed before it is known how small they get.
+    until(&mut h, "measured", |a| a.rows.iter().all(|r| r.est.is_some()));
+    h.step();
     h.step();
     h.get_by_label("Convert 2 files").click();
     h.step();
@@ -525,4 +528,30 @@ fn plays_in_the_window() {
     until(&mut h, "the place it was sent to", |a| a.preview.is_showing() && a.preview.said().is_some());
     shot(&mut h, "watching");
     app(&mut h).preview.stop();
+}
+
+/// Renames and everything else that was done, day by day. One that is undone says so.
+#[test]
+fn history_is_a_diary() {
+    let mut h = harness(vec2(1240.0, 760.0), false, Vec::new());
+    let now = jiff::Timestamp::now().to_string();
+    let row = |b: &str, when: &str, n: usize, undone| wmr_core::record::Row { batch: b.into(), when: when.into(), from: format!("/v/harbour.lights.e{n:02}.mkv"), to: format!("/v/Harbour Lights - S01E{n:02}.mkv"), undone, ..Default::default() };
+    let a = app(&mut h);
+    a.setup = None;
+    a.tab = Tab::History;
+    a.past = (1..=6).map(|n| row("b", &now, n, false)).chain((1..=2).map(|n| row("a", "2026-01-05T10:00:00Z", n, true))).collect();
+    a.past_all = 8;
+    a.deeds = vec![wmr_core::record::Deed { when: "2026-01-06T10:00:00Z".into(), what: "2 subtitles saved".into(), files: vec!["Night Ferry (1987).mkv".into()] }];
+    h.step();
+    h.step();
+    for n in ["Renamed 6 files", "2 subtitles saved", "Renamed 2 files"] {
+        let _ = h.get_by_label(n);
+    }
+    assert_eq!(h.query_all_by_label("Undo").count(), 1, "nothing to undo twice");
+    shot(&mut h, "history-diary");
+    h.get_by_label("Show all files").click();
+    h.step();
+    h.step();
+    shot(&mut h, "history-open");
+    assert!(h.query_by_label("Show all files").is_none());
 }
