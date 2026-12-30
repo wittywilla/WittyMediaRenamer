@@ -146,7 +146,6 @@ impl Vlc {
             type Format = unsafe extern "C" fn(*mut P, *mut c_char, *mut c_uint, *mut c_uint, *mut c_uint, *mut c_uint) -> c_uint;
             let formats: Symbol<unsafe extern "C" fn(P, Format, unsafe extern "C" fn(P))> = s.f("libvlc_video_set_format_callbacks")?;
             formats(player, format, cleanup);
-            drop((callbacks, formats));
             Ok(s)
         }
     }

@@ -511,11 +511,11 @@ pub fn carry_out(o: &Owner, go: &[Go], clear: bool, bin: Bin<'_>) -> (usize, Vec
                 Err(e) => bad.push(said(t, &e)),
             }
         }
-        if !packed.is_empty() {
-            if let Err(e) = save(&o.witty, p, &mut Written::default()) {
-                bad.push(e);
-                packed.clear();
-            }
+        if !packed.is_empty()
+            && let Err(e) = save(&o.witty, p, &mut Written::default())
+        {
+            bad.push(e);
+            packed.clear();
         }
         // Read again from the disk: only what is really there counts.
         let there = open(&o.witty, &witty_format::WITTYINFO).map(|(p, _)| p);

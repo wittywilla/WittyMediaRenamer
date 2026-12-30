@@ -477,7 +477,7 @@ fn a_renamed_file_is_shown_by_its_new_name() {
         let a = app(&mut h);
         assert!(a.rows.iter().all(|r| r.shown.contains("Harbour Lights (2019) - S01E0") && r.called(Tab::Subtitles).starts_with("Harbour Lights (2019) - S01E0") && r.name.starts_with("harbour") && r.item.path.exists()));
         let i = a.rows.iter().position(|r| r.item.path == one).unwrap();
-        assert!(a.rows[i].says().starts_with("Renamed, but") && a.has_problems());
+        assert!(a.rows[i].says().starts_with("Renamed, but") && !a.problems.is_empty());
         assert_eq!(a.rows.iter().filter(|r| r.lacks.is_some()).count(), 1);
         let id = a.rows[i].id;
         a.sel = [id].into();
@@ -491,7 +491,7 @@ fn a_renamed_file_is_shown_by_its_new_name() {
         h.get_by_label("Save the info again").click();
         h.step();
         until(&mut h, "saved", |a| a.rows[i].lacks.is_none());
-        assert!(block.is_file() && !app(&mut h).has_problems());
+        assert!(block.is_file() && app(&mut h).problems.is_empty());
     }
 }
 

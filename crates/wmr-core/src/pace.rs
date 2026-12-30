@@ -400,7 +400,7 @@ mod tests {
     fn finds_the_mount() {
         let t = "/dev/disk3s1s1 on / (apfs, sealed, local)\n/dev/disk3s5 on /System/Volumes/Data (apfs, local)\n\
                  //me@nas/v on /Volumes/v (smbfs, nodev)\n/dev/disk5s1 on /Volumes/My (Disk) (exfat, local)\n";
-        assert_eq!(bsd_mount(t, "/Volumes/v/TV").unwrap().2, true);
+        assert!(bsd_mount(t, "/Volumes/v/TV").unwrap().2);
         assert_eq!(bsd_mount(t, "/Volumes/vv/TV").unwrap().0, "/");
         assert_eq!(bsd_mount(t, "/Volumes/My (Disk)/a").unwrap().1, "/dev/disk5s1");
         let l = "22 1 8:1 / / rw - ext4 /dev/sda1 rw\n30 22 0:27 / /mnt/a\\040b rw shared:5 - nfs4 nas:/v rw\n";
