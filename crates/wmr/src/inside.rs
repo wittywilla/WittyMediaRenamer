@@ -71,7 +71,12 @@ impl Inside {
 impl App {
     /// Looks into the chosen files and shows what they hold. With `convert`, the conversion comes after it.
     pub fn look_inside(&mut self, convert: bool) {
-        let list = self.works();
+        // Songs hold covers and tags as well.
+        let song = |r: &crate::app::Row| crate::subs_page::has_chapters(r) || wmr_core::detect::AUDIO.contains(&wmr_core::text::ext_of(&r.item.path.to_string_lossy()).as_str());
+        let list: Vec<_> = if convert { self.works() } else { self.rows.iter().filter(|r| self.takes(r) && song(r)).map(|r| (r.id, r.item.clone())).collect() };
+        if list.is_empty() && !convert && !self.held_up() {
+            self.toast("Nothing ticked is a video or a song, so there is nothing to copy out", false);
+        }
         if list.is_empty() || self.held_up() {
             return;
         }

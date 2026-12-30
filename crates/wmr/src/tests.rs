@@ -557,3 +557,40 @@ fn history_is_a_diary() {
     shot(&mut h, "history-open");
     assert!(h.query_by_label("Show all files").is_none());
 }
+
+/// Files taken off the list come back where they were.
+#[test]
+fn off_the_list_and_back() {
+    let d = tempfile::tempdir().unwrap();
+    let all: Vec<PathBuf> = ["a", "b", "c", "d", "e"].iter().map(|n| d.path().join(format!("Night Ferry {n} (1987).mkv"))).collect();
+    all.iter().for_each(|p| std::fs::write(p, "x").unwrap());
+    let mut h = harness(vec2(1240.0, 760.0), false, all);
+    planned(&mut h, 5);
+    let names = |h: &mut H| app(h).rows.iter().map(|r| r.name.clone()).collect::<Vec<_>>();
+    let was = names(&mut h);
+    let some: std::collections::BTreeSet<_> = [0, 2, 4].iter().map(|n| app(&mut h).rows[*n].id).collect();
+    app(&mut h).remove(&some);
+    h.step();
+    assert_eq!(names(&mut h).len(), 2);
+    h.step();
+    h.get_by_label("Undo").click();
+    h.step();
+    h.step();
+    assert_eq!(names(&mut h), was);
+}
+
+/// A song has parts to copy out, an audiobook has chapters, and a game has neither.
+#[test]
+fn songs_and_books_keep_their_tools() {
+    let d = tempfile::tempdir().unwrap();
+    let all: Vec<PathBuf> = ["03 - Paper Moon Radio.flac", "The Glass Orchard.m4b", "Star Courier (USA).sfc"].iter().map(|n| d.path().join(n)).collect();
+    all.iter().for_each(|p| std::fs::write(p, "x").unwrap());
+    let mut h = harness(vec2(1240.0, 760.0), false, all);
+    planned(&mut h, 3);
+    let a = app(&mut h);
+    a.tab = Tab::Chapters;
+    assert_eq!(a.works().len(), 1);
+    a.tab = Tab::Rename;
+    a.look_inside(false);
+    assert_eq!(a.inside.as_ref().map(|i| i.list.len()), Some(2));
+}

@@ -16,7 +16,8 @@ pub fn primary(ui: &mut Ui, text: &str, on: bool) -> Response {
 }
 
 /// With an edge around the box or ring, so that an empty one is seen.
-fn edged(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> Response) -> Response {
+/// Boxes and rings to tick whose edge is plain to see, also when empty.
+pub fn edged(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> Response) -> Response {
     let k = colors(ui);
     ui.scope(|ui| {
         let w = &mut ui.visuals_mut().widgets.inactive;

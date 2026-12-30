@@ -96,11 +96,12 @@ impl App {
         if ctx.text_edit_focused() {
             return;
         }
-        if hit(M::COMMAND, Key::Z)
-            && !self.held_up()
-            && let Some(id) = self.last.clone()
-        {
-            self.undo(id);
+        if hit(M::COMMAND, Key::Z) && !self.held_up() {
+            if self.list_undo() {
+                self.undo(crate::app::LIST.into());
+            } else if let Some(id) = self.last.clone() {
+                self.undo(id);
+            }
         }
         match self.tab {
             Tab::Prefs | Tab::Auto | Tab::Tools => {}

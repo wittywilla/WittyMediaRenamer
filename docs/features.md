@@ -1,6 +1,6 @@
 # Everything the app can do
 
-A checklist, so that no feature gets lost when the window changes. It was made from the code: "where it was" is commit `1c9fd99`, before the redesign, and "where it is now" is commit `8951e85`. It says that a feature is in the code and can be reached, not that each one was tried by hand.
+A checklist, so that no feature gets lost when the window changes. It was made from the code: "where it was" is commit `1c9fd99`, before the redesign, and "where it is now" is the version this file comes with. It says that a feature is in the code and can be reached, not that each one was tried by hand.
 
 How to read it:
 
@@ -19,7 +19,7 @@ How to read it:
 | Paste copied paths | Ctrl+V or ⌘V in the list | Same |
 | Open files given on the command line | `wittymediarenamer FILES` | Same |
 | Say what kind the next files are | "Add as: Any kind" | "What are you adding?" on the start page, then "New files: detect kind" under "Add more files" at the left in Covers, and above the list in Compact |
-| Search for titles as soon as files are added | On by itself, without a switch in the window | Preferences, General, "Search online for titles as soon as files are added" |
+| Search for titles as soon as files are added | On by itself, without a switch in the window | Preferences, General, and the first page of the setup: "Look up titles as soon as files are added" |
 | Page before there are files | "Drop files or folders here" | A start page with examples for Rename, Subtitles, Chapters and Convert, and a line that says what is set |
 | The app explained with drawings, and a list of words | Not there | "Tell me more" on the start page. Only while the list is empty |
 | Earlier renames found in an added folder | A question: "Add to history" or "Leave them" | Same |
@@ -28,10 +28,10 @@ How to read it:
 
 | Feature | Where it was | Where it is now |
 | --- | --- | --- |
-| Movies, TV episodes, anime, music, music videos, audiobooks, games, disc images, YouTube and creators, books and comics, other | Column or line "Kind" | Same: "Kind" in the details, and in the list on pages other than Rename |
+| Movies, TV episodes, anime, music, music videos, audiobooks, games, disc images, YouTube and creators, books and comics, other | Column or line "Kind" | "Kind" in the details; in the list only in Compact |
 | Correct the kind | Details, "Kind", or right click, "It is a…" | Same |
 | Games by checksum or serial | By itself | Same |
-| Read the resolution from the video when the name doesn't say it | Preferences, General, "Read video quality" | Same |
+| Read the resolution from the video when the name doesn't say it | Preferences, General, "Read video quality" | Preferences, Details |
 
 ## The list
 
@@ -51,7 +51,7 @@ How to read it:
 | Change how wide the names are | Drag the line between the columns | Compact: the same |
 | Menu of a file | Right click: search online, extract, use odd data, go by the old name, kind, tick, copy the new name, open its folder, take off the list | Same |
 | Take files off the list | Delete, or right click | Same |
-| How many are selected, and how large they are together | A strip of keys at the foot in Workbench and Wide list | Covers: above the list. Compact: under the list |
+| How many are selected, and how large they are together | A strip of keys at the foot in Workbench and Wide list | Covers: above the list when there is room, otherwise under "All details". Compact: at the right under the list |
 
 ## Finding the right title
 
@@ -75,7 +75,7 @@ How to read it:
 | --- | --- | --- |
 | Choose the order the files are numbered in and the one to write | Details, "Episode order": "In files" and "Write" | Same |
 | Own order from a CSV file | Details, "Own order from a file…" | Same |
-| Old and new numbers of the selected files side by side | "What that gives": in Workbench beside the list, in Wide list under it when the window is wide | Compact, under the list, when the window is wide. Covers: under "Episode order", and in the panel |
+| Old and new numbers of the selected files side by side | "What that gives": in Workbench beside the list, in Wide list under it when the window is wide | Compact: "Edit", when the window is wide enough. Covers: under "Episode order", and in the panel |
 
 ## Names
 
@@ -87,7 +87,7 @@ How to read it:
 | Keep the video format as the old name writes it | A tick in the bar at the foot, and Preferences, Names | Bar at the foot, "More…", "Video format", and Preferences, Names |
 | Symbols that many systems can't store: plain, look-alike or keep | A strip above the list, Preferences, Names, and in the details for one file | Same |
 | Own replacement for a symbol | Preferences, Names, and in the details for one file | Same |
-| Titles in English, Japanese in Latin letters, or the original script | Preferences, General, "Titles in", and in the setup | Preferences, General. No longer in the setup |
+| Titles in English, Japanese in Latin letters, or the original script | Preferences, General, "Titles in", and in the setup | Preferences, General, and the setup under "More choices…" |
 
 ## The names window
 
@@ -122,21 +122,21 @@ How to read it:
 
 | Feature | Where it was | Where it is now |
 | --- | --- | --- |
-| For WittyMediaServer, for the others, for both, or nothing | "Info saved as" on the pages, Preferences, and the setup | Same. On the Rename page it says "with info for", and is under "More…" when the window is narrow |
+| For WittyMediaServer, for the others, for both, or nothing | "Info saved as" on the pages, Preferences, and the setup | Same. On the Rename page it says "info saved as", and is under "More…" when the window is narrow. On Subtitles and Convert it is under "More…" |
 | Leave out the info | Only together with everything else | "Info" under "More…", Preferences, General, "Save with each video", and the setup |
 | Leave out pictures | A tick in the bar at the foot, and Preferences | "Pictures" under "More…", Preferences, and the setup |
 | Leave out subtitles | "Subtitles too" | The same tick, Preferences, and the setup |
 | Logos, titles in every language, what each service calls it | "Logos and other names" in the bar at the foot, and Preferences | "More…", and Preferences |
-| Logos on their own, with the notice on rights | Preferences, General | Same |
-| Which languages titles are kept in | Preferences, General, "Titles in other languages" | Same |
-| Ask every service what it calls a film | Preferences, General | Same |
+| Logos on their own, with the notice on rights | Preferences, General | Preferences, Details, and the setup under "More choices…" |
+| Which languages titles are kept in | Preferences, General, "Titles in other languages" | Preferences, Details |
+| Ask every service what it calls a film | Preferences, General | Preferences, Details, and the setup under "More choices…" |
 | Keep the old name in the Witty file | Preferences, History and servers | Same |
 
 ## Subtitles
 
 | Feature | Where it was | Where it is now |
 | --- | --- | --- |
-| Choose languages, and the types: everything said, with sounds (SDH), foreign parts only | Subtitles, "I want", Preferences and the setup | Subtitles and Preferences. The setup has only the languages |
+| Choose languages, and the types: everything said, with sounds (SDH), foreign parts only | Subtitles, "I want", Preferences and the setup | Same: in the setup the languages are on the first page, the types under "More choices…" |
 | Find what is missing, look at it, then save | Subtitles, bar at the foot | Same |
 | Go through those that need a check | "Show the next to check" | Same |
 | Read a found subtitle, jump to a line | Details | Details, "Read it" |
@@ -154,7 +154,7 @@ How to read it:
 
 | Feature | Where it was | Where it is now |
 | --- | --- | --- |
-| Find chapters and parts to skip | Chapters, "Search first" | Same |
+| Find chapters and parts to skip | Chapters, "Search first" | Same: for videos, and for audiobooks and sound that can hold chapters (.m4b, .mka) |
 | Save them inside the `.wittyinfo`, in the video, or both | Chapters, bar at the foot. A question comes before videos are replaced | Same |
 | Choose between lists, and see how well each fits | Details | Same |
 | Save for one file | Details, "Save for this file" | Same |
@@ -168,7 +168,7 @@ How to read it:
 | Ready choices for FFmpeg and HandBrake | Convert, bar at the foot | Three choices at the foot: "Make smaller", "Plays everywhere", "Only change the file type". All others under "More…" |
 | Import a preset saved in HandBrake | "Import…" | "More…", "Add a HandBrake preset…" |
 | An estimate for each file and for all | List and bar at the foot | Same |
-| Where converted files go | Convert, "Into", and Preferences | Same |
+| Where converted files go | Convert, "Into", and Preferences | Convert, "Into", and Preferences, Details |
 | Results that look wrong are held back: keep, try again with better quality, or delete | A strip above the list, and in the details | Same |
 | Compare the original with the new file | Details, "Original" and "New file" | Same |
 | Copy parts out: subtitles, chapters, covers, fonts, other attachments, sound tracks, tags | "Extract parts…", also in the details and by right click | "Copy parts out…", in the same places |
@@ -202,7 +202,7 @@ All of it is on the page Library tools, before and now.
 | Feature | Where it is |
 | --- | --- |
 | Pack loose files into `.wittyinfo`, unpack them, or keep both up to date | "Posters and subtitles" |
-| Take the loose files out of the folder afterwards. They are set aside, and Undo brings them back | "Posters and subtitles", bar at the foot |
+| "Then move the leftover files away": loose files leave the folder afterwards. They are set aside, and Undo brings them back | "Posters and subtitles", bar at the foot |
 | Choose which one is right when both changed | "Posters and subtitles", for one or for all |
 | Show only: with loose files, only inside, changed, incomplete, no video, can't be read | "Posters and subtitles", above the list |
 | See what is inside a `.wittyinfo` | "What's inside?", or "Look into a file…" |
@@ -225,7 +225,7 @@ All of it is on the page Automatic, before and now. How it works is in [Automati
 
 | Feature | Where it is |
 | --- | --- |
-| Run, pause after this file, stop now | At the top |
+| Run, pause after this file, stop now | "Start", "Pause" and "Stop now", each when it applies: on Recipes in the page, elsewhere at the top |
 | The queue: running, waiting, failed. Priority, next, try again, take off | "Queue" |
 | Add files by hand | "Queue", "Add files…" |
 | Ready-made recipes, on or off | "Recipes" |
@@ -253,8 +253,8 @@ All of it is on the page Automatic, before and now. How it works is in [Automati
 | Find a setting by a word | Preferences, at the top left | Same |
 | "Where do you watch?" sets names and form at once | Not there | Preferences, General, and the first page of the setup |
 | Layout | Preferences, General, and the setup | Same |
-| Dark or light | Preferences, General, and the setup | Preferences, General. No longer in the setup |
-| Text size | Not there | Preferences, General |
+| Dark or light | Preferences, General, and the setup | Preferences, General, and the second page of the setup |
+| Text size | Not there | Preferences, General, and the second page of the setup |
 | Keys for TMDB, TheTVDB, OpenSubtitles, SubDL, SubSource and ChapterDB | Preferences, Keys, and the setup | Preferences, Accounts, and the setup. OpenSubtitles is only in Preferences, as before |
 | List of services that need no key | Preferences, Keys | Preferences, Accounts |
 | Pauses between files, by kind of drive or server | Preferences, Pauses | Same |
@@ -267,8 +267,8 @@ All of it is on the page Automatic, before and now. How it works is in [Automati
 | Tutorial for each page | "?" or "Tutorial" | "?" at the top |
 | Choose, start again or turn off tutorials | Preferences, Tutorials | Same |
 | List of all keys | F1, Ctrl+/ or ⌘/, and "All keys" at the foot of Workbench and Wide list | The same keys, and "All keys": at the left in Covers (under "Add" when narrow), under the list in Compact |
-| The most used keys, always in sight | At the foot of Workbench and Wide list | **Not found** |
-| The key of each page, beside its name or when pointed at | Wide list and By title | **Not found** there. The keys work, and are in the list under F1 |
+| The most used keys, always in sight | At the foot of Workbench and Wide list | Compact: under the list, as many as fit. Covers: under "All keys" |
+| The key of each page, beside its name or when pointed at | Wide list and By title | When the page's name is pointed at, in both |
 | What didn't work, with the log | "… problems" at the top or left | Same |
 | What is running, with "Stop" | At the top or left | Same |
 | A question before closing while a job runs | A small window | Same |
@@ -279,8 +279,4 @@ The command line didn't change: `rename`, `orders`, `subs`, `chapters`, `convert
 
 ## Not found
 
-| Feature | What is left |
-| --- | --- |
-| **Find in Compact.** Ctrl+F or ⌘F shows nothing there | Typing the first letters jumps to a name. Covers has the field |
-| **The strip with the most used keys** | The list under F1 |
-| **The key of each page beside its name** | The list under F1 |
+Nothing.

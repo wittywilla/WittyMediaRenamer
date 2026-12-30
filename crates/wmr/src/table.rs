@@ -824,7 +824,7 @@ impl App {
         if ui.add_enabled(free, egui::Button::new(if many > 1 { format!("Search online for {many} files") } else { "Search online".into() })).clicked() {
             self.look_up(false);
         }
-        if ui.add_enabled(free, egui::Button::new("Extract subtitles, covers and more…")).clicked() {
+        if ui.add_enabled(free, egui::Button::new("Copy parts out…")).clicked() {
             self.look_inside(false);
         }
         if self.rows.iter().any(|r| ids.contains(&r.id) && !r.doubts.is_empty() && !r.allowed) && ui.button("Use the odd data anyway").clicked() {

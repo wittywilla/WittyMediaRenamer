@@ -68,6 +68,11 @@ const WANTS: [(&str, &str, &str); 3] = [
     ("To MKV, nothing re-encoded", "Only change the file type", "To MKV. Takes a few seconds, looks and sounds the same"),
 ];
 
+/// What the page begins with: smaller files, as it says.
+pub fn first() -> usize {
+    wmr_core::convert::presets().iter().position(|p| p.name == WANTS[0].0).unwrap_or(0)
+}
+
 impl App {
     /// The foot of a page: what to choose at the left, and the one button at the right. Gives whether it was pressed.
     pub fn act_bar(&mut self, ui: &mut Ui, text: &str, on: bool, why: &str, left: impl FnOnce(&mut App, &mut Ui)) -> bool {
@@ -98,7 +103,13 @@ impl App {
 
     /// The chosen files that this page can do something with: a song has no chapters, and a game isn't converted.
     pub fn works(&self) -> Vec<(Id, Arc<wmr_core::job::Item>)> {
-        let fits = |r: &&Row| crate::subs_page::is_video(r) || self.tab == Tab::Convert && !matches!(r.est, Some(Err(_)));
+        // A disc can't be measured, but HandBrake may read it. One of a game isn't converted.
+        let disc = |r: &Row| r.item.info.kind != wmr_core::model::Kind::Game && wmr_core::detect::DISC.contains(&wmr_core::text::ext_of(&r.item.path.to_string_lossy()).as_str());
+        let fits = |r: &&Row| match self.tab {
+            Tab::Convert => crate::subs_page::is_video(r) || disc(r) || !matches!(r.est, Some(Err(_))),
+            Tab::Chapters => crate::subs_page::has_chapters(r),
+            _ => crate::subs_page::is_video(r),
+        };
         self.rows.iter().filter(|r| self.takes(r)).filter(fits).map(|r| (r.id, r.item.clone())).collect()
     }
 
@@ -278,6 +289,7 @@ impl App {
                 return (s, if good { k.good } else { k.warn }, String::new());
             }
             Tab::Subtitles => return job(&r.sub_note),
+            Tab::Chapters if !crate::subs_page::has_chapters(r) => return ("Holds no chapters".into(), faint, String::new()),
             Tab::Chapters => return job(&r.set_note),
             _ => {}
         }
@@ -342,7 +354,7 @@ impl App {
             (_, true) => (done_words(s), k.good, format!("{} became {}. Your originals are still there.", size(s.before), size(s.after))),
             _ if copies(p) => ("Same size, only another file type".into(), k.text, format!("Takes a few seconds. Looks and sounds the same. Your originals stay.{unknown}")),
             _ if s.saves() < 2.5 => (if s.saves() < -2.5 { format!("The new files would be about {by} larger") } else { "The new files wouldn't be smaller".into() }, k.warn, format!("{sizes} Your originals stay.{unknown}")),
-            _ => (format!("The new files take about {by} less"), k.text, format!("{sizes} Your originals stay until you delete them.{unknown}")),
+            _ => (format!("You gain about {by} once the originals are deleted"), k.text, format!("{sizes} Until then the copies take room too. Nothing is deleted for you.{unknown}")),
         };
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.label(RichText::new(a).font(bold(15.0)).color(c)).on_hover_text("Before a conversion this is an estimate. Presets that aim at a quality can't be told exactly");

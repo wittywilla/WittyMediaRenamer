@@ -234,6 +234,11 @@ pub fn is_video(r: &Row) -> bool {
     wmr_core::detect::VIDEO.contains(&wmr_core::text::ext_of(&r.item.path.to_string_lossy()).as_str())
 }
 
+/// Films, and audiobooks and sound in a file that can hold chapters.
+pub fn has_chapters(r: &Row) -> bool {
+    is_video(r) || matches!(wmr_core::text::ext_of(&r.item.path.to_string_lossy()).as_str(), "m4b" | "mka")
+}
+
 /// What a card's buttons ask for.
 enum Asked {
     Another(usize),

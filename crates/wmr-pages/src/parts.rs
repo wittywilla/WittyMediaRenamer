@@ -343,7 +343,7 @@ pub fn tick(ui: &mut Ui, on: &mut bool, label: &str) -> bool {
                 (w.bg_fill, w.bg_stroke, w.fg_stroke) = (k.accent, Stroke::NONE, Stroke::new(1.5, Color32::WHITE));
             }
         }
-        ui.checkbox(on, RichText::new(label).size(14.0).color(k.text)).changed()
+        wmr_ui::widgets::check(ui, on, RichText::new(label).size(14.0).color(k.text)).changed()
     })
 }
 

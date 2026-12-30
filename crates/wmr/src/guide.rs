@@ -227,6 +227,11 @@ impl App {
                     Action::Info => "No file is renamed",
                     _ => "Each file gets a link with its new name",
                 };
+                // A tick alone doesn't rename what was only guessed, or what a person is asked about.
+                let c = &self.counts;
+                let n = c.ready + if self.guesses_too { c.guessed } else { 0 };
+                let some = format!("{} of {} ticked files {} new name", thousands(n), thousands(c.ticked), if n == 1 { "gets its" } else { "get their" });
+                let name = if self.action == Action::Move && !self.narrowed() && n > 0 && n + c.right + c.done < c.ticked { &some } else { name };
                 let mut inside = Vec::new();
                 if self.st.story {
                     inside.push("info".to_owned());
@@ -262,8 +267,15 @@ impl App {
                 let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
                 icon(ui.painter(), r, Icon::Warn, k.warn);
             }
-            
-            let s = self.will_save();
+            let mut s = self.will_save();
+            // A filter doesn't hold anything back.
+            if self.tab == Tab::Rename && !self.narrowed() && self.view.len() < self.rows.len() {
+                let seen = self.view.iter().filter(|i| self.rows[**i].item.picked).count();
+                let hidden = self.counts.ticked.saturating_sub(seen);
+                if hidden > 0 {
+                    s = format!("Also {} hidden by the filter. {s}", if hidden == 1 { "1 ticked file".to_owned() } else { format!("{} ticked files", thousands(hidden)) });
+                }
+            }
             cut(ui, RichText::new(&s).font(bold(14.0)).color(if warn { k.warn } else { k.text })).on_hover_text(&s);
         });
     }

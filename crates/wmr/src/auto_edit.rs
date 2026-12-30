@@ -315,7 +315,7 @@ impl Auto {
     pub fn plan(&self) -> String {
         let on: Vec<&Flow> = self.seen.flows.iter().filter(|f| f.on).collect();
         if on.is_empty() && !self.seen.names_on {
-            return "Turn on what you want done with new videos. From then on it happens without you.".into();
+            return "Turn on what you want done, then choose the folders it looks after. Everything else is left alone.".into();
         }
         let dirs: Vec<_> = self.seen.folders.iter().filter(|f| f.on).collect();
         if dirs.is_empty() {

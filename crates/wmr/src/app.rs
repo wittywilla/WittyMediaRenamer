@@ -63,6 +63,9 @@ pub enum Filter {
     Done,
 }
 
+/// In place of a run's name: undo brings back what was taken off the list.
+pub const LIST: &str = "list";
+
 impl Filter {
     fn takes(self, s: Stand) -> bool {
         match self {
@@ -283,6 +286,8 @@ pub struct App {
     pub held: HashMap<String, Batch>,
     pub last: Option<String>,
     pub presets: Vec<Preset>,
+    /// What was last taken off the list, and where it was.
+    gone: Vec<(usize, Row)>,
     pub preset: usize,
     pub saving: crate::saves::Measuring,
     pub logos: crate::names::Logos,
@@ -385,7 +390,8 @@ impl App {
             held: HashMap::new(),
             last: None,
             presets: convert::presets(),
-            preset: 0,
+            gone: Vec::new(),
+            preset: crate::saves::first(),
             saving: Default::default(),
             logos: Default::default(),
             auto: Default::default(),
@@ -516,6 +522,8 @@ impl App {
     }
 
     pub fn rename(&mut self) {
+        // Undo is about the last thing that was done.
+        self.toasts.retain(|t| t.undo.as_deref() != Some(LIST));
         if self.held_up() || self.is_busy(Lane::Match) || self.plan_at.is_some() || self.is_busy(Lane::Plan) {
             return;
         }
@@ -532,6 +540,10 @@ impl App {
     }
 
     pub fn undo(&mut self, id: String) {
+        if id == LIST {
+            self.toasts.retain(|t| t.undo.as_deref() != Some(LIST));
+            return self.put_back_rows();
+        }
         if self.held_up() {
             return self.toast("Wait until the running job is done", false);
         }
@@ -987,13 +999,39 @@ impl App {
 
     pub fn remove(&mut self, ids: &BTreeSet<Id>) {
         let next = self.next_after(ids);
-        self.rows.retain(|r| !ids.contains(&r.id));
+        let (gone, stay): (Vec<_>, Vec<_>) = std::mem::take(&mut self.rows).into_iter().enumerate().partition(|(_, r)| ids.contains(&r.id));
+        self.rows = stay.into_iter().map(|x| x.1).collect();
+        self.gone = gone;
+        self.toasts.retain(|t| t.undo.as_deref() != Some(LIST));
+        self.toast_undo(format!("{} taken off the list. The files themselves stay", crate::bars::files(self.gone.len())), true, Some(LIST.into()));
         self.sel = next.into_iter().collect();
         (self.cursor, self.anchor) = (next, next);
         self.preview.stop();
         // At once: the list is drawn before the next look at the rows.
         self.sift();
         self.plan();
+    }
+
+    /// What was taken off the list last comes back where it was.
+    fn put_back_rows(&mut self) {
+        let have: std::collections::HashSet<PathBuf> = self.rows.iter().map(|r| r.item.path.clone()).collect();
+        let mut stay = std::mem::take(&mut self.rows).into_iter();
+        for (at, r) in std::mem::take(&mut self.gone) {
+            if have.contains(&r.item.path) {
+                continue;
+            }
+            let n = at.saturating_sub(self.rows.len());
+            self.rows.extend(stay.by_ref().take(n));
+            self.rows.push(r);
+        }
+        self.rows.extend(stay);
+        self.sift();
+        self.plan();
+    }
+
+    /// Whether the last thing done was to take files off the list, and that can still be taken back.
+    pub fn list_undo(&self) -> bool {
+        self.toasts.iter().any(|t| t.undo.as_deref() == Some(LIST))
     }
 
     pub fn tick_rows(&mut self, ids: &BTreeSet<Id>, on: bool) {

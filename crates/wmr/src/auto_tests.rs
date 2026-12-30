@@ -203,7 +203,8 @@ fn an_original_comes_back() {
     shot(&mut h, "auto-held");
     h.get_by_label("Put the old one back").click();
     h.step();
-    until(&mut h, "back", |_| film.exists());
+    // An empty file holds the name for a moment, until the original is moved over it.
+    until(&mut h, "back", |_| std::fs::metadata(&film).is_ok_and(|m| m.len() > 0));
     assert_eq!(std::fs::read(&film).unwrap(), was);
 }
 

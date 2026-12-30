@@ -169,6 +169,10 @@ impl Tools {
         s
     }
 
+    fn count(&self, w: Which) -> usize {
+        self.owners.iter().flatten().filter(|o| Tools::takes(w, o)).count()
+    }
+
     fn takes(w: Which, o: &Owner) -> bool {
         let any = |s: State| o.things.iter().any(|t| t.state == s);
         match w {
@@ -679,7 +683,7 @@ impl App {
         let name = x.what.label();
         let could = go != Go::Leave || t.off.contains(&at) || (x.state == State::Differs && t.side.contains_key(&at));
         let mut on = go != Go::Leave;
-        let r = ui.add_enabled(could, egui::Checkbox::without_text(&mut on));
+        let r = wmr_ui::widgets::edged(ui, |ui| ui.add_enabled(could, egui::Checkbox::without_text(&mut on)));
         named(&r, &name);
         if r.changed() && !t.off.remove(&at) {
             t.off.insert(at);
@@ -796,7 +800,19 @@ impl App {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     let (s, c) = match self.tools.way {
                         _ if n == 0 && ask > 0 => (format!("{} changed in both places. Choose which one is right.", items(ask)), k.warn),
-                        _ if n == 0 => ("All tidy. Nothing left to do.".into(), k.good),
+                        _ if n == 0 => match (self.tools.count(Which::Lacks), self.tools.count(Which::Broken)) {
+                            (0, 0) => ("All tidy. Nothing left to do.".into(), k.good),
+                            (l, b) => {
+                                let mut s = "Nothing left to pack or take out.".to_owned();
+                                if l > 0 {
+                                    s += &format!(" Something is still missing for {}.", files(l));
+                                }
+                                if b > 0 {
+                                    s += &format!(" {} can't be read.", files(b));
+                                }
+                                (s, k.text)
+                            }
+                        },
                         Way::Pack => (format!("{} will go into .wittyinfo files", items(pack)), k.text),
                         Way::Unpack => (format!("{} will come out as files", items(out)), k.text),
                         Way::Both => (format!("{} will be brought up to date", items(n)), k.text),
@@ -1187,7 +1203,7 @@ impl App {
                 ui.painter().line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, k.line));
                 let mut ui = ui.new_child(egui::UiBuilder::new().id_salt(i).max_rect(r.shrink2(vec2(10.0, 3.0))).layout(Layout::left_to_right(Align::Center)));
                 let mut tick = on;
-                let c = ui.add(egui::Checkbox::without_text(&mut tick));
+                let c = wmr_ui::widgets::edged(&mut ui, |ui| ui.add(egui::Checkbox::without_text(&mut tick)));
                 named(&c, &format!("Select {}", x.title));
                 if c.changed() {
                     if !t.ticked.remove(&i) {

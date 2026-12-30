@@ -1181,7 +1181,7 @@ impl Auto {
                 // The last one stays: none at all would mean every flow.
                 let last = on && f.flows.len() == 1;
                 let name = if x.on { x.name.clone() } else { format!("{} (off)", x.name) };
-                if ui.add_enabled(!last, egui::Checkbox::new(&mut on, name)).changed() {
+                if wmr_ui::widgets::edged(ui, |ui| ui.add_enabled(!last, egui::Checkbox::new(&mut on, name))).changed() {
                     if on { f.flows.push(x.id.clone()) } else { f.flows.retain(|i| *i != x.id) }
                 }
             }

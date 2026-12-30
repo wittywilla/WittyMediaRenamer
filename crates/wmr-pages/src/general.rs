@@ -325,7 +325,7 @@ pub fn look(ui: &mut Ui, cx: &mut Cx<'_>) {
     });
     split(ui);
     spot(ui, "Text size", |ui| {
-        let all = [(1.0, "Normal", ""), (1.15, "Larger", ""), (1.3, "Large", ""), (1.5, "Very large", "")];
+        let all = [(1.0, "Normal", ""), (1.15, "A bit larger", ""), (1.3, "Large", ""), (1.5, "Very large", "")];
         if pick(ui, "Text size", &mut cx.st.text_size, &all) {
             cx.changed();
         }
