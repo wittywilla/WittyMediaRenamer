@@ -76,6 +76,8 @@ pub fn scan(roots: &[PathBuf], stop: &AtomicBool, mut on: impl FnMut(PathBuf)) -
                 .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
                 .map(|e| e.path())
                 .collect();
+            // A video's seek previews go with it, and hold nothing to rename.
+            inside.retain(|p| !rename::is_previews(p) || disk::seen(p).is_ok_and(|m| m.is_file()));
             // A disc's folder is one thing: what is in it keeps its names.
             if inside.iter().any(|i| i.ends_with("VIDEO_TS") || i.ends_with("BDMV")) {
                 continue;
@@ -293,8 +295,16 @@ pub fn run(
     let mut folders = Folders::default();
     let mut steps: Vec<Step> = Vec::new();
     let mut claimed = HashSet::new();
+    let mut unlinked = 0;
     for (it, to) in items {
         for s in folders.steps_for(&it.path, to, &it.info) {
+            if matches!(what.action, Action::HardLink | Action::SymLink)
+                && rename::is_previews(&s.from)
+                && rename::is_folder(&s.from)
+            {
+                unlinked += 1;
+                continue;
+            }
             // Two videos can share a subtitle by name; the first takes it.
             if claimed.insert(s.from.clone()) {
                 steps.push(s);
@@ -303,6 +313,11 @@ pub fn run(
     }
     let (batch, failed) = rename::apply(&steps, what.action, &Pacer::new(st), |i, n| on("Renaming", i, n))?;
     let mut out = Outcome { batch, failed, ..Outcome::default() };
+    if unlinked > 0 {
+        out.notes.push(format!(
+            "Folders of seek previews can't be linked, so {unlinked} stayed only beside the first video. Copying takes them along"
+        ));
+    }
     let done: HashSet<PathBuf> = out.batch.steps.iter().map(|s| s.to.clone()).collect();
     for (it, to) in items {
         if done.contains(to) || (it.path == *to && disk::exists(to)) {
@@ -321,7 +336,14 @@ pub fn run(
             let os = it.found.as_ref().and_then(|f| orders.get(&show_key(f))).unwrap_or(&none);
             let w = metadata::write_with(
                 to,
-                &About { info: &it.info, found: it.found.as_ref(), ep: it.ep.as_ref(), names: it.names.as_deref(), titles: it.titles.as_deref(), orders: os },
+                &About {
+                    info: &it.info,
+                    found: it.found.as_ref(),
+                    ep: it.ep.as_ref(),
+                    names: it.names.as_deref(),
+                    titles: it.titles.as_deref(),
+                    orders: os,
+                },
                 what.metadata,
                 st.artwork,
                 st.keep_name.then(|| it.name()).as_deref(),

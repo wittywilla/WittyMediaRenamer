@@ -5,6 +5,7 @@ mod groups;
 mod inside;
 mod keys;
 mod layout;
+mod logos;
 mod saves;
 mod names;
 mod results;

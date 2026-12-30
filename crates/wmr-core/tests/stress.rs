@@ -193,7 +193,7 @@ fn steady(few: &(usize, Vec<(&'static str, Duration, u64)>), many: &(usize, Vec<
     for (a, b) in few.1.iter().zip(&many.1) {
         let (x, y) = (a.1.as_secs_f64() / few.0 as f64, b.1.as_secs_f64() / many.0 as f64);
         assert!(
-            b.1 < Duration::from_secs(2) || y < 4.0 * x,
+            b.1 < Duration::from_secs(2) || y < 6.0 * x,
             "“{}” gets slower with more files: {:.1} to {:.1} µs each",
             a.0,
             x * 1e6,

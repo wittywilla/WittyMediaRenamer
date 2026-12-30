@@ -326,11 +326,17 @@ pub fn write_files(b: &Batch) -> Vec<String> {
 pub fn forget_files(b: &Batch, still: &[Step]) {
     let _turn = turn();
     let dirs: HashSet<&Path> = b.steps.iter().filter_map(|s| s.to.parent()).collect();
+    let mine: HashSet<&PathBuf> = b.steps.iter().map(|s| &s.to).collect();
+    // One read from a folder may have got a number after its id here.
+    let id = if b.imported { b.id.split('+').next().unwrap_or_default() } else { &b.id };
     let kept: HashSet<PathBuf> = still.iter().map(|s| s.to.clone()).collect();
     put_all(dirs.into_iter().filter_map(|d| {
         let mut r = read(d).ok()?;
         let n = r.renames.len();
-        r.renames.retain(|e| e.batch != b.id || kept.contains(&d.join(&e.new_name)));
+        r.renames.retain(|e| {
+            let p = d.join(&e.new_name);
+            e.batch != id || kept.contains(&p) || !mine.contains(&p)
+        });
         (r.renames.len() != n).then(|| (d.to_path_buf(), r))
     }));
 }
@@ -342,7 +348,9 @@ pub fn batches_in(dir: &Path) -> Result<Vec<Batch>, String> {
         // The file may be a stranger's: a new name is only ever a name in this folder.
         if e.new_name.is_empty()
             || e.new_name.contains(['/', '\\', '\0'])
+            || e.new_name == "."
             || e.new_name.starts_with("..")
+            || cfg!(windows) && e.new_name.contains(':')
             || e.old_path.is_empty()
         {
             continue;
@@ -355,11 +363,7 @@ pub fn batches_in(dir: &Path) -> Result<Vec<Batch>, String> {
             imported: true,
             ..Batch::default()
         });
-        b.steps.push(Step {
-            from,
-            to: dir.join(&e.new_name),
-            info: e.metadata.map(Box::new),
-        });
+        b.steps.push(Step { from, to: dir.join(&e.new_name), info: e.metadata.map(Box::new) });
     }
     Ok(out.into_values().collect())
 }
@@ -518,9 +522,7 @@ impl Db {
     /// Whether every rename in these batches is known already.
     pub fn knows(&self, batches: &[Batch]) -> R<bool> {
         for b in batches {
-            let Some(have) = self.batch(&b.id)? else { return Ok(false) };
-            // Known by name: the folder may have moved, or have only a part of the batch.
-            let have: HashSet<(String, String)> = have.steps.iter().map(|s| (name(&s.from), name(&s.to))).collect();
+            let have = self.names_of(b)?.0;
             if !b.steps.iter().all(|s| have.contains(&(name(&s.from), name(&s.to)))) {
                 return Ok(false);
             }
@@ -528,18 +530,33 @@ impl Db {
         Ok(true)
     }
 
+    /// The names that are known of a batch read from a folder: which may have moved, or have only a part of it. With them,
+    /// the batch that more of its steps can go to. Never one of our own: anyone can write its id into a file.
+    fn names_of(&self, b: &Batch) -> R<(HashSet<(String, String)>, Batch)> {
+        let mut names = HashSet::new();
+        let mut id = b.id.clone();
+        for n in 1.. {
+            let Some(have) = self.batch(&id)? else { break };
+            names.extend(have.steps.iter().map(|s| (name(&s.from), name(&s.to))));
+            if have.imported && have.action == b.action {
+                return Ok((names, have));
+            }
+            id = format!("{}+{n}", b.id);
+        }
+        Ok((names, Batch { id, steps: Vec::new(), made: Vec::new(), imported: true, ..b.clone() }))
+    }
+
     /// Adds batches read from folders. Gives how many renames were new.
     pub fn import(&mut self, batches: Vec<Batch>) -> R<usize> {
         let mut new = 0;
         for b in batches {
-            let mut have = self.batch(&b.id)?.unwrap_or_else(|| Batch { steps: Vec::new(), ..b.clone() });
-            let known: HashSet<(String, String)> = have.steps.iter().map(|s| (name(&s.from), name(&s.to))).collect();
+            let (known, mut to) = self.names_of(&b)?;
             let add: Vec<Step> =
                 b.steps.into_iter().filter(|s| !known.contains(&(name(&s.from), name(&s.to)))).collect();
             if !add.is_empty() {
                 new += add.len();
-                have.steps.extend(add);
-                self.save(&have)?;
+                to.steps.extend(add);
+                self.save(&to)?;
             }
         }
         Ok(new)

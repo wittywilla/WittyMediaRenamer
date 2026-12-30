@@ -154,9 +154,14 @@ fn prune(dir: &Path, start: &str, end: &str) {
     }
 }
 
-/// Something that went as it should.
+/// Something that went as it should. A name with a line break in it must not look like an entry of its own.
 pub fn info(text: &str) {
-    put(&format!("[{}] INFO  {text}\n", now()));
+    put(&format!("[{}] INFO  {}\n", now(), indent(text, "    ")));
+}
+
+/// Every further line stands in from the edge, where only entries begin.
+fn indent(text: &str, by: &str) -> String {
+    text.trim_end().lines().collect::<Vec<_>>().join(&format!("\n{by}")).replace('\r', " ")
 }
 
 /// What the program is busy with, for a crash report.
@@ -166,9 +171,16 @@ pub fn doing(text: &str) {
 
 /// A problem: what happened, what it means, what to do, and the details.
 pub fn problem(what: &str, means: &str, try_this: &str, technical: &str) {
-    let mut t = format!("[{}] ERROR {what}\n    What it means: {means}\n    What to do:    {try_this}\n", now());
+    let far = " ".repeat(19);
+    let mut t = format!(
+        "[{}] ERROR {}\n    What it means: {}\n    What to do:    {}\n",
+        now(),
+        indent(what, "    "),
+        indent(means, &far),
+        indent(try_this, &far)
+    );
     if !technical.trim().is_empty() {
-        let _ = writeln!(t, "    Technical:     {}", technical.trim().replace('\n', "\n                   "));
+        let _ = writeln!(t, "    Technical:     {}", indent(technical.trim(), &far));
     }
     put(&t);
 }
@@ -332,10 +344,7 @@ pub fn begin() -> bool {
     } else {
         None
     };
-    info(&format!(
-        "Started\n{}",
-        about_system().trim_end().lines().map(|l| format!("    {l}")).collect::<Vec<_>>().join("\n")
-    ));
+    info(&format!("Started\n{}", about_system()));
     if old.is_some() {
         problem(
             "The program didn't close properly last time",

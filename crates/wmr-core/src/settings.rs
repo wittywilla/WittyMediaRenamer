@@ -317,18 +317,30 @@ fn write_file(path: &Path, data: &[u8], private: bool, sure: bool) -> std::io::R
     if witty_netfs::is_remote(path) {
         return crate::disk::write_whole(path, data);
     }
-    let tmp = half_name(path);
     let mut o = std::fs::OpenOptions::new();
-    o.write(true).create(true).truncate(true);
+    // Always a new file: a link that someone left under the name would lead elsewhere.
+    o.write(true).create_new(true);
     #[cfg(unix)]
     if private {
         use std::os::unix::fs::OpenOptionsExt;
         o.mode(0o600);
     }
     let _ = private;
-    let done = o
-        .open(&tmp)
-        .and_then(|mut f| f.write_all(data).and_then(|()| if sure { crate::disk::to_disk(&f) } else { Ok(()) }))
+    let mut tmp = half_name(path);
+    let mut made = o.open(&tmp);
+    for _ in 0..100 {
+        if !made.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::AlreadyExists) {
+            break;
+        }
+        // Left by an earlier run that had the same number.
+        tmp = half_name(path);
+        made = o.open(&tmp);
+    }
+    let mut f = made?;
+    let done = f
+        .write_all(data)
+        .and_then(|()| if sure { crate::disk::to_disk(&f) } else { Ok(()) })
+        .map(|()| drop(f))
         .and_then(|()| std::fs::rename(&tmp, path));
     if done.is_err() {
         let _ = std::fs::remove_file(&tmp);

@@ -533,6 +533,13 @@ impl App {
             x -= 10.0;
         }
         let left = r.left() + 104.0;
+        let logo = if self.st.logos && x - left > 300.0 { crate::logos::first(&row.item).filter(|c| !self.logos.failed(&c.logo)) } else { None };
+        let logo = logo.map(|c| {
+            x -= crate::logos::ROOM;
+            let b = Rect::from_min_size(pos2(x, y - 12.0), vec2(crate::logos::ROOM, 24.0));
+            x -= 10.0;
+            (b, c)
+        });
         let year = p.layout_no_wrap(t.year.clone(), font(11.5), k.dim);
         let name = text(ui, &t.title, bold(12.5), k.text, x - left - year.size().x - 6.0);
         let nw = name.size().x;
@@ -568,6 +575,9 @@ impl App {
         }
         let i = self.view[t.from];
         resp.context_menu(|ui| self.menu(ui, i));
+        if let Some((b, c)) = logo {
+            self.row_logo(ui, b, i, &c);
+        }
     }
 
     /// "Absolute → Aired".

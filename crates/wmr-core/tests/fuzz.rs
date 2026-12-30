@@ -6,6 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use common::Dice;
+use wmr_core::chars::{Chars, ODD, Way};
 use wmr_core::detect::detect;
 use wmr_core::job::{self, Item};
 use wmr_core::model::{Info, Kind};
@@ -18,15 +19,15 @@ const SEEDS: &[&str] = &[
     "Show Name - 1x02 - The Title [720p].mp4",
     "[Group] Anime Title - 05v2 (BD 1080p x265 10-bit) [ABCD1234].mkv",
     "[Group] Anime 2nd Season - 05-06 [1080p].mkv",
-    "Movie Title (1999) {imdb-tt0133093} [2160p] {edition-Director's Cut}.mkv",
-    "2001.A.Space.Odyssey.1968.REMASTERED.4K.HDR.DV.TrueHD.Atmos.7.1.mkv",
+    "Movie Title (1999) {imdb-tt0000000} [2160p] {edition-Director's Cut}.mkv",
+    "2031.A.Paper.Harbour.1968.REMASTERED.4K.HDR.DV.TrueHD.Atmos.7.1.mkv",
     "Daily.Show.2020.01.31.Guest.Name.720p.mkv",
     "31-01-2020 clip.mp4",
-    "20200131 - A video title [dQw4w9WgXcQ].webm",
+    "20200131 - A video title [aB3-dE_6hIj].webm",
     "01 - Artist - Song (Official Music Video).mp3",
     "1-07. Song Title.flac",
     "Super Game (USA, Europe) (En,Fr,De) (Rev 1) (Beta).sfc",
-    "Game (Disc 1 of 2) [SLUS-01234].chd",
+    "Game (Disc 1 of 2) [SLUS-00000].chd",
     "風の町 第3季 第12話.mkv",
     "Сериал - Сезон 1 - Серия 02.avi",
     "Comic Name v02 #013 (2015).cbz",
@@ -227,10 +228,18 @@ fn odd(d: &mut Dice) -> String {
 
 /// What Windows takes as a name, which every other system does as well.
 fn fine(part: &str) -> Result<(), &'static str> {
+    if part.contains(ODD) {
+        return Err("a forbidden sign");
+    }
+    fine_kept(part)
+}
+
+/// The same, but for signs that a person wants to keep.
+fn fine_kept(part: &str) -> Result<(), &'static str> {
     if part.is_empty() || part == "." || part == ".." {
         return Err("no name");
     }
-    if part.chars().any(|c| "<>:\"/\\|?*".contains(c) || (c as u32) < 32) {
+    if part.contains(['/', '\\']) || part.chars().any(char::is_control) {
         return Err("a forbidden sign");
     }
     if part.ends_with(['.', ' ']) {
@@ -253,6 +262,10 @@ fn fine(part: &str) -> Result<(), &'static str> {
 }
 
 fn check(name: &str, from: &str) {
+    check_with(name, from, fine);
+}
+
+fn check_with(name: &str, from: &str, fine: fn(&str) -> Result<(), &'static str>) {
     for p in name.split('/') {
         fine(p).unwrap_or_else(|e| panic!("{e}: {name:?} from {from:?}"));
     }
@@ -262,6 +275,20 @@ fn check(name: &str, from: &str) {
         to.starts_with(root) && to.components().all(|c| c != Component::ParentDir) && to != root,
         "{to:?} from {from:?}"
     );
+}
+
+/// What becomes of odd signs, in every way a person can choose, and with replacements of their own.
+fn check_ways(pattern: &str, info: &Info, from: &str, own: &Chars) {
+    let render = |c: &Chars| template::render_with(pattern, info, from, c).ok();
+    let all: Vec<_> = Way::ALL.iter().map(|w| render(&Chars::new(*w))).collect();
+    for (way, name) in Way::ALL.iter().zip(&all) {
+        if let Some(n) = name {
+            check_with(n, from, if *way == Way::Keep { fine_kept } else { fine });
+        }
+    }
+    if let Some(n) = render(own) {
+        check_with(&n, from, if own.way == Way::Keep { fine_kept } else { fine });
+    }
 }
 
 const PATTERNS: &[&str] = &[
@@ -279,7 +306,7 @@ const PATTERNS: &[&str] = &[
 fn many(seed: u64, n: usize) -> (Duration, String) {
     let mut d = Dice(seed);
     let mut worst = (Duration::ZERO, String::new());
-    let own: Vec<BTreeMap<String, String>> =
+    let patterns: Vec<BTreeMap<String, String>> =
         PATTERNS.iter().map(|p| Kind::ALL.iter().map(|k| (k.key().to_owned(), (*p).to_owned())).collect()).collect();
     for i in 0..n {
         let name = odd(&mut d);
@@ -302,13 +329,26 @@ fn many(seed: u64, n: usize) -> (Duration, String) {
         if let Ok(r) = template::render(PATTERNS[i % PATTERNS.len()], &info, &name) {
             check(&r, &name);
         }
+        let mut own = Chars::new(Way::ALL[d.below(3)]);
+        (0..d.below(4)).for_each(|_| {
+            own.own.insert(ODD[d.below(ODD.len())], (*d.pick(BITS)).to_owned());
+        });
+        check_ways(PATTERNS[i % PATTERNS.len()], &info, &name, &own);
+        check_ways(Style::Witty.pattern(info.kind), &info, &name, &own);
         let st = Settings {
             style: Style::Custom,
-            patterns: own[i % own.len()].clone(),
+            patterns: patterns[i % patterns.len()].clone(),
+            chars: own,
             output: "/library/out".into(),
             ..Settings::default()
         };
-        let item = Item { path: path.clone(), info: Info { locked: false, ..info }, ..Item::default() };
+        let mut item = Item { path: path.clone(), info: Info { locked: false, ..info }, ..Item::default() };
+        // Without an odd sign, all ways give one name.
+        if job::odd(&item, &st).is_empty() && job::new_path(&item, &st).is_ok_and(|p| p.as_os_str().len() < 120) {
+            let of = |w| job::new_path(&Item { chars: Some(Chars::new(w)), ..item.clone() }, &st).ok();
+            assert!(of(Way::Plain) == of(Way::Keep) && of(Way::Plain) == of(Way::LookAlike), "{path:?}");
+        }
+        item.chars = (i % 2 == 0).then(|| Chars::new(Way::ALL[i / 2 % 3]));
         if let Ok(to) = job::new_path(&item, &st) {
             assert!(
                 to.starts_with("/library/out") && !to.components().any(|c| c == Component::ParentDir),
@@ -374,6 +414,7 @@ fn odd_values() {
             format!("{field}{}", d.pick(BITS)),
             format!("a/{field}/{field}"),
         ] {
+            check_ways(&p, &i, "old", &Chars::default());
             if let Ok(r) = template::render(&p, &i, "old") {
                 check(&r, &format!("{p:?} {i:?}"));
             }

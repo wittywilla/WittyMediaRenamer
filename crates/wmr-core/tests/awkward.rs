@@ -102,7 +102,7 @@ fn files_change_under_the_work() {
     for n in ["swap a", "swap b"] {
         assert_eq!(now.values().filter(|v| *v == n).count(), 1);
     }
-    assert!(!now.keys().any(|k| k.contains(".wmr-")), "{now:#?}");
+    assert!(!now.keys().any(|k| k.contains("wmr-")), "{now:#?}");
     assert!((3..=4).contains(&bad.len()), "{bad:#?}");
     back(&mut b);
     assert_eq!(contents(&picture(t.path())), contents(&now));
@@ -141,7 +141,7 @@ fn a_full_disk() {
         assert!(!bad.is_empty() && !b.steps.is_empty(), "{} moved, {} not", b.steps.len(), bad.len());
         assert!(bad.iter().all(|(_, e)| wmr_core::log::explain(e).0.contains("full")), "{:?}", bad[0].1);
         let lib = picture(&d.at.join("lib"));
-        assert!(!lib.keys().any(|k| k.contains(".wmr-")), "{lib:#?}");
+        assert!(!lib.keys().any(|k| k.contains("wmr-")), "{lib:#?}");
         assert_eq!(lib.keys().filter(|k| k.ends_with('/')).count(), b.steps.len(), "{lib:#?}");
         let mut all = contents(&lib);
         if action == Action::Move {
@@ -174,10 +174,10 @@ fn strange_names() {
         (long('a', ".mkv"), long('b', ".mkv")),
         ("caf\u{e9}.mkv".into(), "cafe\u{301} 2.mkv".into()),
         // Composed to decomposed and the other way: on a Mac both are one name.
-        ("Am\u{e9}lie.mkv".into(), "Ame\u{301}lie.mkv".into()),
-        ("Le\u{301}on.mkv".into(), "L\u{e9}on.mkv".into()),
+        ("Orv\u{e9}la.mkv".into(), "Orve\u{301}la.mkv".into()),
+        ("Te\u{301}mbor.mkv".into(), "T\u{e9}mbor.mkv".into()),
         ("👩‍👩‍👧‍👦🎬.mkv".into(), "🎬👩‍👩‍👧‍👦.mkv".into()),
-        ("진격의 거인.mkv".into(), "進撃の巨人.mkv".into()),
+        ("등불 언덕.mkv".into(), "灯火の丘と海.mkv".into()),
         ("lower.mkv".into(), "LOWER.mkv".into()),
         ("ß.mkv".into(), "SS.mkv".into()),
         (" space .mkv".into(), "-dash 'quote' \"double\" $x `y`.mkv".into()),
@@ -220,6 +220,39 @@ fn details_beside_the_longest_name() {
     let p = t.path().join(format!("{}.json", "n".repeat(250)));
     settings::write_whole(&p, b"{}", false).unwrap();
     assert_eq!(fs::read(&p).unwrap(), b"{}");
+}
+
+/// Locked in the Finder: it stays where it is, once, and a copy of it can be taken back.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_locked_file() {
+    setup();
+    let t = tempfile::tempdir().unwrap();
+    let Some(d) = common::Disk::new(t.path(), &t.path().join("other"), "APFS", "40m") else { return };
+    let p = |n: &str| t.path().join("in").join(n);
+    put(&p("a.mkv"), "a");
+    put(&p("a.trickplay/320 - 10x10/0.jpg"), "sheet");
+    let before = picture(&p(""));
+    let flag = |f: &str| {
+        for n in ["a.mkv", "a.trickplay/320 - 10x10/0.jpg"] {
+            assert!(std::process::Command::new("/usr/bin/chflags").arg(f).arg(p(n)).status().unwrap().success());
+        }
+    };
+    flag("uchg");
+    let steps = |to: &Path| [step(p("a.mkv"), to.join("b.mkv")), step(p("a.trickplay"), to.join("b.trickplay"))];
+    let far = d.at.join("lib");
+    let (b, bad) = go(&steps(&far), Action::Move);
+    assert!(b.steps.is_empty() && bad.len() == 2, "{bad:?}");
+    assert!(bad.iter().all(|b| b.1.contains("locked")), "{bad:?}");
+    assert!(!far.exists(), "{:?}", picture(&far));
+    for to in [&far, &t.path().join("near")] {
+        let (mut b, bad) = go(&steps(to), Action::Copy);
+        assert!(bad.is_empty(), "{bad:?}");
+        assert_eq!(contents(&before), contents(&picture(to)));
+        assert!(back(&mut b).is_empty() && !to.exists());
+    }
+    same(&before, &picture(&p("")), "at the end");
+    flag("nouchg");
 }
 
 /// Names that only differ in capitals are two files on some disks.
@@ -375,6 +408,126 @@ fn damaged_journals_and_records() {
     assert_eq!(kept, bad.len());
 }
 
+/// A stranger's file can carry the id of a batch of ours. What it says goes into a batch of its own.
+#[test]
+fn a_borrowed_id() {
+    setup();
+    let t = tempfile::tempdir().unwrap();
+    let (ours, theirs) = (t.path().join("ours"), t.path().join("theirs"));
+    put(&ours.join("a.mkv"), "a");
+    put(&theirs.join("new.mkv"), "theirs");
+    let mut db = Db::at(&t.path().join("db.sqlite")).unwrap();
+    let (b, _) = go(&[step(ours.join("a.mkv"), ours.join("b.mkv"))], Action::Move);
+    db.save(&b).unwrap();
+    record::write_files(&b);
+    let line = serde_json::json!({"batch": b.id, "when": b.when, "action": "move", "oldPath": "old.mkv", "newName": "new.mkv"});
+    let text = serde_json::json!({"format": "wittymediarenamer", "version": 1, "renames": [line]});
+    fs::write(theirs.join(record::FILE), text.to_string()).unwrap();
+    let read = record::batches_in(&theirs).unwrap();
+    assert!(!db.knows(&read).unwrap());
+    assert_eq!(db.import(read.clone()).unwrap(), 1);
+    assert!(db.knows(&read).unwrap());
+    assert_eq!(db.import(read).unwrap(), 0);
+    // Ours, read again, is known.
+    assert!(db.knows(&record::batches_in(&ours).unwrap()).unwrap());
+    let own = db.batch(&b.id).unwrap().unwrap();
+    assert!(own.steps.len() == 1 && !own.imported);
+    let row = db.rows("new.mkv", 9).unwrap().remove(0);
+    let mut other = db.batch(&row.batch).unwrap().unwrap();
+    assert!(other.id != b.id && other.imported);
+    assert!(job::undo(&mut other, &Settings { pace: Choice::Off, ..Settings::default() }, Some(&mut db)).is_empty());
+    assert!(theirs.join("old.mkv").exists() && ours.join("b.mkv").exists());
+    // The line is gone with it, and with it the file that held nothing else.
+    assert!(!theirs.join(record::FILE).exists() && ours.join(record::FILE).exists());
+}
+
+/// Same size, same time, same beginning and end: a stranger's record calls one the copy of the other.
+#[test]
+fn another_file_that_looks_the_same() {
+    setup();
+    let t = tempfile::tempdir().unwrap();
+    let p = |n: &str| t.path().join(n);
+    let mut data = vec![7u8; 5 << 20];
+    fs::write(p("old.mkv"), &data).unwrap();
+    data[2_600_000] = 8;
+    let undo = |action: &str| {
+        let line = serde_json::json!({"batch": "s", "action": action, "oldPath": "old.mkv", "newName": "new.mkv"});
+        let text = serde_json::json!({"format": "wittymediarenamer", "version": 1, "renames": [line]});
+        fs::write(p(record::FILE), text.to_string()).unwrap();
+        back(&mut record::batches_in(t.path()).unwrap()[0])
+    };
+    for action in ["copy", "hard-link"] {
+        fs::write(p("new.mkv"), &data).unwrap();
+        let time = fs::metadata(p("old.mkv")).unwrap().modified().unwrap();
+        fs::File::options().write(true).open(p("new.mkv")).unwrap().set_modified(time).unwrap();
+        let bad = undo(action);
+        assert!(bad.len() == 1 && bad[0].1.contains("changed since"), "{action}: {bad:?}");
+        assert!(fs::read(p("new.mkv")).unwrap() == data);
+        // A true one goes.
+        fs::remove_file(p("new.mkv")).unwrap();
+        if action == "copy" {
+            fs::copy(p("old.mkv"), p("new.mkv")).unwrap();
+        } else {
+            fs::hard_link(p("old.mkv"), p("new.mkv")).unwrap();
+        }
+        assert!(undo(action).is_empty() && !p("new.mkv").exists() && p("old.mkv").exists());
+    }
+}
+
+/// Look-alike and kept signs, from the lookup's title to the disk and back.
+#[test]
+fn signs_as_a_person_wants_them() {
+    use wmr_core::chars::{Chars, Way};
+    setup();
+    let t = tempfile::tempdir().unwrap();
+    let out = t.path().join("out");
+    let title = "Who: *Me*? <Or> \"You\" | Us";
+    let mut items = Vec::new();
+    let st = Settings {
+        output: out.to_string_lossy().into_owned(),
+        artwork: false,
+        pace: Choice::Off,
+        chars: Chars::new(Way::LookAlike),
+        ..Settings::default()
+    };
+    for (i, own) in [None, Some(Chars::new(Way::Keep)), Some(Chars::new(Way::Plain))].into_iter().enumerate() {
+        let from = t.path().join(format!("in/{i}.2031.mkv"));
+        put(&from, &i.to_string());
+        put(&from.with_extension("en.srt"), "words");
+        put(&from.with_extension("trickplay").join("320 - 10x10/0.jpg"), "sheet");
+        let mut it = job::Item::new(from, None);
+        (it.info.kind, it.info.title, it.info.year) = (wmr_core::model::Kind::Movie, title.into(), Some(2031));
+        it.chars = own;
+        assert_eq!(job::odd(&it, &st).len(), 7);
+        let to = job::new_path(&it, &st).unwrap();
+        items.push((it, to));
+    }
+    let before = picture(t.path());
+    let what = job::Order2 { action: Action::Move, metadata: wmr_core::metadata::Mode::None };
+    let mut db = Db::at(&settings::data_dir().join("signs.sqlite")).unwrap();
+    let mut o = job::run(&items, &st, what, &HashMap::new(), Some(&mut db), |_, _, _| true).unwrap();
+    assert!(o.failed.is_empty() && o.batch.steps.len() == 9, "{:?}", o.failed);
+    let names: Vec<String> =
+        items.iter().map(|(_, to)| to.file_stem().unwrap().to_string_lossy().into_owned()).collect();
+    assert!(names[0].starts_with("Who： ＊Me＊？ ＜Or＞ ＂You＂ ｜ Us"), "{names:?}");
+    assert!(names[1].starts_with(title), "{names:?}");
+    assert!(!wmr_core::chars::has_odd(&names[2]), "{names:?}");
+    for (_, to) in &items {
+        assert!(to.exists() && to.with_extension("en.srt").exists() && to.with_extension("trickplay").is_dir());
+    }
+    // The folder's own file knows them as well.
+    let known: usize = items
+        .iter()
+        .map(|(_, to)| to.parent().unwrap())
+        .collect::<std::collections::HashSet<_>>()
+        .into_iter()
+        .map(|d| record::batches_in(d).unwrap().iter().map(|b| b.steps.len()).sum::<usize>())
+        .sum();
+    assert_eq!(known, 9);
+    assert!(job::undo(&mut o.batch, &st, Some(&mut db)).is_empty());
+    same(&before, &picture(t.path()), "after the undo");
+}
+
 /// Written twice, as after a crash between two steps, a batch is there once.
 #[test]
 fn a_record_written_twice() {
@@ -433,4 +586,26 @@ fn stopped_at_any_moment() {
             same(&before, &picture(t.path()), &format!("{what}, after the undo"));
         }
     }
+}
+
+/// A link under the name of a file that is only half written yet must not lead the writing elsewhere.
+#[test]
+fn a_link_in_place_of_a_half_file() {
+    setup();
+    let t = tempfile::tempdir().unwrap();
+    put(&t.path().join("precious"), "mine");
+    // The number each write takes isn't known here, so many are laid out.
+    for n in 0..3_000 {
+        symlink(t.path().join("precious"), t.path().join(format!(".wmr-half-{}-{n}.tmp", std::process::id()))).unwrap();
+    }
+    let to = t.path().join("details.json");
+    // It may give up, but never follows one.
+    let done = settings::write_whole(&to, b"new", false);
+    assert_eq!(fs::read_to_string(t.path().join("precious")).unwrap(), "mine");
+    assert!(done.is_err() || fs::read(&to).unwrap() == b"new");
+    for e in fs::read_dir(t.path()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with('.')) {
+        fs::remove_file(e.path()).unwrap();
+    }
+    settings::write_whole(&to, b"newer", false).unwrap();
+    assert_eq!(fs::read(&to).unwrap(), b"newer");
 }

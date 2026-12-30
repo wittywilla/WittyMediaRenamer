@@ -257,6 +257,7 @@ pub struct App {
     pub presets: Vec<Preset>,
     pub preset: usize,
     pub saving: crate::saves::Measuring,
+    pub logos: crate::names::Logos,
     pub results: crate::results::Results,
     /// The new file is looked at, not the old one.
     pub see_new: Option<Id>,
@@ -334,6 +335,7 @@ impl App {
             presets: convert::presets(),
             preset: 0,
             saving: Default::default(),
+            logos: Default::default(),
             results: Default::default(),
             see_new: None,
             into: (true, false),
@@ -798,7 +800,7 @@ impl App {
             self.sift();
         }
         self.measure();
-        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| Some(f.path().to_path_buf())).collect());
+        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         if !dropped.is_empty() {
             self.add(dropped);
         }
