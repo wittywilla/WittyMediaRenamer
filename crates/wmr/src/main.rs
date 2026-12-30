@@ -7,14 +7,18 @@ mod bars;
 mod calm;
 mod covers;
 mod cli;
+mod foot;
+mod gaps_page;
 mod groups;
 mod guide;
 #[cfg(test)]
 mod guide_tests;
 mod inside;
+mod issues;
 mod keys;
 mod layout;
 mod learn;
+mod ledger;
 mod logos;
 mod saves;
 mod names;

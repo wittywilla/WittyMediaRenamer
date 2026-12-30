@@ -16,7 +16,7 @@ New here? [Your first folder](docs/getting-started.md) goes from the download to
 - **Saves info, pictures and subtitles** in the form your player reads: all in one `.wittyinfo` for WittyMediaServer, separate files for Plex, Jellyfin, Emby and Kodi, or both. **Each of the three can be left out**, for any player. Music gets a `.wittyaudio` and games a `.wittyplay`.
 - **Finds subtitles** on OpenSubtitles and Subvault, and with your own free key on SubDL and SubSource. You can read one, or watch the video with it, before it is saved.
 - **Finds chapters** and parts to skip, such as intros. It asks chaptersdb.com and others without a key, and chapterdb.net if you give it a key. They are saved in a `.wittyinfo` or in the video itself.
-- **Tidies a library you have already**, with Library tools: pack loose files into `.wittyinfo`, unpack them, or keep both up to date. Scan for changes, say what specials and extras are and sort them into folders, and see which episodes are missing.
+- **Tidies a library you have already**, on the page Tidy up: pack loose files into `.wittyinfo`, unpack them, or keep both up to date. Scan for changes, say what specials and extras are and sort them into folders, and see which episodes are missing.
 - **Converts** video and sound with FFmpeg or HandBrake, from ready choices. It says beforehand about how much smaller a file will be, and at worst. Each new file is checked. One that is far too small, too short or broken is set aside for you to look at. Your original always stays.
 - **Converts by itself**, if you turn it on: it watches folders, says for each file what it would do and why, and works through a queue. Originals stay unless you allow replacing them, and even then they are kept for some days. See [Automatic conversion](docs/automatic-conversion.md).
 - **Takes seek previews along**: the `.trickplay` and `.wittyseek` folder of a video is renamed with it.
@@ -27,7 +27,8 @@ New here? [Your first folder](docs/getting-started.md) goes from the download to
 
 - **At the first start** it asks one question, "Where do you watch?", and sets the names and the form of the rest by your answer. More choices are there for those who want them.
 - **A start page** shows what each part does, and how to add files. "Tell me more" explains the app with drawings.
-- **Two layouts.** Covers shows posters with the files under each title. Compact is a dense list with one line for each file. More can be added later. Change it in Preferences, General. The size of the text is there too.
+- **One dense list** with the current name, the new name and what still needs an answer. Questions stand in the list, right under the file they are about. Rows are compact, or comfortable with posters.
+- **Three layouts and five sets of colors**, dark and light. The details of a file open at the right, under the file, or beside a list of the titles. Change it in Preferences, General. The size of the text is there too.
 - **Tutorials** for each page are short and can be turned off. The "?" at the top starts one.
 
 ## The portable folder

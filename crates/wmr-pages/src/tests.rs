@@ -157,12 +157,14 @@ fn general() {
 fn each_part_is_left_out_and_taken_back() {
     use wmr_core::metadata::Mode;
     let mut h = prefs(Settings { style: Style::Plex, metadata: Mode::None, ..Settings::default() }, Page::General);
-    // From nothing, only what is pressed comes, in the form the player reads.
-    click(&mut h, Role::CheckBox, "Pictures");
-    let st = &h.state().st;
-    assert_eq!((st.metadata, st.story, st.artwork), (Mode::Standard, false, true));
-    click(&mut h, Role::CheckBox, "Pictures");
-    click(&mut h, Role::RadioButton, "No info or pictures");
+    // Greyed out while nothing of it is saved. Subtitles still can be.
+    for n in ["Info", "Pictures"] {
+        assert!(h.get_by_role_and_label(Role::CheckBox, n).accesskit_node().is_disabled());
+    }
+    assert!(!h.get_by_role_and_label(Role::CheckBox, "Subtitles").accesskit_node().is_disabled());
+    h.get_by_role_and_label(Role::CheckBox, "Pictures").click();
+    h.run();
+    assert_eq!(h.state().st.metadata, Mode::None);
     click(&mut h, Role::RadioButton, "Both together");
     let st = &h.state().st;
     assert_eq!((st.metadata, st.story, st.artwork, st.also_subtitles), (Mode::Both, true, true, true));
@@ -303,7 +305,7 @@ fn everything_found_is_one_switch() {
 fn presets_are_saved_renamed_and_deleted() {
     let mut h = prefs(Settings { style: Style::Plex, ..Settings::default() }, Page::Names);
     click(&mut h, Role::Button, "Save as new…");
-    write(&mut h, "Name of the preset", "Plex");
+    write(&mut h, "Name of the preset", "Plex with IDs");
     click(&mut h, Role::Button, "Save");
     assert!(h.query_by_label("There is one with that name").is_some());
     write(&mut h, "Name of the preset", "Shelf");
@@ -364,15 +366,24 @@ fn licenses_are_built_in() {
 #[test]
 fn setup_goes_to_the_end() {
     let mut h = open(app(Settings::default(), Page::General), (900.0, 560.0), true);
-    click(&mut h, Role::RadioButton, "Jellyfin or Emby");
-    assert_eq!((h.state().st.style, h.state().st.metadata), (Style::Jellyfin, wmr_core::metadata::Mode::Standard));
+    click(&mut h, Role::RadioButton, "Plex, Jellyfin, Emby or Kodi");
+    assert_eq!((h.state().st.style, h.state().st.metadata), (Style::Servers, wmr_core::metadata::Mode::Standard));
     click(&mut h, Role::RadioButton, "Both together");
     // Another player leaves the choice of both alone.
-    click(&mut h, Role::RadioButton, "Plex");
-    assert_eq!((h.state().st.style, h.state().st.metadata), (Style::Plex, wmr_core::metadata::Mode::Both));
+    click(&mut h, Role::RadioButton, "I just open the files");
+    assert_eq!((h.state().st.style, h.state().st.metadata), (Style::InPlace, wmr_core::metadata::Mode::Both));
     click(&mut h, Role::CheckBox, "Info");
     assert!(h.state().st.want() == wmr_core::metadata::Want { info: false, pictures: true });
     assert!(h.query_by_label_contains("Night Ferry (1987).wittyinfo, Night Ferry (1987)-poster.jpg").is_some());
+    // As many languages as wanted, one after the other from the same list.
+    click(&mut h, Role::Button, "Languages of subtitles");
+    click(&mut h, Role::CheckBox, "Arabic");
+    click(&mut h, Role::CheckBox, "Bulgarian");
+    assert_eq!(h.state().st.subtitle_languages.len(), 3);
+    h.key_press(egui::Key::Escape);
+    h.run();
+    click(&mut h, Role::Button, "Remove English");
+    assert_eq!(h.state().st.subtitle_languages.len(), 2);
     click(&mut h, Role::Button, "More choices…");
     click(&mut h, Role::Button, "Next");
     write(&mut h, "TheTVDB key", "not-a-real-key");
@@ -398,9 +409,10 @@ fn setup_goes_to_the_end() {
 fn setup_can_be_passed_over() {
     let mut h = open(app(Settings::default(), Page::General), (900.0, 560.0), true);
     click(&mut h, Role::Button, "Next");
-    click(&mut h, Role::RadioButton, "Compact");
+    click(&mut h, Role::RadioButton, "Edit in the list");
+    click(&mut h, Role::RadioButton, "Comfortable");
     click(&mut h, Role::RadioButton, "Light");
-    assert!(!h.state().done && h.state().st.light && h.state().st.layout == wmr_core::settings::Layout::Compact);
+    assert!(!h.state().done && h.state().st.light && h.state().st.layout == wmr_core::settings::Layout::Row && h.state().st.comfortable);
     click(&mut h, Role::Button, "Start");
     assert!(h.state().done && h.state().st.set_up);
 }
@@ -486,10 +498,13 @@ fn pictures(light: bool, size: (f32, f32)) {
             click(&mut h, Role::Button, if i == 0 { "More choices…" } else { "Next" });
         }
     }
-    let mut h = open(app(Settings { metadata: wmr_core::metadata::Mode::Both, ..st() }, Page::General), size, true);
+    let langs = ["en", "ja", "es", "fr", "de"].map(String::from).to_vec();
+    let mut h = open(app(Settings { metadata: wmr_core::metadata::Mode::Both, subtitle_languages: langs, ..st() }, Page::General), size, true);
     save(&mut h, "setup-both");
     click(&mut h, Role::Button, "Next");
     save(&mut h, "setup-look");
+    let none = Settings { metadata: wmr_core::metadata::Mode::None, ..st() };
+    save(&mut open(app(none, Page::General), size, true), "setup-none");
     // As much larger as it goes.
     let large = Settings { style: Style::Plex, metadata: wmr_core::metadata::Mode::Standard, ..st() };
     save(&mut open(app(large, Page::General), (size.0 / 1.5, size.1 / 1.5), true), "setup-large");

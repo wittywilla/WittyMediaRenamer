@@ -1,4 +1,4 @@
-//! How a page speaks: one large heading, room around it, and buttons that are filled, not outlined.
+//! How a page without a list speaks: one large heading and room around it.
 
 use eframe::egui::{self, Color32, CursorIcon, Margin, Response, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 use wmr_ui::theme::{Icon, bold, colors, icon};
@@ -29,10 +29,10 @@ pub fn page(ui: &mut Ui, salt: &str, add: impl FnOnce(&mut Ui)) {
 
 pub fn heading(ui: &mut Ui, title: &str, about: &str) {
     let k = colors(ui);
-    ui.add(egui::Label::new(RichText::new(title).font(bold(if short(ui) { 24.0 } else { 30.0 })).color(k.text)).wrap());
+    ui.add(egui::Label::new(RichText::new(title).font(bold(if short(ui) { 20.0 } else { 24.0 })).color(k.text)).wrap());
     if !about.is_empty() {
         ui.add_space(6.0);
-        ui.add(egui::Label::new(RichText::new(about).size(15.0).color(k.dim)).wrap());
+        ui.add(egui::Label::new(RichText::new(about).size(13.5).color(k.dim)).wrap());
     }
     ui.add_space(if short(ui) { 12.0 } else { 20.0 });
 }
@@ -40,10 +40,10 @@ pub fn heading(ui: &mut Ui, title: &str, about: &str) {
 /// The one thing to press on a page.
 pub fn big(ui: &mut Ui, text: &str) -> Response {
     let k = colors(ui);
-    let b = egui::Button::new(RichText::new(text).font(bold(15.0)).color(Color32::WHITE)).fill(k.accent).stroke(Stroke::NONE).corner_radius(8);
+    let b = egui::Button::new(RichText::new(text).font(bold(15.0)).color(k.on_accent)).fill(k.accent).stroke(Stroke::NONE).corner_radius(6);
     let w = ui.painter().layout_no_wrap(text.to_owned(), bold(15.0), k.text).size().x;
     // Sized from without, so that the words stand in the middle in every kind of row.
-    ui.add_sized(vec2((w + 40.0).max(170.0), 42.0), b).on_hover_cursor(CursorIcon::PointingHand)
+    ui.add_sized(vec2((w + 40.0).max(150.0), 36.0), b).on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// What else can be pressed beside it.
@@ -51,16 +51,14 @@ pub fn quiet_big(ui: &mut Ui, text: &str) -> Response {
     let k = colors(ui);
     ui.scope(|ui| {
         ui.spacing_mut().button_padding.x = 16.0;
-        ui.add(egui::Button::new(RichText::new(text).size(15.0).color(k.text)).fill(k.raised).stroke(Stroke::NONE).corner_radius(8).min_size(vec2(0.0, 42.0)))
+        ui.add(egui::Button::new(RichText::new(text).size(15.0).color(k.text)).corner_radius(6).min_size(vec2(0.0, 36.0)))
     })
     .inner
 }
 
-/// Any other button: filled, with no line around it.
+/// Any other button.
 pub fn quiet(ui: &mut Ui, on: bool, text: &str) -> Response {
-    let k = colors(ui);
-    let fill = if ui.visuals().dark_mode { k.line } else { k.raised };
-    ui.add_enabled(on, egui::Button::new(text).fill(fill).stroke(Stroke::NONE).corner_radius(6).min_size(vec2(0.0, 28.0)))
+    ui.add_enabled(on, egui::Button::new(text))
 }
 
 /// A sheet that rows lie on, with a line between them.
@@ -86,9 +84,9 @@ pub fn switch(ui: &mut Ui, on: bool, name: &str) -> Response {
     let b = r.shrink2(vec2(1.0, 2.0));
     ui.painter().rect_filled(b, 11.0, if on { k.accent } else { k.faint.gamma_multiply(0.6) });
     let x = if on { b.right() - 11.0 } else { b.left() + 11.0 };
-    ui.painter().circle_filled(pos2(x, b.center().y), 8.0, Color32::WHITE);
+    ui.painter().circle_filled(pos2(x, b.center().y), 8.0, k.on_accent);
     if resp.has_focus() {
-        ui.painter().rect_stroke(r, 13.0, Stroke::new(1.5, k.accent_text), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(r, 13.0, Stroke::new(1.5, k.accent), egui::StrokeKind::Inside);
     }
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
@@ -103,7 +101,7 @@ pub fn way(ui: &mut Ui, i: Icon, title: &str, about: &str) -> Response {
     if resp.hovered() || resp.has_focus() {
         p.rect_filled(r.expand2(vec2(10.0, -3.0)), 8.0, k.line);
     }
-    icon(p, egui::Rect::from_center_size(pos2(r.left() + 14.0, r.center().y), vec2(20.0, 20.0)), i, k.accent_text);
+    icon(p, egui::Rect::from_center_size(pos2(r.left() + 14.0, r.center().y), vec2(20.0, 20.0)), i, k.accent);
     let x = r.left() + 44.0;
     let row = |s: &str, f: egui::FontId, c: Color32| {
         let mut j = egui::text::LayoutJob::simple_singleline(s.to_owned(), f, c);

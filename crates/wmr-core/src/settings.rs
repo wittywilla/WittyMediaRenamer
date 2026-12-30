@@ -35,33 +35,60 @@ impl TitleStyle {
     }
 }
 
-/// How the window is laid out. Another one needs an entry here, a drawing in the preferences and an arm in the window's
-/// `arrange`: words, buttons and what they do are the same in all of them. Names of layouts that are gone lead to the one
-/// that took their place.
+/// How the window is arranged. Each draws the same list, questions and panels in another place, so words, buttons and what
+/// they do are the same in all of them. Names of layouts that are gone lead to the first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Layout {
-    /// Posters to go by, and the files under their show, film or album.
+    /// A row for each title over its files, and what can be changed in a panel at the right.
     #[default]
-    #[serde(alias = "titles")]
-    Covers,
-    /// One line for each file, for thousands of them.
-    #[serde(alias = "workbench", alias = "wide")]
-    Compact,
+    #[serde(alias = "titles", alias = "covers", alias = "compact", alias = "workbench", alias = "wide")]
+    Side,
+    /// The same, and what can be changed unfolds under the file.
+    Row,
+    /// The titles at the left, and the files of one of them beside it.
+    Left,
 }
 
 impl Layout {
-    pub const ALL: [Layout; 2] = [Layout::Covers, Layout::Compact];
+    pub const ALL: [Layout; 3] = [Layout::Side, Layout::Row, Layout::Left];
     pub fn label(self) -> &'static str {
         match self {
-            Layout::Covers => "Covers",
-            Layout::Compact => "Compact",
+            Layout::Side => "Side panel",
+            Layout::Row => "Edit in the list",
+            Layout::Left => "Titles on the left",
         }
     }
     pub fn about(self) -> &'static str {
         match self {
-            Layout::Covers => "Posters, with the files under each title",
-            Layout::Compact => "One line for each file, for very long lists",
+            Layout::Side => "Issues and details open on the right",
+            Layout::Row => "Issues and details open under the file",
+            Layout::Left => "Pick a show or film, then see its files",
+        }
+    }
+}
+
+/// The colors of the window, each for dark and light. In the order of `THEMES` in `wmr-ui`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Tint {
+    #[default]
+    Mint,
+    Graphite,
+    Teal,
+    Indigo,
+    Paper,
+}
+
+impl Tint {
+    pub const ALL: [Tint; 5] = [Tint::Mint, Tint::Graphite, Tint::Teal, Tint::Indigo, Tint::Paper];
+    pub fn label(self) -> &'static str {
+        match self {
+            Tint::Mint => "Mint",
+            Tint::Graphite => "Graphite and blue",
+            Tint::Teal => "Teal",
+            Tint::Indigo => "Indigo",
+            Tint::Paper => "Paper and red",
         }
     }
 }
@@ -129,7 +156,10 @@ pub struct Settings {
     pub handbrake: String,
     pub read_streams: bool,
     pub light: bool,
+    pub tint: Tint,
     pub layout: Layout,
+    /// Rows with room for a poster and both names under each other.
+    pub comfortable: bool,
     /// How much larger everything is drawn.
     pub text_size: f32,
     /// Keep the rename database.
@@ -199,7 +229,9 @@ impl Default for Settings {
             handbrake: String::new(),
             read_streams: true,
             light: false,
-            layout: Layout::Covers,
+            tint: Tint::Mint,
+            layout: Layout::Side,
+            comfortable: false,
             text_size: 1.0,
             keep_history: true,
             record_files: true,

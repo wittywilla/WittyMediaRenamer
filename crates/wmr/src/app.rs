@@ -19,7 +19,7 @@ use wmr_core::subs::Sub;
 use wmr_core::vet::{self, Doubt};
 use wmr_pages::{Ask, Page, Prefs, Setup};
 use wmr_panes::{Network, Preview, preview};
-use wmr_ui::theme::{Icon, bold, colors, logo};
+use wmr_ui::theme::{Icon, bold, colors};
 use wmr_ui::widgets::{icon_button, note, primary};
 
 use crate::work::{Id, Lane, Msg, Work};
@@ -49,6 +49,8 @@ pub enum Stand {
     Read,
     Ready,
     Right,
+    /// A person said to leave it as it is.
+    Left,
     Done,
 }
 
@@ -59,7 +61,11 @@ pub enum Filter {
     Go,
     Guess,
     Look,
+    /// Two files would get one name.
+    Clash,
     Right,
+    /// All that isn't renamed yet.
+    Rest,
     Done,
 }
 
@@ -67,13 +73,16 @@ pub enum Filter {
 pub const LIST: &str = "list";
 
 impl Filter {
-    fn takes(self, s: Stand) -> bool {
+    fn takes(self, r: &Row, s: Stand) -> bool {
+        let clash = s == Stand::Blocked && r.clash.is_some();
         match self {
             Filter::All => true,
             Filter::Go => s == Stand::Ready,
             Filter::Guess => s == Stand::Read,
-            Filter::Look => matches!(s, Stand::Failed | Stand::Doubt | Stand::Blocked | Stand::Choose),
+            Filter::Look => !clash && matches!(s, Stand::Failed | Stand::Doubt | Stand::Blocked | Stand::Choose),
+            Filter::Clash => clash,
             Filter::Right => s == Stand::Right,
+            Filter::Rest => s != Stand::Done,
             Filter::Done => s == Stand::Done,
         }
     }
@@ -112,6 +121,10 @@ pub struct Row {
     /// What is odd about what a source sent, and whether someone said to use it anyway.
     pub doubts: Arc<Vec<Doubt>>,
     pub allowed: bool,
+    /// It isn't to be renamed.
+    pub leave: bool,
+    /// The name that was only read from the old one is right.
+    pub ok: bool,
     pub done: Option<Result<(), String>>,
     /// It was renamed, but not all of its details could be written.
     pub lacks: Option<String>,
@@ -139,11 +152,12 @@ impl Row {
             () if matches!(self.done, Some(Err(_))) => Stand::Failed,
             () if self.looking => Stand::Looking,
             () if self.done.is_some() && right => Stand::Done,
+            () if self.leave => Stand::Left,
             () if !self.doubts.is_empty() && !self.allowed => Stand::Doubt,
             () if self.why.is_some() => Stand::Choose,
             () if self.clash.is_some() || matches!(self.to, Some(Err(_))) => Stand::Blocked,
             () if right => Stand::Right,
-            () if self.item.found.is_none() => Stand::Read,
+            () if self.item.found.is_none() && !self.ok => Stand::Read,
             () => Stand::Ready,
         }
     }
@@ -161,8 +175,9 @@ impl Row {
                 (_, Some(Err(e))) => e.clone(),
                 _ => String::new(),
             },
-            Stand::Right => "Has the right name".into(),
-            Stand::Read => "A guess from the old file name: not searched yet".into(),
+            Stand::Right => "Already correct".into(),
+            Stand::Left => "Not renamed: you chose to leave it".into(),
+            Stand::Read => "Guessed from the old file name, not looked up yet".into(),
             Stand::Ready => "Ready".into(),
         }
     }
@@ -200,6 +215,7 @@ pub struct Counts {
     pub go: usize,
     pub guess: usize,
     pub look: usize,
+    pub clash: usize,
     pub right: usize,
     pub done: usize,
     /// Ticked and able to be renamed: with a title that was found, and only guessed from the old name.
@@ -208,6 +224,8 @@ pub struct Counts {
     pub ticked: usize,
     pub odd: usize,
     pub unasked: usize,
+    /// How many titles those are.
+    pub untitled: usize,
     /// New files that wait to be looked at.
     pub held: usize,
 }
@@ -251,9 +269,21 @@ pub struct App {
     pub anchor: Option<Id>,
     pub follow: bool,
     pub scrolled: f32,
-    /// Where old names end, in each layout.
-    pub split: [f32; 3],
+    /// Where current names end, as a part of the room for both.
+    pub split: f32,
     pub laid: Shape,
+    pub map: crate::ledger::Map,
+    /// An answer is only for the file at hand.
+    pub just_one: bool,
+    /// What was answered for one file, and the others with the same issue.
+    pub fixed: Option<(Id, crate::issues::Act, Vec<Id>)>,
+    /// All questions, one after the other.
+    pub review: Option<crate::issues::Review>,
+    /// "Change settings" is open.
+    pub sheet: bool,
+    /// On the pages other than Rename: only the files that are like this.
+    pub part_only: Option<crate::layout::Only>,
+    sifted_at: Instant,
     pub lines: crate::table::Lines,
     pub splice: crate::splice::Splice,
     pub groups: crate::groups::Groups,
@@ -356,8 +386,15 @@ impl App {
             anchor: None,
             follow: false,
             scrolled: 0.0,
-            split: [0.43, 0.36, 0.55],
-            laid: Shape::Covers,
+            split: 0.46,
+            laid: Shape::Side,
+            map: Default::default(),
+            just_one: false,
+            fixed: None,
+            review: None,
+            sheet: false,
+            part_only: None,
+            sifted_at: Instant::now(),
             lines: Default::default(),
             splice: Default::default(),
             groups: Default::default(),
@@ -510,11 +547,11 @@ impl App {
         let list: Vec<_> = self
             .rows
             .iter()
-            .filter(|r| if many { self.sel.contains(&r.id) } else { self.takes(r) && r.item.found.is_none() && r.done.is_none() })
+            .filter(|r| if many { self.sel.contains(&r.id) } else { self.takes(r) && r.item.found.is_none() && r.done.is_none() && !r.ok && !r.leave })
             .map(|r| (r.id, r.item.clone()))
             .collect();
         if list.is_empty() {
-            return self.toast("Every ticked file has been searched for", true);
+            return self.toast("Every checked file has been looked up", true);
         }
         self.report = None;
         self.start(Lane::Match);
@@ -891,6 +928,7 @@ impl App {
                     if l == Lane::Match {
                         self.rows.iter_mut().for_each(|r| r.looking = false);
                         self.dirty = true;
+                        self.looked_up();
                     }
                 }
             }
@@ -934,6 +972,12 @@ impl App {
         if before != self.toasts.len() {
             ctx.request_repaint();
         }
+        // News about single files moves questions and counts, but not for every one of them.
+        if self.groups.stale {
+            let wait = Duration::from_millis(250).saturating_sub(self.sifted_at.elapsed());
+            self.dirty |= wait.is_zero();
+            ctx.request_repaint_after(wait);
+        }
         if self.dirty || self.sifted_for != self.listed() {
             self.dirty = false;
             self.saving.over = false;
@@ -954,7 +998,8 @@ impl App {
     }
 
     pub fn sift(&mut self) {
-        let words: Vec<String> = self.find.to_lowercase().split_whitespace().map(str::to_owned).collect();
+        let asked = Asked::read(&self.find);
+        let mut titles = std::collections::HashSet::new();
         self.facets = self.facets();
         // A choice that nothing is left of would hide everything.
         self.kind_only = self.kind_only.filter(|k| self.facets.kinds.contains_key(k));
@@ -962,11 +1007,15 @@ impl App {
         let mut c = Counts { all: self.rows.len(), ..Counts::default() };
         let mut view = Vec::new();
         let filter = if self.listed() == Tab::Rename { self.filter } else { Filter::All };
-        self.sifted_for = self.listed();
+        if self.sifted_for != self.listed() {
+            self.part_only = None;
+        }
+        (self.sifted_for, self.sifted_at) = (self.listed(), Instant::now());
         for (i, r) in self.rows.iter().enumerate() {
             let s = r.stand();
-            c.go += usize::from(Filter::Go.takes(s));
-            c.look += usize::from(Filter::Look.takes(s));
+            c.go += usize::from(Filter::Go.takes(r, s));
+            c.look += usize::from(Filter::Look.takes(r, s));
+            c.clash += usize::from(Filter::Clash.takes(r, s));
             c.right += usize::from(s == Stand::Right);
             c.done += usize::from(s == Stand::Done);
             c.guess += usize::from(s == Stand::Read);
@@ -975,13 +1024,13 @@ impl App {
             c.ticked += usize::from(r.item.picked);
             c.odd += usize::from(!r.odd.is_empty() && !matches!(s, Stand::Done | Stand::Right));
             c.held += usize::from(r.held.is_some());
-            c.unasked += usize::from(r.item.picked && r.item.found.is_none() && r.done.is_none());
-            let hit = words.is_empty() || {
-                let t = format!("{}\n{}", r.name, r.shown).to_lowercase();
-                words.iter().all(|w| t.contains(w))
-            };
+            if r.item.picked && s == Stand::Read {
+                c.unasked += 1;
+                titles.insert(crate::groups::key_of(r));
+            }
+            let hit = asked.fits(r);
             let narrowed = self.kind_only.is_none_or(|k| r.item.info.kind == k) && self.from_only.as_ref().is_none_or(|p| r.item.path.starts_with(p));
-            if filter.takes(s) && hit && narrowed {
+            if filter.takes(r, s) && hit && narrowed && self.part_only.is_none_or(|p| p.fits(r)) {
                 view.push(i);
             }
         }
@@ -989,12 +1038,11 @@ impl App {
         if self.sort.1 {
             view.reverse();
         }
+        c.untitled = titles.len();
         self.view = view;
         self.counts = c;
-        self.lines.forget();
-        if self.st.layout == Shape::Covers {
-            self.gather();
-        }
+        self.map.forget();
+        self.gather();
     }
 
     pub fn remove(&mut self, ids: &BTreeSet<Id>) {
@@ -1003,7 +1051,7 @@ impl App {
         self.rows = stay.into_iter().map(|x| x.1).collect();
         self.gone = gone;
         self.toasts.retain(|t| t.undo.as_deref() != Some(LIST));
-        self.toast_undo(format!("{} taken off the list. The files themselves stay", crate::bars::files(self.gone.len())), true, Some(LIST.into()));
+        self.toast_undo(format!("{} removed from the list, not from your disk", crate::bars::files(self.gone.len())), true, Some(LIST.into()));
         self.sel = next.into_iter().collect();
         (self.cursor, self.anchor) = (next, next);
         self.preview.stop();
@@ -1037,6 +1085,7 @@ impl App {
     pub fn tick_rows(&mut self, ids: &BTreeSet<Id>, on: bool) {
         for r in self.rows.iter_mut().filter(|r| ids.contains(&r.id)) {
             Arc::make_mut(&mut r.item).picked = on;
+            r.leave &= !on;
         }
         self.plan();
     }
@@ -1065,17 +1114,18 @@ impl App {
     }
 
     pub fn modal_open(&self) -> bool {
-        self.setup.is_some() || self.inside.is_some() || self.names.is_some() || self.show_keys || self.network.open || self.records.is_some() || self.show_problems || self.sure || self.closing
+        self.setup.is_some() || self.inside.is_some() || self.names.is_some() || self.show_keys || self.network.open || self.records.is_some() || self.show_problems || self.sure || self.sheet || self.closing
     }
 
     pub fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         ctx.set_theme(if self.st.light { egui::Theme::Light } else { egui::Theme::Dark });
+        wmr_ui::theme::use_theme(&ctx, self.st.tint as usize);
         let size = if self.st.text_size.is_finite() { self.st.text_size.clamp(0.8, 2.0) } else { 1.0 };
         if (ctx.zoom_factor() - size).abs() > 0.01 {
             ctx.set_zoom_factor(size);
         }
-        if self.laid == Shape::Covers && !matches!(self.tab, Tab::Prefs | Tab::History | Tab::Auto | Tab::Tools) {
+        if !matches!(self.tab, Tab::Prefs | Tab::History | Tab::Auto | Tab::Tools) {
             self.title_keys(&ctx);
         }
         self.tour_keys(&ctx);
@@ -1102,6 +1152,7 @@ impl App {
         if !asked.add.is_empty() {
             self.add(asked.add);
         }
+        self.sheet_window(&ctx);
         self.inside_window(&ctx);
         self.names_window(&ctx);
         self.keys_window(&ctx);
@@ -1117,34 +1168,30 @@ impl App {
         }
     }
 
+    /// The pages at the left, and what is always there at the right.
     pub fn top(&mut self, ui: &mut Ui) {
         let k = colors(ui);
-        ui.horizontal(|ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), egui::Sense::hover());
-            logo(ui.painter(), r);
+        let all = ui.max_rect();
+        let tight = all.width() < 1000.0;
+        let pad = if tight { 8.0 } else { 11.0 };
+        ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            for (t, c) in [("Witty", k.text), ("Media", k.accent_text), ("Renamer", k.text)] {
-                ui.label(RichText::new(t).font(bold(13.0)).color(c));
+            if all.width() >= 860.0 {
+                for (t, c) in [("Witty", k.text), ("Media", k.accent), ("Renamer", k.text)] {
+                    ui.label(RichText::new(t).font(bold(13.0)).color(c));
+                }
+                ui.add_space(if tight { 6.0 } else { 14.0 });
             }
-            ui.add_space(12.0);
-            for (t, name) in [
-                (Tab::Rename, "Rename"),
-                (Tab::Subtitles, "Subtitles"),
-                (Tab::Chapters, "Chapters"),
-                (Tab::Convert, "Convert"),
-                (Tab::Tools, "Library tools"),
-                (Tab::Auto, "Automatic"),
-                (Tab::History, "History"),
-            ] {
-                let on = self.tab == t;
+            for (_, t) in crate::keys::TABS {
+                let (name, on) = (crate::keys::page_name(t), self.tab == t);
                 let g = ui.painter().layout_no_wrap(name.into(), if on { bold(13.0) } else { wmr_ui::theme::font(13.0) }, if on { k.text } else { k.dim });
-                let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0, 26.0), egui::Sense::click());
+                let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + pad * 2.0, all.height()), egui::Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, name));
                 if resp.hovered() || resp.has_focus() {
-                    ui.painter().rect_filled(r, 5.0, k.hover);
+                    ui.painter().rect_filled(r, 0.0, k.hover);
                 }
                 if on {
-                    ui.painter().line_segment([r.left_bottom() + vec2(10.0, -1.0), r.right_bottom() + vec2(-10.0, -1.0)], egui::Stroke::new(2.0, k.text));
+                    ui.painter().rect_filled(egui::Rect::from_min_max(r.left_bottom() - vec2(0.0, 2.0), r.max), 0.0, k.accent);
                 }
                 ui.painter().galley(r.center() - g.size() / 2.0, g, k.text);
                 if resp.on_hover_text(crate::keys::page_key(ui.ctx(), t)).clicked() {
@@ -1153,16 +1200,16 @@ impl App {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                self.jobs(ui);
+                self.jobs(ui, tight);
             });
         });
     }
 
-    /// What is running, and the preferences.
-    fn jobs(&mut self, ui: &mut Ui) {
+    /// What is running, adding files, help and the preferences.
+    fn jobs(&mut self, ui: &mut Ui, tight: bool) {
         let k = colors(ui);
         let on = self.tab == Tab::Prefs;
-        let r = wmr_ui::widgets::icon_text(ui, Icon::Gear, "Preferences");
+        let r = if tight { icon_button(ui, Icon::Gear, "Preferences") } else { ui.button("Preferences") };
         if on {
             ui.painter().rect_stroke(r.rect, 5.0, egui::Stroke::new(1.0, k.accent), egui::StrokeKind::Inside);
         }
@@ -1173,7 +1220,9 @@ impl App {
             }
         }
         self.tour_button(ui);
-        self.lanes(ui, 190.0);
+        self.add_menu(ui);
+        let room = ui.available_width() - 40.0;
+        self.lanes(ui, if room > 90.0 { room.min(190.0) } else { 0.0 });
     }
 
     pub fn problem_button(&mut self, ui: &mut Ui, words: bool) {
@@ -1311,7 +1360,7 @@ impl App {
     fn show_toasts(&mut self, ctx: &egui::Context) {
         let mut undo = None;
         let mut gone = None;
-        egui::Area::new(egui::Id::unique("toasts")).anchor(egui::Align2::LEFT_BOTTOM, vec2(12.0, -84.0)).order(egui::Order::Foreground).show(ctx, |ui| {
+        egui::Area::new(egui::Id::unique("toasts")).anchor(egui::Align2::LEFT_BOTTOM, vec2(12.0, -56.0)).order(egui::Order::Foreground).show(ctx, |ui| {
             let k = colors(ui);
             for (i, t) in self.toasts.iter().enumerate() {
                 let c = if t.good { k.good } else { k.bad };
@@ -1384,6 +1433,63 @@ impl App {
                 preview::Ask::Outside(p) => open(&p),
             }
         }
+    }
+}
+
+/// What is typed in the search field: words, and `type:` and `year:`.
+#[derive(Default, Debug, PartialEq)]
+pub struct Asked {
+    words: Vec<String>,
+    kinds: Vec<String>,
+    years: Option<(i32, i32)>,
+}
+
+impl Asked {
+    pub fn read(s: &str) -> Asked {
+        let mut out = Asked::default();
+        for w in s.to_lowercase().split_whitespace() {
+            if let Some(k) = w.strip_prefix("type:").filter(|k| !k.is_empty()) {
+                out.kinds.push(k.to_owned());
+            } else if let Some(y) = w.strip_prefix("year:").and_then(years) {
+                out.years = Some(y);
+            } else if !matches!(w, "type:" | "year:") {
+                out.words.push(w.to_owned());
+            }
+        }
+        out
+    }
+
+    fn fits(&self, r: &Row) -> bool {
+        let i = &r.item.info;
+        // A show is found as a series and as an episode, and the other way round.
+        let kind = |k: &String| {
+            let own = i.kind.label().to_lowercase();
+            own.contains(k.as_str()) || (i.kind == Kind::Episode && ["series", "show", "tv"].iter().any(|x| x.starts_with(k.as_str()))) || (i.kind == Kind::Movie && ["movie", "film"].iter().any(|x| x.starts_with(k.as_str())))
+        };
+        (self.kinds.is_empty() || self.kinds.iter().any(kind))
+            && self.years.is_none_or(|(a, b)| i.year.is_some_and(|y| (a..=b).contains(&y)))
+            && (self.words.is_empty() || {
+                let t = format!("{}\n{}", r.name, r.shown).to_lowercase();
+                self.words.iter().all(|w| t.contains(w))
+            })
+    }
+}
+
+/// `1999`, `<2000`, `>=1990` or `1990-1999`, as the first and last year. None while it is still being typed.
+fn years(s: &str) -> Option<(i32, i32)> {
+    let n = |s: &str| s.parse::<i32>().ok();
+    if let Some(y) = s.strip_prefix("<=").and_then(n) {
+        Some((i32::MIN, y))
+    } else if let Some(y) = s.strip_prefix(">=").and_then(n) {
+        Some((y, i32::MAX))
+    } else if let Some(y) = s.strip_prefix('<').and_then(n) {
+        Some((i32::MIN, y - 1))
+    } else if let Some(y) = s.strip_prefix('>').and_then(n) {
+        Some((y + 1, i32::MAX))
+    } else if let Some((a, b)) = s.split_once('-') {
+        Some((n(a)?, n(b)?))
+    } else {
+        n(s).map(|y| (y, y))
     }
 }
 

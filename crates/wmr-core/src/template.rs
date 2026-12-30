@@ -15,6 +15,8 @@ use crate::text::safe_part;
 pub enum Style {
     #[default]
     Witty,
+    /// Plain names that Plex, Jellyfin, Emby and Kodi all read: the same as for WittyMediaServer.
+    Servers,
     Plex,
     Jellyfin,
     Kodi,
@@ -24,17 +26,19 @@ pub enum Style {
 }
 
 impl Style {
-    pub const ALL: [Style; 6] =
-        [Style::Witty, Style::Plex, Style::Jellyfin, Style::Kodi, Style::InPlace, Style::Custom];
+    pub const ALL: [Style; 7] =
+        [Style::Witty, Style::Servers, Style::Plex, Style::Jellyfin, Style::Kodi, Style::InPlace, Style::Custom];
 
     /// Those that are ready-made.
-    pub const READY: [Style; 5] = [Style::Witty, Style::Plex, Style::Jellyfin, Style::Kodi, Style::InPlace];
+    pub const READY: [Style; 6] =
+        [Style::Witty, Style::Servers, Style::Plex, Style::Jellyfin, Style::Kodi, Style::InPlace];
 
     pub fn label(self) -> &'static str {
         match self {
             Style::Witty => "WittyMediaServer",
-            Style::Plex => "Plex",
-            Style::Jellyfin => "Jellyfin / Emby",
+            Style::Servers => "Plex, Jellyfin, Emby and Kodi",
+            Style::Plex => "Plex with IDs",
+            Style::Jellyfin => "Jellyfin / Emby with IDs",
             Style::Kodi => "Kodi",
             Style::InPlace => "File name only, no folders",
             Style::Custom => "My own patterns",

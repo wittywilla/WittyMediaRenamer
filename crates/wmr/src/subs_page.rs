@@ -12,7 +12,6 @@ use wmr_ui::theme::{Colors, bold, colors};
 use wmr_ui::widgets::{badge, cut, named, note};
 
 use crate::app::{App, Row};
-use crate::bars::files;
 use crate::work::{Id, Lane};
 
 /// One subtitle that was fetched and waits for a yes. Nothing of it is on the disk.
@@ -104,18 +103,6 @@ pub fn tally<'a>(rows: impl Iterator<Item = &'a Row>) -> Tally {
         }
     }
     t
-}
-
-/// Each language of a file with its own state and colour.
-pub fn parts(slots: &[Slot], k: &Colors) -> Vec<(String, Color32)> {
-    let of = |s: &Slot| match &s.state {
-        State::Has(_) => k.dim,
-        State::Saved(_) => k.good,
-        State::Got(_) if s.take => k.good,
-        State::Got(_) => k.warn,
-        State::Missing(_) => k.faint,
-    };
-    slots.iter().map(|s| (sums(std::slice::from_ref(s)).0, of(s))).collect()
 }
 
 /// Where the first words are spoken: names of groups, noises and music come before them.
@@ -329,79 +316,51 @@ impl App {
         true
     }
 
-    /// Goes to the next file with a subtitle that waits for a check.
-    pub fn next_check(&mut self) {
-        let from = self.current().and_then(|c| self.view.iter().position(|i| *i == c)).map_or(0, |n| n + 1);
-        let n = self.view.len();
-        let next = (0..n).map(|d| (from + d) % n).find(|at| self.rows[self.view[*at]].slots.iter().any(Slot::waits));
-        if let Some(at) = next {
-            self.pick(at, false, false);
-            self.groups.on_title = None;
-            self.follow = true;
-        }
-    }
-
     pub fn subs_done(&mut self, saved: usize, failed: usize, place: Option<Kept>, folder: Option<PathBuf>) {
         let head = if failed == 0 { format!("{} saved", subtitles(saved)) } else { format!("{} saved, {failed} not", subtitles(saved)) };
         let more = place.map_or_else(|| "The files that didn't work say why.".to_owned(), |p| format!("They are {}. Your videos weren't changed.", p.label()));
         self.report = Some(crate::guide::Report { tab: crate::app::Tab::Subtitles, good: failed == 0, head, more, folder, undo: None });
     }
 
-    pub fn subs_bar(&mut self, ui: &mut Ui) {
-        let k = colors(ui);
-        let (rows, free) = (self.sub_rows(), !self.held_up());
-        let t = self.sub_tally();
-        let can_find = free && !rows.is_empty() && !self.st.subtitle_languages.is_empty();
-        let (text, on) = match (t.ready, rows.len()) {
-            (1.., _) => (format!("Save {}", subtitles(t.ready)), free),
-            (_, 0) => ("Find subtitles".into(), false),
-            (_, n) => (format!("Find subtitles for {}", files(n)), can_find),
-        };
-        let why = if self.st.subtitle_languages.is_empty() { "Choose languages first" } else { "No video is ticked, or something else is running" };
-        self.save_line(ui);
-        ui.add_space(6.0);
-        let hit = self.act_bar(ui, &text, on, why, |a, ui| {
-            ui.horizontal(|ui| {
-                ui.colored_label(k.dim, "I want");
-                a.wants_pick(ui);
-                if t.ready > 0 && ui.add_enabled(can_find, egui::Button::new("Search again")).clicked() {
-                    a.find_subs();
-                }
-                let stay = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-                egui::containers::menu::MenuButton::new("More…").config(stay).ui(ui, |ui| {
-                    ui.set_width(340.0);
-                    ui.label("Info saved as");
-                    a.save_for(ui, 320.0);
-                    ui.separator();
-                    let more = [
-                        (false, "Copy subtitles out of the video", "Saves the subtitles inside a video as files beside it. The video isn't changed"),
-                        (true, "Match loose subtitle files", "Gives subtitle files that lie in the folder the name of their video, so that players find them"),
-                    ];
-                    for (pair, name, about) in more {
-                        if ui.add_enabled(free && !rows.is_empty(), egui::Button::new(name)).on_hover_text(about).clicked() {
-                            let list = a.sub_list();
-                            a.start(Lane::Subs);
-                            a.work.local_subs(list, a.st.clone(), pair);
-                            ui.close();
-                        }
-                        note(ui, about);
-                    }
-                    ui.separator();
-                    if ui.button("Subtitles for bonus episodes…").clicked() {
-                        a.tab = crate::app::Tab::Tools;
-                        a.tools.view = crate::tools_page::View::Extras;
-                        ui.close();
-                    }
-                    note(ui, "Library tools finds more for specials and extras");
-                });
-            });
-            ui.horizontal(|ui| a.reach(ui));
-        });
-        if hit && t.ready > 0 {
-            self.save_subs();
-        } else if hit {
-            self.find_subs();
+    /// Subtitles that are on the disk already: out of the videos, or loose files to their video.
+    pub fn local_subs(&mut self, pair: bool) {
+        let list = self.sub_list();
+        self.start(Lane::Subs);
+        self.work.local_subs(list, self.st.clone(), pair);
+    }
+
+    /// Plays the video with a subtitle that was found, a moment before its first words.
+    pub fn watch_slot(&mut self, i: usize, n: usize) {
+        let Some(s) = self.rows[i].slots.get(n) else { return };
+        let State::Got(g) = &s.state else { return };
+        if !self.preview.has_player() {
+            return;
         }
+        let at = first_said(&g.lines) * s.timing.rate + s.timing.offset - LEAD;
+        self.watch = Some(Watch { id: self.rows[i].id, key: g.pick.sub.id.clone(), lines: Some(g.lines.clone()) });
+        let path = self.film_path(i);
+        self.preview.aim(&path, true);
+        self.words_now(i);
+        self.preview.play_at(at);
+        self.groups.show_film = true;
+    }
+
+    /// Whether there is one more in that language to try.
+    pub fn has_another(&self, r: &Row, n: usize) -> bool {
+        let Some(s) = r.slots.get(n) else { return false };
+        let State::Got(g) = &s.state else { return false };
+        !s.another && r.subs.iter().any(|x| x.language == s.want.language && x.id != g.pick.sub.id && !s.not.contains(&x.id))
+    }
+
+    pub fn another(&mut self, i: usize, n: usize) {
+        let (id, it, all) = (self.rows[i].id, self.rows[i].item.clone(), self.rows[i].subs.clone());
+        let Some(s) = self.rows[i].slots.get_mut(n) else { return };
+        if let State::Got(g) = &s.state {
+            s.not.push(g.pick.sub.id.clone());
+        }
+        let s = s.clone();
+        self.start(Lane::Subs);
+        self.work.another_sub(id, n, it, s, all, self.st.clone());
     }
 
     /// The languages and types that every video should have.
@@ -416,7 +375,7 @@ impl App {
             shown = format!("{shown}, {} type{}", types.len().max(1), if types.len() > 1 { "s" } else { "" });
         }
         let stay = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-        let (r, _) = egui::containers::menu::MenuButton::new(shown).config(stay).ui(ui, |ui| {
+        let (r, _) = egui::containers::menu::MenuButton::new(format!("Languages: {shown}")).config(stay).ui(ui, |ui| {
             ui.set_width(340.0);
             if wmr_pages::general::subtitle_wants(ui, &mut self.st) {
                 self.changed();
@@ -441,8 +400,8 @@ impl App {
             let dir = dir.map(std::path::Path::to_path_buf);
             let mut go = false;
             wmr_ui::widgets::callout(ui, k.info, |ui| {
-                note(ui, "This is a bonus episode. Library tools finds more subtitles for it, because it knows its number.");
-                go = ui.button("Open it in Library tools").clicked();
+                note(ui, "This is a bonus episode. “Tidy up” finds more subtitles for it, because it knows its number.");
+                go = ui.button("Open it in Tidy up").clicked();
             });
             if go && let Some(d) = dir {
                 self.tab = crate::app::Tab::Tools;
@@ -521,16 +480,7 @@ impl App {
         let it = self.rows[i].item.clone();
         match a {
             Asked::Remove(n) => drop(self.rows[i].slots.remove(n)),
-            Asked::Another(n) => {
-                let all = self.rows[i].subs.clone();
-                let s = &mut self.rows[i].slots[n];
-                if let State::Got(g) = &s.state {
-                    s.not.push(g.pick.sub.id.clone());
-                }
-                let s = s.clone();
-                self.start(Lane::Subs);
-                self.work.another_sub(id, n, it, s, all, self.st.clone());
-            }
+            Asked::Another(n) => self.another(i, n),
             Asked::ForAll(want, t) => {
                 let mut n = 0;
                 for r in self.rows.iter_mut().filter(|r| self.sel.contains(&r.id)) {
@@ -651,7 +601,7 @@ fn card(ui: &mut Ui, n: usize, s: &mut Slot, all: &[Sub], (free, many): (bool, u
         ui.add(egui::Label::new(RichText::new(says).color(c)).wrap());
     };
     match &s.state {
-        State::Has(p) => boxed(ui, k, |ui| head(ui, s, &format!("There already, {}.", p.label()), k.dim)),
+        State::Has(p) => boxed(ui, k, |ui| head(ui, s, &format!("Already have it, {}.", p.label()), k.dim)),
         State::Saved(p) => boxed(ui, k, |ui| head(ui, s, &format!("Saved {}.", p.label()), k.good)),
         State::Missing(why) => boxed(ui, k, |ui| head(ui, s, why, k.dim)),
         State::Got(g) => {

@@ -30,7 +30,7 @@ pub type H = Harness<'static, Option<App>>;
 
 pub fn harness(size: Vec2, light: bool, open: Vec<PathBuf>) -> H {
     data();
-    // `WMR_LAYOUT=wide` or `titles`: every test of the window in that layout.
+    // `WMR_LAYOUT=row` or `left`: every test of the window in that layout.
     let layout = std::env::var("WMR_LAYOUT").map_or_else(|_| Default::default(), |l| serde_json::from_value(l.into()).expect("a layout"));
     let st = Settings { metadata: Mode::None, light, layout, set_up: !open.is_empty(), tutorials: false, search_added: false, also_subtitles: false, ..Settings::default() };
     let mut h = Harness::builder().with_size(size).with_max_steps(8).build_ui_state(
@@ -127,7 +127,11 @@ fn renames_and_puts_back() {
     let (n, g) = (app(&mut h).counts.ready, app(&mut h).counts.guessed);
     assert!(n > 0 && g > 0, "{n} {g}");
     h.get_by_label(&format!("Rename {n} files"));
-    h.get_by_label(&format!("Guesses too ({g})")).click();
+    h.get_by_label("Change settings").click();
+    (0..8).for_each(|_| h.step());
+    h.get_by_label(&format!("Rename guessed names too ({g})")).click();
+    h.step();
+    h.get_by_label("Done").click();
     h.step();
     h.step();
     h.get_by_label(&format!("Rename {} files", n + g)).click();
@@ -138,7 +142,7 @@ fn renames_and_puts_back() {
     assert!(two.with_extension("en.srt").exists());
     assert_eq!(std::fs::read_to_string(&two).unwrap(), NAMES[1]);
     shot(&mut h, "done");
-    h.get_by_label("Undo").click();
+    h.query_all_by_label("Undo").last().unwrap().click();
     h.step();
     until(&mut h, "put back", |a| a.rows.iter().all(|r| r.stand() != Stand::Done) && !a.held_up());
     for n in NAMES {
@@ -284,7 +288,7 @@ fn names_are_edited_and_saved() {
     a.groups.more = true;
     h.step();
     h.step();
-    h.get_by_label("Names… (6)").click();
+    h.get_by_label("Titles in other languages… (6)").click();
     h.step();
     until(&mut h, "names read", |a| a.names.as_ref().is_some_and(|w| w.ready));
     h.step();
@@ -297,7 +301,7 @@ fn names_are_edited_and_saved() {
     until(&mut h, "planned again", |a| a.settled());
     assert_eq!(app(&mut h).rows[0].item.info.title, "The Wind Town");
     assert!(film.exists());
-    h.get_by_label("Names… (5)").click();
+    h.get_by_label("Titles in other languages… (5)").click();
     h.step();
     h.step();
     h.get_by_label("Save now").click();
@@ -333,7 +337,7 @@ fn keyboard_and_mouse() {
         use egui_kittest::kittest::NodeT;
         let line = |h: &H| h.query_all_by_label_contains(name).find(|n| matches!(n.accesskit_node().role(), egui::Role::ListItem | egui::Role::TreeItem)).unwrap().rect();
         let r = line(h);
-        let tick = if app(h).laid == wmr_core::settings::Layout::Covers { 108.0 } else { 15.0 };
+        let tick = 15.0;
         let at = egui::pos2(r.left() + if x < 20.0 { tick } else { x }, r.center().y);
         h.hover_at(at);
         for pressed in [true, false] {
@@ -441,6 +445,10 @@ fn keyboard_and_mouse() {
     until(&mut h, "nothing done", |a| a.settled());
     assert!(d.path().join("Amber (2001).mkv").exists());
     app(&mut h).guesses_too = true;
+    // They were looked up, and not found.
+    app(&mut h).rows.iter_mut().for_each(|r| (r.why, r.ok) = (None, true));
+    app(&mut h).plan();
+    until(&mut h, "planned", |a| a.settled());
     press(&mut h, M::COMMAND, Key::Enter);
     until(&mut h, "renamed", |a| a.settled() && a.counts.done > 0);
     assert!(d.path().join("Amber (2001)/Amber (2001).mkv").exists());
@@ -549,7 +557,8 @@ fn history_is_a_diary() {
     for n in ["Renamed 6 files", "2 subtitles saved", "Renamed 2 files"] {
         let _ = h.get_by_label(n);
     }
-    assert_eq!(h.query_all_by_label("Undo").count(), 1, "nothing to undo twice");
+    // The page is called that too.
+    assert_eq!(h.query_all_by_label("Undo").count(), 2, "nothing to undo twice");
     shot(&mut h, "history-diary");
     h.get_by_label("Show all files").click();
     h.step();
@@ -573,7 +582,7 @@ fn off_the_list_and_back() {
     h.step();
     assert_eq!(names(&mut h).len(), 2);
     h.step();
-    h.get_by_label("Undo").click();
+    h.query_all_by_label("Undo").last().unwrap().click();
     h.step();
     h.step();
     assert_eq!(names(&mut h), was);

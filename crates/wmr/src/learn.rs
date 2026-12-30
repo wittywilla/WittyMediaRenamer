@@ -34,7 +34,7 @@ const PARTS: [Part; 9] = [
     },
     Part {
         head: "What is saved with your videos",
-        text: &["Your media server shows posters, stories and cast. Those have to be kept somewhere, and you choose how:", "One .wittyinfo file for each video holds everything. WittyMediaServer reads it, and your folders stay tidy.", "Or separate files, which Plex, Jellyfin, Emby and Kodi know. You can also have both, or leave out any part."],
+        text: &["Your media server shows posters, stories and cast. Those have to be kept somewhere, and you choose how:", "One .wittyinfo file for each video: an archive of all of it, with room for more, such as extras. WittyMediaServer reads it, and your folders stay tidy.", "Or the same things as separate files, which Plex, Jellyfin, Emby and Kodi all read. You can also have both, or leave out any part."],
         high: 232.0,
         draw: saved,
     },
@@ -58,7 +58,7 @@ const PARTS: [Part; 9] = [
     },
     Part {
         head: "Nothing is lost",
-        text: &["Undo gives files their old names back, also days later: open History and choose what to undo.", "One exception: putting chapters inside a video replaces that video. The app says so before it does it."],
+        text: &["Undo gives files their old names back, also days later: open the Undo page and choose what to undo.", "One exception: putting chapters inside a video replaces that video. The app says so before it does it."],
         high: 130.0,
         draw: undone,
     },
@@ -121,7 +121,7 @@ fn steps(p: &Painter, r: Rect, k: &Colors) {
             _ => {
                 let b = Rect::from_center_size(pos2(x, y), vec2(78.0, 32.0));
                 p.rect_filled(b, 7.0, k.accent);
-                p.text(b.center(), Align2::CENTER_CENTER, "Rename", bold(13.0), Color32::WHITE);
+                p.text(b.center(), Align2::CENTER_CENTER, "Rename", bold(13.0), k.on_accent);
             }
         }
         centered(p, x, r.bottom() - 18.0, &format!("{}. {t}", n + 1), k.text);
@@ -150,7 +150,7 @@ fn reading(p: &Painter, r: Rect, k: &Colors) {
 }
 
 fn marks(p: &Painter, r: Rect, k: &Colors) {
-    let all = [(Icon::Matched, "Matched", "found online, ready to go", k.good), (Icon::Guess, "Guess", "only read from the old name", k.dim), (Icon::Need, "Needs you", "pick the right title", k.warn), (Icon::Same, "Already correct", "nothing to do", k.dim)];
+    let all = [(Icon::Matched, "Ready", "found online, ready to rename", k.good), (Icon::Guess, "Guessed", "only read from the old name", k.dim), (Icon::Need, "Needs your answer", "pick the right title", k.warn), (Icon::Same, "Already correct", "nothing to do", k.dim)];
     for (n, (i, t, about, c)) in all.into_iter().enumerate() {
         let y = r.top() + 28.0 + n as f32 * 38.0;
         icon(p, Rect::from_center_size(pos2(r.left() + 26.0, y), vec2(20.0, 20.0)), i, c);
@@ -186,7 +186,7 @@ fn subtitles(p: &Painter, r: Rect, _: &Colors) {
     p.rect_filled(Rect::from_center_size(pos2(x, b.top() + 21.0), vec2(22.0, 10.0)), 2.0, c(0xc2, 0x4d, 0x3f));
     let t = Rect::from_center_size(pos2(b.center().x, b.bottom() - 22.0), vec2(230.0, 26.0));
     p.rect_filled(t, 4.0, Color32::from_black_alpha(190));
-    p.text(t.center(), Align2::CENTER_CENTER, "The tide won't wait for us.", bold(14.0), Color32::WHITE);
+    p.text(t.center(), Align2::CENTER_CENTER, "The tide won't wait for us.", bold(14.0), egui::Color32::WHITE);
 }
 
 fn chapters(p: &Painter, r: Rect, k: &Colors) {
@@ -197,7 +197,7 @@ fn chapters(p: &Painter, r: Rect, k: &Colors) {
         p.rect_filled(b, 4.0, if on { k.accent } else { k.edge });
         centered(p, b.center().x, y + 24.0, t, k.dim);
         if on {
-            p.text(pos2(b.center().x, y - 22.0), Align2::CENTER_CENTER, "skip", bold(12.0), k.accent_text);
+            p.text(pos2(b.center().x, y - 22.0), Align2::CENTER_CENTER, "skip", bold(12.0), k.accent);
         }
         at += part;
     }
@@ -281,7 +281,7 @@ impl App {
                 ui.add_space(34.0);
                 ui.label(RichText::new("More it can do").font(bold(20.0)));
                 for (t, about) in [
-                    ("Library tools", "Tidy up a folder you already have: pack loose files together, take them out again, sort bonus material, and see which episodes are missing."),
+                    ("Tidy up", "Tidy up a folder you already have: pack loose files together, take them out again, sort bonus material, and see which episodes are missing."),
                     ("Automatic", "Looks after folders you choose: new files get proper names, huge or old videos become smaller, and damage is found. It is off until you turn it on."),
                     ("From a server or NAS", "Works on files on another computer as if they were on this one."),
                     ("The ? button", "Shows you around the page you are on, in a few short steps."),
@@ -298,7 +298,7 @@ impl App {
                     ui.add(egui::Label::new(RichText::new(about).size(14.5).color(k.dim)).wrap());
                 }
                 ui.add_space(30.0);
-                let b = egui::Button::new(RichText::new("Choose a folder").font(bold(16.0)).color(Color32::WHITE)).fill(k.accent).stroke(Stroke::NONE).corner_radius(8).min_size(vec2(196.0, 48.0));
+                let b = egui::Button::new(RichText::new("Choose a folder").font(bold(16.0)).color(k.on_accent)).fill(k.accent).stroke(Stroke::NONE).corner_radius(8).min_size(vec2(196.0, 48.0));
                 folder = ui.add_sized(vec2(196.0, 48.0), b).clicked();
                 }));
             });

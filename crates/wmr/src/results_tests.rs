@@ -140,23 +140,12 @@ fn open(size: Vec2, light: bool, l: Option<Layout>) -> (tempfile::TempDir, H) {
     (d, h)
 }
 
-/// In the compact layout the results are one press away.
-fn edit(h: &mut H) {
-    h.get_by_label("Edit").click();
-    h.step();
-    h.step();
-}
-
 #[test]
 fn drawn_in_each_layout() {
-    for (l, tag) in [(Layout::Covers, "covers"), (Layout::Compact, "compact")] {
+    for (l, tag) in [(Layout::Side, "side"), (Layout::Row, "row")] {
         for (size, light, how) in [(vec2(1280.0, 800.0), false, "dark"), (vec2(1280.0, 800.0), true, "light"), (vec2(900.0, 560.0), false, "small")] {
             let (_d, mut h) = open(size, light, Some(l));
             shot(&mut h, &format!("{tag}-results-{how}"));
-            if l == Layout::Compact {
-                edit(&mut h);
-                shot(&mut h, &format!("{tag}-edit-{how}"));
-            }
             if how == "small" {
                 bring(&mut h, "from TMDB, fits 100%");
                 until(&mut h, "pictures", |a| a.results.at_rest());
@@ -232,15 +221,12 @@ fn the_panel_stays_as_wide() {
     for l in Layout::ALL {
         for with in [false, true] {
             let (_d, mut h) = open(vec2(900.0, 560.0), false, Some(l));
-            (app(&mut h).groups.more, app(&mut h).groups.part) = (true, None);
+            app(&mut h).open_part(crate::side::Part::Search);
             if !with {
                 app(&mut h).rows.iter_mut().for_each(|r| r.cands = Arc::new(Vec::new()));
             }
-            if l == Layout::Compact {
-                edit(&mut h);
-            }
             (0..5).for_each(|_| h.step());
-            let wide = |h: &H| h.get_by_label("Wrong title? Search again").rect();
+            let wide = |h: &H| h.get_by_label("Change match").rect();
             let before = wide(&h);
             (0..60).for_each(|_| h.step());
             assert_eq!(before.left(), wide(&h).left(), "{l:?} {with}");
@@ -258,16 +244,13 @@ fn the_foot_fits() {
             app(&mut h).guesses_too = true;
             (0..4).for_each(|_| h.step());
             let end = h.get_by_label("Rename 4 files").rect().left();
-            for n in ["More…", "Format…"] {
-                assert!(h.get_by_label(n).rect().right() <= end, "{w} {l:?}: {n}");
-            }
+            assert!(h.get_by_label("Change settings").rect().right() <= end, "{w} {l:?}");
         }
     }
-    let (_d, mut h) = open(vec2(900.0, 560.0), false, Some(Layout::Covers));
-    h.get_by_label("More…").click();
-    h.step();
-    h.step();
-    h.get_by_label("Video format").click();
+    let (_d, mut h) = open(vec2(900.0, 560.0), false, Some(Layout::Side));
+    h.get_by_label("Change settings").click();
+    (0..8).for_each(|_| h.step());
+    h.get_by_label("Keep the video format in the name").click();
     h.step();
     h.step();
     // It stays open for the next one.

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 
 use eframe::egui::{
-    self, Align, Color32, Frame, Key, Layout, Margin, Response, RichText, ScrollArea, Sense, Stroke, Ui, vec2,
+    self, Align, Frame, Key, Layout, Margin, Response, RichText, ScrollArea, Sense, Stroke, Ui, vec2,
 };
 use witty_netfs::{Scheme, Site, disk};
 use wmr_core::settings::Settings;
@@ -121,7 +121,7 @@ fn big(ui: &mut Ui, text: &str, strong: bool, on: bool) -> Response {
     let c = if !on {
         k.faint
     } else if strong {
-        Color32::WHITE
+        k.on_accent
     } else {
         k.text
     };
@@ -278,7 +278,7 @@ impl Network {
         }
         let area = ctx.content_rect().size();
         let style = ctx.global_style();
-        let k = if style.visuals.dark_mode { wmr_ui::theme::DARK } else { wmr_ui::theme::LIGHT };
+        let k = wmr_ui::theme::colors_of(&style.visuals);
         let sheet = Frame::popup(&style).fill(k.bg).stroke(Stroke::new(1.0, k.line)).corner_radius(14).inner_margin(22);
         let first = st.sites.is_empty();
         let mut cross = false;
@@ -760,7 +760,7 @@ impl Network {
                             icon(ui.painter(), tick, Icon::Tick(row.on), if row.on { k.accent } else { k.faint });
                             let pic = egui::Rect::from_center_size(r.left_center() + vec2(34.0, 0.0), vec2(13.0, 13.0));
                             if row.dir {
-                                ui.painter().rect_filled(pic.shrink2(vec2(0.0, 2.0)), 2.0, k.accent_text);
+                                ui.painter().rect_filled(pic.shrink2(vec2(0.0, 2.0)), 2.0, k.accent);
                             } else {
                                 icon(ui.painter(), pic, Icon::Play, k.faint);
                             }

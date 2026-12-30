@@ -1,83 +1,269 @@
 //! Witty's colors, sizes and the few symbols the window draws itself.
 
-use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Pos2, Rect, Stroke, Vec2, pos2, vec2};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use eframe::egui::{
+    self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Pos2, Rect, Stroke, Vec2, pos2, vec2,
+};
 
 #[derive(Clone, Copy)]
 pub struct Colors {
-    pub tile: Color32,
+    /// Behind lists.
     pub bg: Color32,
+    /// Behind bars and titles, and under the pointer.
+    pub hover: Color32,
     pub raised: Color32,
     pub line: Color32,
-    /// Around buttons.
+    /// Around buttons and boxes to tick.
     pub edge: Color32,
-    pub hover: Color32,
     pub text: Color32,
     pub dim: Color32,
     pub faint: Color32,
+    /// The main button and the page that is open. Also legible as text.
     pub accent: Color32,
-    pub accent_text: Color32,
+    /// Words on the main button.
+    pub on_accent: Color32,
     pub good: Color32,
+    /// What waits for an answer, and the ground it is on.
     pub warn: Color32,
+    pub ask: Color32,
     pub bad: Color32,
     pub info: Color32,
-    /// Behind old names, and behind new ones. The same for selected rows.
-    pub was: Color32,
-    pub will: Color32,
-    pub was_on: Color32,
-    pub will_on: Color32,
-    /// Between panels that stand apart.
-    pub ground: Color32,
+    /// Behind what is selected.
+    pub sel: Color32,
 }
 
 const fn c(r: u8, g: u8, b: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
-pub const DARK: Colors = Colors {
-    tile: c(0x10, 0x0e, 0x16),
-    bg: c(0x10, 0x0e, 0x16),
-    raised: c(0x1f, 0x1c, 0x2a),
-    line: c(0x2a, 0x26, 0x38),
-    edge: c(0x5a, 0x54, 0x69),
-    hover: c(0x19, 0x16, 0x22),
-    text: c(0xf3, 0xf0, 0xfa),
-    dim: c(0xa5, 0x9f, 0xb8),
-    faint: c(0x93, 0x8d, 0xa6),
-    accent: c(0x79, 0x55, 0xff),
-    accent_text: c(0xb9, 0xa6, 0xff),
-    good: c(0x7f, 0xd6, 0xb4),
-    warn: c(0xf5, 0xb9, 0x42),
-    bad: c(0xff, 0x7f, 0x8b),
-    info: c(0x9d, 0xb8, 0xff),
-    was: c(0x10, 0x0e, 0x16),
-    will: c(0x10, 0x0e, 0x16),
-    was_on: c(0x2a, 0x26, 0x38),
-    will_on: c(0x2a, 0x26, 0x38),
-    ground: c(0x10, 0x0e, 0x16),
-};
+/// The color themes, each dark and light, in the order of the settings.
+const THEMES: [[Colors; 2]; 5] = [
+    // Mint.
+    [
+        Colors {
+            bg: c(0x0f, 0x11, 0x14),
+            hover: c(0x15, 0x18, 0x1d),
+            raised: c(0x1c, 0x20, 0x27),
+            line: c(0x26, 0x2b, 0x33),
+            edge: c(0x72, 0x79, 0x87),
+            text: c(0xec, 0xeb, 0xe6),
+            dim: c(0xa9, 0xae, 0xb8),
+            faint: c(0x7f, 0x85, 0x91),
+            accent: c(0x57, 0xdb, 0xa8),
+            on_accent: c(0x06, 0x23, 0x1a),
+            good: c(0x57, 0xdb, 0xa8),
+            warn: c(0xff, 0xb8, 0x4d),
+            ask: c(0x2a, 0x21, 0x10),
+            bad: c(0xff, 0x7b, 0x72),
+            info: c(0x8f, 0xb8, 0xff),
+            sel: c(0x1b, 0x2a, 0x3d),
+        },
+        Colors {
+            bg: c(0xf7, 0xf5, 0xf0),
+            hover: c(0xef, 0xec, 0xe5),
+            raised: c(0xe6, 0xe2, 0xd9),
+            line: c(0xdc, 0xd7, 0xcc),
+            edge: c(0x7b, 0x76, 0x68),
+            text: c(0x1a, 0x1b, 0x1e),
+            dim: c(0x4d, 0x4f, 0x55),
+            faint: c(0x6b, 0x6c, 0x70),
+            accent: c(0x0a, 0x7d, 0x57),
+            on_accent: c(0xff, 0xff, 0xff),
+            good: c(0x0a, 0x7d, 0x57),
+            warn: c(0x9a, 0x5b, 0x00),
+            ask: c(0xfb, 0xec, 0xcb),
+            bad: c(0xc2, 0x2d, 0x24),
+            info: c(0x1d, 0x56, 0xc4),
+            sel: c(0xdb, 0xe6, 0xf7),
+        },
+    ],
+    // Graphite.
+    [
+        Colors {
+            bg: c(0x1c, 0x1e, 0x22),
+            hover: c(0x23, 0x26, 0x2b),
+            raised: c(0x2b, 0x2f, 0x36),
+            line: c(0x32, 0x36, 0x3d),
+            edge: c(0x7c, 0x82, 0x8d),
+            text: c(0xee, 0xf0, 0xf3),
+            dim: c(0xb4, 0xb9, 0xc2),
+            faint: c(0x8a, 0x90, 0x9a),
+            accent: c(0x62, 0xa6, 0xff),
+            on_accent: c(0x06, 0x18, 0x2f),
+            good: c(0x7f, 0xd4, 0xa0),
+            warn: c(0xf2, 0xb8, 0x4b),
+            ask: c(0x2b, 0x25, 0x16),
+            bad: c(0xff, 0x80, 0x78),
+            info: c(0x9c, 0xc2, 0xff),
+            sel: c(0x26, 0x2d, 0x38),
+        },
+        Colors {
+            bg: c(0xfb, 0xfb, 0xfc),
+            hover: c(0xf1, 0xf2, 0xf4),
+            raised: c(0xe6, 0xe8, 0xec),
+            line: c(0xda, 0xdd, 0xe2),
+            edge: c(0x76, 0x7b, 0x85),
+            text: c(0x19, 0x1b, 0x1f),
+            dim: c(0x48, 0x4c, 0x54),
+            faint: c(0x66, 0x6b, 0x74),
+            accent: c(0x12, 0x60, 0xd3),
+            on_accent: c(0xff, 0xff, 0xff),
+            good: c(0x17, 0x75, 0x4a),
+            warn: c(0x8a, 0x53, 0x00),
+            ask: c(0xfd, 0xf1, 0xd6),
+            bad: c(0xc2, 0x28, 0x1f),
+            info: c(0x12, 0x60, 0xd3),
+            sel: c(0xe8, 0xf0, 0xfc),
+        },
+    ],
+    // Teal.
+    [
+        Colors {
+            bg: c(0x0c, 0x12, 0x13),
+            hover: c(0x15, 0x1d, 0x1e),
+            raised: c(0x1b, 0x25, 0x26),
+            line: c(0x28, 0x34, 0x35),
+            edge: c(0x7b, 0x8b, 0x8c),
+            text: c(0xea, 0xf1, 0xf0),
+            dim: c(0xb0, 0xbd, 0xbd),
+            faint: c(0x8b, 0x99, 0x99),
+            accent: c(0x45, 0xcf, 0xc4),
+            on_accent: c(0x03, 0x20, 0x1e),
+            good: c(0x45, 0xcf, 0xc4),
+            warn: c(0xff, 0xbd, 0x5c),
+            ask: c(0x2b, 0x22, 0x11),
+            bad: c(0xff, 0x83, 0x79),
+            info: c(0x8f, 0xc7, 0xff),
+            sel: c(0x17, 0x39, 0x3a),
+        },
+        Colors {
+            bg: c(0xff, 0xff, 0xff),
+            hover: c(0xf3, 0xf6, 0xf6),
+            raised: c(0xe9, 0xee, 0xee),
+            line: c(0xdd, 0xe4, 0xe4),
+            edge: c(0x6f, 0x7c, 0x7c),
+            text: c(0x14, 0x20, 0x21),
+            dim: c(0x46, 0x55, 0x56),
+            faint: c(0x61, 0x70, 0x71),
+            accent: c(0x0b, 0x77, 0x72),
+            on_accent: c(0xff, 0xff, 0xff),
+            good: c(0x0b, 0x77, 0x72),
+            warn: c(0x8a, 0x52, 0x00),
+            ask: c(0xfd, 0xf1, 0xd8),
+            bad: c(0xb3, 0x26, 0x1e),
+            info: c(0x1f, 0x5f, 0xb0),
+            sel: c(0xd7, 0xef, 0xed),
+        },
+    ],
+    // Indigo.
+    [
+        Colors {
+            bg: c(0x17, 0x18, 0x1d),
+            hover: c(0x1e, 0x20, 0x27),
+            raised: c(0x29, 0x2c, 0x36),
+            line: c(0x2d, 0x30, 0x3a),
+            edge: c(0x80, 0x85, 0x9a),
+            text: c(0xef, 0xf0, 0xf5),
+            dim: c(0xb5, 0xb9, 0xc8),
+            faint: c(0x8b, 0x90, 0xa2),
+            accent: c(0x8f, 0x93, 0xff),
+            on_accent: c(0x0c, 0x0d, 0x33),
+            good: c(0x6f, 0xd3, 0xa0),
+            warn: c(0xf3, 0xb8, 0x4f),
+            ask: c(0x2c, 0x25, 0x13),
+            bad: c(0xff, 0x82, 0x79),
+            info: c(0xa9, 0xac, 0xff),
+            sel: c(0x25, 0x28, 0x4a),
+        },
+        Colors {
+            bg: c(0xff, 0xff, 0xff),
+            hover: c(0xf5, 0xf6, 0xf9),
+            raised: c(0xe9, 0xeb, 0xf1),
+            line: c(0xe1, 0xe4, 0xea),
+            edge: c(0x7b, 0x80, 0x90),
+            text: c(0x17, 0x19, 0x23),
+            dim: c(0x47, 0x4b, 0x5a),
+            faint: c(0x67, 0x6c, 0x7b),
+            accent: c(0x3d, 0x3f, 0xc9),
+            on_accent: c(0xff, 0xff, 0xff),
+            good: c(0x16, 0x7a, 0x4c),
+            warn: c(0x8d, 0x4f, 0x00),
+            ask: c(0xff, 0xf4, 0xdc),
+            bad: c(0xbf, 0x2a, 0x22),
+            info: c(0x3d, 0x3f, 0xc9),
+            sel: c(0xec, 0xee, 0xfd),
+        },
+    ],
+    // Paper.
+    [
+        Colors {
+            bg: c(0x15, 0x13, 0x0f),
+            hover: c(0x1e, 0x1b, 0x16),
+            raised: c(0x28, 0x24, 0x1d),
+            line: c(0x32, 0x2d, 0x25),
+            edge: c(0x8a, 0x82, 0x72),
+            text: c(0xf1, 0xec, 0xe2),
+            dim: c(0xbd, 0xb5, 0xa6),
+            faint: c(0x94, 0x8c, 0x7d),
+            accent: c(0xff, 0x6f, 0x52),
+            on_accent: c(0x22, 0x0a, 0x04),
+            good: c(0x7f, 0xcf, 0x9b),
+            warn: c(0xff, 0xbd, 0x5c),
+            ask: c(0x2c, 0x22, 0x10),
+            bad: c(0xff, 0x83, 0x79),
+            info: c(0xa9, 0xc4, 0xff),
+            sel: c(0x3a, 0x25, 0x1c),
+        },
+        Colors {
+            bg: c(0xfb, 0xf9, 0xf4),
+            hover: c(0xf1, 0xee, 0xe6),
+            raised: c(0xe8, 0xe4, 0xda),
+            line: c(0xdd, 0xd8, 0xcc),
+            edge: c(0x7a, 0x74, 0x66),
+            text: c(0x17, 0x14, 0x0f),
+            dim: c(0x4f, 0x4a, 0x41),
+            faint: c(0x6b, 0x66, 0x5b),
+            accent: c(0xc4, 0x32, 0x1a),
+            on_accent: c(0xff, 0xff, 0xff),
+            good: c(0x1f, 0x73, 0x47),
+            warn: c(0x8a, 0x52, 0x00),
+            ask: c(0xfb, 0xef, 0xd2),
+            bad: c(0xb3, 0x26, 0x1e),
+            info: c(0x1d, 0x56, 0xc4),
+            sel: c(0xf3, 0xe3, 0xd6),
+        },
+    ],
+];
 
-pub const LIGHT: Colors = Colors {
-    tile: c(0xfb, 0xfa, 0xfd),
-    bg: c(0xfb, 0xfa, 0xfd),
-    raised: c(0xec, 0xe9, 0xf4),
-    line: c(0xda, 0xd5, 0xe6),
-    edge: c(0x9b, 0x95, 0xad),
-    hover: c(0xf3, 0xf1, 0xf8),
-    text: c(0x1a, 0x17, 0x24),
-    dim: c(0x5f, 0x59, 0x72),
-    faint: c(0x6a, 0x64, 0x7d),
-    accent: c(0x69, 0x46, 0xee),
-    accent_text: c(0x57, 0x31, 0xd6),
-    good: c(0x1d, 0x6b, 0x4e),
-    warn: c(0x8a, 0x52, 0x00),
-    bad: c(0xb0, 0x1c, 0x31),
-    info: c(0x2c, 0x55, 0xb8),
-    was: c(0xfb, 0xfa, 0xfd),
-    will: c(0xfb, 0xfa, 0xfd),
-    was_on: c(0xe2, 0xdc, 0xf3),
-    will_on: c(0xe2, 0xdc, 0xf3),
-    ground: c(0xfb, 0xfa, 0xfd),
-};
+/// The one in use, for everything that is drawn.
+static THEME: AtomicUsize = AtomicUsize::new(0);
+
+/// The colors of a theme, for a sample of it.
+pub fn theme_colors(n: usize, light: bool) -> Colors {
+    THEMES[n.min(THEMES.len() - 1)][usize::from(light)]
+}
+
+fn now(dark: bool) -> Colors {
+    theme_colors(THEME.load(Ordering::Relaxed), !dark)
+}
+
+pub fn colors_of(v: &egui::Visuals) -> Colors {
+    now(v.dark_mode)
+}
+
+/// Uses a color theme from now on. Does nothing when it is in use already.
+pub fn use_theme(ctx: &egui::Context, n: usize) {
+    if THEME.swap(n, Ordering::Relaxed) != n {
+        paint(ctx);
+    }
+}
+
+/// Words on something filled with this color.
+pub fn on(fill: Color32) -> Color32 {
+    let l = 0.299 * f32::from(fill.r()) + 0.587 * f32::from(fill.g()) + 0.114 * f32::from(fill.b());
+    if l > 140.0 { c(0x14, 0x12, 0x08) } else { Color32::WHITE }
+}
 
 /// The sizes text has: facts and states, names and controls, titles, and what a page has to say when it says one thing.
 pub const SMALL: f32 = 12.0;
@@ -86,7 +272,7 @@ pub const TITLE: f32 = 17.0;
 pub const HUGE: f32 = 25.0;
 
 pub fn colors(ui: &egui::Ui) -> Colors {
-    if ui.visuals().dark_mode { DARK } else { LIGHT }
+    colors_of(ui.visuals())
 }
 
 pub fn bold(size: f32) -> FontId {
@@ -99,8 +285,14 @@ pub fn font(size: f32) -> FontId {
 
 pub fn setup(ctx: &egui::Context) {
     let mut f = FontDefinitions::default();
-    f.font_data.insert("inter".into(), FontData::from_static(include_bytes!("../../../assets/fonts/Inter-Regular.ttf")).into());
-    f.font_data.insert("inter-bold".into(), FontData::from_static(include_bytes!("../../../assets/fonts/Inter-Bold.ttf")).into());
+    f.font_data.insert(
+        "inter".into(),
+        FontData::from_static(include_bytes!("../../../assets/fonts/Inter-Regular.ttf")).into(),
+    );
+    f.font_data.insert(
+        "inter-bold".into(),
+        FontData::from_static(include_bytes!("../../../assets/fonts/Inter-Bold.ttf")).into(),
+    );
     let rest = f.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     f.families.entry(FontFamily::Proportional).or_default().insert(0, "inter".into());
     f.families.insert(FontFamily::Name("bold".into()), std::iter::once("inter-bold".to_owned()).chain(rest).collect());
@@ -124,10 +316,21 @@ pub fn setup(ctx: &egui::Context) {
         }
     }
     ctx.set_fonts(f);
-    for (theme, k) in [(egui::Theme::Dark, DARK), (egui::Theme::Light, LIGHT)] {
+    paint(ctx);
+}
+
+fn paint(ctx: &egui::Context) {
+    for (theme, k) in [(egui::Theme::Dark, now(true)), (egui::Theme::Light, now(false))] {
         ctx.style_mut_of(theme, |s| {
             use egui::TextStyle::{Body, Button, Heading, Monospace, Small};
-            s.text_styles = [(Small, font(SMALL)), (Body, font(BODY)), (Button, font(BODY)), (Heading, bold(TITLE)), (Monospace, FontId::monospace(SMALL))].into();
+            s.text_styles = [
+                (Small, font(SMALL)),
+                (Body, font(BODY)),
+                (Button, font(BODY)),
+                (Heading, bold(TITLE)),
+                (Monospace, FontId::monospace(SMALL)),
+            ]
+            .into();
             s.spacing.item_spacing = vec2(6.0, 4.0);
             s.spacing.button_padding = vec2(11.0, 3.0);
             s.spacing.interact_size = vec2(26.0, 26.0);
@@ -147,37 +350,35 @@ pub fn setup(ctx: &egui::Context) {
                 ..egui::style::ScrollStyle::floating()
             };
             let v = &mut s.visuals;
-            v.panel_fill = k.tile;
-            v.window_fill = k.tile;
+            v.panel_fill = k.bg;
+            v.window_fill = k.hover;
             v.extreme_bg_color = k.bg;
             v.faint_bg_color = k.hover;
             v.window_stroke = Stroke::new(1.0, k.line);
             v.override_text_color = None;
             v.weak_text_color = Some(k.faint);
-            v.hyperlink_color = k.accent_text;
+            v.hyperlink_color = k.accent;
             v.warn_fg_color = k.warn;
             v.error_fg_color = k.bad;
-            v.selection.bg_fill = k.accent.gamma_multiply(if theme == egui::Theme::Dark { 0.45 } else { 0.25 });
+            v.selection.bg_fill = k.sel;
             v.selection.stroke = Stroke::new(1.0, k.text);
             v.window_corner_radius = CornerRadius::same(8);
             v.menu_corner_radius = CornerRadius::same(6);
             v.slider_trailing_fill = true;
             let w = &mut v.widgets;
             for (x, bg, line, fg) in [
-                (&mut w.noninteractive, k.tile, k.line, k.text),
-                // Filled, and without an outline: a page full of outlines has no order. A text field, which is empty
-                // inside, keeps its edge this way.
-                (&mut w.inactive, k.line, k.line, k.text),
-                (&mut w.hovered, k.edge.gamma_multiply(0.75), k.edge, k.text),
-                (&mut w.active, k.accent, k.accent, Color32::WHITE),
-                (&mut w.open, k.line, k.line, k.text),
+                (&mut w.noninteractive, k.bg, k.line, k.text),
+                (&mut w.inactive, k.raised, k.edge, k.text),
+                (&mut w.hovered, k.line, k.dim, k.text),
+                (&mut w.active, k.accent, k.accent, k.on_accent),
+                (&mut w.open, k.line, k.dim, k.text),
             ] {
                 // What a tick or a slider lies in has to be seen without its tick.
                 x.bg_fill = bg;
                 x.weak_bg_fill = bg;
                 x.bg_stroke = Stroke::new(1.0, line);
                 x.fg_stroke = Stroke::new(1.0, fg);
-                x.corner_radius = CornerRadius::same(6);
+                x.corner_radius = CornerRadius::same(5);
                 x.expansion = 0.0;
             }
         });
@@ -226,6 +427,7 @@ pub enum Icon {
 }
 
 pub fn icon(p: &egui::Painter, r: Rect, i: Icon, col: Color32) {
+    let over = on(col);
     let s = r.width().min(r.height());
     let o = r.center() - Vec2::splat(s / 2.0);
     let at = |x: f32, y: f32| -> Pos2 { pos2(o.x + x * s, o.y + y * s) };
@@ -262,7 +464,10 @@ pub fn icon(p: &egui::Painter, r: Rect, i: Icon, col: Color32) {
         Icon::Matched | Icon::Guess | Icon::Need => {
             let whole = i == Icon::Matched;
             let (from, turn) = if whole { (0.0, 360.0) } else { (-10.0, 270.0_f32) };
-            let ring = (0..=32).map(|n| (from + n as f32 / 32.0 * turn).to_radians()).map(|a| at(0.5 + a.cos() * 0.4, 0.5 + a.sin() * 0.4)).collect();
+            let ring = (0..=32)
+                .map(|n| (from + n as f32 / 32.0 * turn).to_radians())
+                .map(|a| at(0.5 + a.cos() * 0.4, 0.5 + a.sin() * 0.4))
+                .collect();
             p.add(egui::Shape::line(ring, st));
             if whole {
                 path(&[(0.32, 0.52), (0.45, 0.65), (0.69, 0.38)], false);
@@ -351,7 +556,7 @@ pub fn icon(p: &egui::Painter, r: Rect, i: Icon, col: Color32) {
             let b = Rect::from_center_size(r.center(), Vec2::splat(s));
             if on {
                 p.rect_filled(b, 3.0, col);
-                let w = Stroke::new((s / 8.0).max(1.4), Color32::WHITE);
+                let w = Stroke::new((s / 8.0).max(1.4), over);
                 p.add(egui::Shape::line(vec![at(0.22, 0.52), at(0.42, 0.72), at(0.8, 0.3)], w));
             } else {
                 p.rect_stroke(b, 3.0, Stroke::new(1.2, col), egui::StrokeKind::Inside);
@@ -359,6 +564,11 @@ pub fn icon(p: &egui::Painter, r: Rect, i: Icon, col: Color32) {
         }
     }
 }
+
+/// The app's own picture has its own colors, whatever the theme.
+const RING: Color32 = c(0x57, 0xdb, 0xa8);
+const GROUND: Color32 = c(0x0f, 0x11, 0x14);
+const FIRST: Color32 = c(0x7f, 0x85, 0x91);
 
 /// Witty's ring, open at the top right with a dot in the gap, around two lines of which one is being renamed.
 pub fn logo(p: &egui::Painter, r: Rect) {
@@ -370,14 +580,17 @@ pub fn logo(p: &egui::Painter, r: Rect) {
             pos2(c.x + a.cos() * s * 0.42, c.y + a.sin() * s * 0.42)
         })
         .collect();
-    p.add(egui::Shape::line(ring, Stroke::new(s * 0.09, DARK.accent)));
+    p.add(egui::Shape::line(ring, Stroke::new(s * 0.09, RING)));
     let a = (-55.0_f32).to_radians();
-    p.circle_filled(pos2(c.x + a.cos() * s * 0.42, c.y + a.sin() * s * 0.42), s * 0.075, DARK.accent_text);
+    p.circle_filled(pos2(c.x + a.cos() * s * 0.42, c.y + a.sin() * s * 0.42), s * 0.075, RING);
     let line = |y: f32, w: f32, col: Color32| {
-        p.line_segment([pos2(c.x - s * 0.2, c.y + y * s), pos2(c.x - s * 0.2 + w * s, c.y + y * s)], Stroke::new(s * 0.09, col));
+        p.line_segment(
+            [pos2(c.x - s * 0.2, c.y + y * s), pos2(c.x - s * 0.2 + w * s, c.y + y * s)],
+            Stroke::new(s * 0.09, col),
+        );
     };
-    line(-0.09, 0.4, DARK.faint);
-    line(0.1, 0.28, DARK.accent_text);
+    line(-0.09, 0.4, FIRST);
+    line(0.1, 0.28, RING);
 }
 
 /// The app's picture for the window and the dock.
@@ -398,15 +611,15 @@ pub fn app_icon() -> egui::IconData {
             let (px, py) = (x as f32 + 0.5 - n / 2.0, y as f32 + 0.5 - n / 2.0);
             let (h, r) = (n * 0.46, n * 0.21);
             let (qx, qy) = ((px.abs() - h + r).max(0.0), (py.abs() - h + r).max(0.0));
-            put(&mut rgba, x, y, DARK.tile, soft(qx.hypot(qy) - r));
+            put(&mut rgba, x, y, GROUND, soft(qx.hypot(qy) - r));
             let (ring, w) = (n * 0.29, n * 0.034);
             let ang = py.atan2(px).to_degrees();
             if !(-92.0..=-18.0).contains(&ang) {
-                put(&mut rgba, x, y, DARK.accent, soft((px.hypot(py) - ring).abs() - w));
+                put(&mut rgba, x, y, RING, soft((px.hypot(py) - ring).abs() - w));
             }
             let a = (-55.0_f32).to_radians();
-            put(&mut rgba, x, y, DARK.accent_text, soft((px - a.cos() * ring).hypot(py - a.sin() * ring) - n * 0.048));
-            for (cy, len, col) in [(-0.06, 0.27, DARK.dim), (0.07, 0.19, DARK.accent_text)] {
+            put(&mut rgba, x, y, RING, soft((px - a.cos() * ring).hypot(py - a.sin() * ring) - n * 0.048));
+            for (cy, len, col) in [(-0.06, 0.27, FIRST), (0.07, 0.19, RING)] {
                 let x0 = -n * 0.135;
                 let dx = px - px.clamp(x0, x0 + len * n);
                 put(&mut rgba, x, y, col, soft(dx.hypot(py - cy * n) - n * 0.031));

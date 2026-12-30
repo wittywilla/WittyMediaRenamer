@@ -16,12 +16,12 @@ Renaming works without any other program. To play videos in the window you also 
 
 ## 2. Say where you watch
 
-At the first start the app asks **Where do you watch?** Choose your media server or player. This decides how names look and in what form the rest is saved:
+At the first start the app asks **Where do you watch?** Choose your media server or player. Every server gets the same names and the same info. The only difference is the witty files:
 
 | You choose | You get |
 | --- | --- |
-| WittyMediaServer | One `.wittyinfo` file beside each video, with everything inside |
-| Plex, Jellyfin or Emby, Kodi | Separate files beside each video: info, pictures and subtitles |
+| WittyMediaServer | One `.wittyinfo` file beside each video: an archive of the same info, pictures and subtitles, with room for more, such as extras |
+| Plex, Jellyfin, Emby or Kodi | Info, pictures and subtitles as separate files beside each video. All of them read the same files |
 | I just open the files | Good names, every file stays in its folder, and separate files beside each video |
 
 Under it are ticks for info, pictures and subtitles. Take a tick away for whatever you don't want, whichever player you use. "Save it for" also lets you have both forms, or none.
@@ -44,29 +44,29 @@ Each file shows its old name and its new one, and a word that says how sure the 
 
 | Word | What it means |
 | --- | --- |
-| Matched | The title was found online |
-| Guess | Made from the old name only. It waits until you search, or tick "Guesses too" |
-| Which one? | Several titles fit. Select the file and choose the right one |
+| Ready | The title was found online |
+| Guessed | Made from the old name only. It waits until you look it up, or check "Rename guessed names too" under "Change settings" |
+| Needs your answer | Something isn't clear, for example because several titles fit. Click an answer in the orange line under the file, or press its number |
 | Already correct | Nothing to do |
 
-- **Wrong title?** Select the file, type the right one under "Wrong title? Search again", and choose from the results.
+- **Wrong title?** Select the file, click **Change match** in the details, type the right one and choose from the results. The key D opens the details.
 - **Leave a file alone?** Take away its tick.
 
 ## 5. Press the button
 
-At the bottom is a sentence that says what will happen. Each part of it can be changed. For most servers the names include folders, so files can move into a new folder for each film or show. If you don't want that, choose "I just open the files" as in step 2.
+At the bottom is a line that says what will happen. Click **Change settings** beside it to change any of it. For most servers the names include folders, so files can move into a new folder for each film or show. If you don't want that, choose "I just open the files" as in step 2.
 
-Press **Rename … files**. The app renames, and then looks for subtitles if "Subtitles too" is ticked. It saves only those that surely fit. The others wait for you on the Subtitles page.
+Press **Rename … files**. The app renames, and then looks for subtitles if "Find and save subtitles" is checked in the settings. It saves only those that surely fit. The others wait for you on the Subtitles page.
 
 At the end a message says what was done. **Show in folder** opens the result.
 
 ## If you don't like it
 
-Press **Undo** in that message. The files get their old names back. Later you can do the same on the page History: select a line and press Undo.
+Press **Undo** in that message. The files get their old names back. Later you can do the same on the page Undo, for every earlier rename.
 
 ## What next
 
-- **Another view of your files**: Preferences, General, Layout. Covers shows posters, Compact shows one line for each file.
+- **Another view of your files**: Preferences, General, Layout. There are three. Above the list you can switch between Compact and Comfortable rows, which have posters.
 - **A short tour of a page**: press **?** at the top.
-- **A folder you sorted long ago**: the page Library tools shows what is missing, and packs or unpacks the files around your videos.
+- **A folder you sorted long ago**: the page Tidy up shows what is missing, and packs or unpacks the files around your videos.
 - **All of it**: [Everything the app can do](features.md).

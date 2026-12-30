@@ -19,6 +19,9 @@ pub const TABS: [(Key, Tab); 7] = [
     (Key::Num7, Tab::History),
 ];
 
+/// The keys for answers, by number.
+pub const DIGITS: [Key; 5] = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5];
+
 const MOVES: [(Key, i64); 6] = [
     (Key::ArrowDown, 1),
     (Key::ArrowUp, -1),
@@ -150,8 +153,27 @@ impl App {
             let on = self.rows.iter().any(|r| s.contains(&r.id) && !r.item.picked);
             self.tick_rows(&s, on);
         }
-        if hit(M::NONE, Key::F2) || (free && hit(M::NONE, Key::Enter)) {
-            self.focus_title = !self.sel.is_empty();
+        if (hit(M::NONE, Key::F2) || (free && hit(M::NONE, Key::Enter))) && !self.sel.is_empty() {
+            self.open_part(crate::side::Part::Fields);
+        }
+        // While a name is being typed to jump to, these are letters of it. With Shift they always are.
+        if self.jump.as_ref().is_none_or(|j| j.1.elapsed() >= Duration::from_millis(900)) {
+            let mut done = None;
+            for (n, k) in DIGITS.into_iter().enumerate() {
+                if ctx.input(|i| i.modifiers.is_none() && i.key_pressed(k)) && self.answer_number(n) {
+                    done = Some((n + 1).to_string());
+                }
+            }
+            for (k, name) in [(Key::R, "R"), (Key::D, "D")] {
+                if hit(M::NONE, k) {
+                    self.press(name);
+                    done = Some(name.to_lowercase());
+                }
+            }
+            if let Some(s) = done {
+                // The same press comes as a letter too.
+                ctx.input_mut(|i| i.events.retain(|e| !matches!(e, Event::Text(t) if *t == s)));
+            }
         }
         if hit(M::COMMAND, Key::I) && !self.sel.is_empty() {
             self.play();
@@ -281,15 +303,15 @@ pub fn page_key(ctx: &egui::Context, t: Tab) -> String {
     TABS.iter().find(|x| x.1 == t).map_or(String::new(), |x| written(ctx, M::COMMAND, x.0))
 }
 
-fn page_name(t: Tab) -> &'static str {
+pub fn page_name(t: Tab) -> &'static str {
     match t {
         Tab::Rename => "Rename",
         Tab::Subtitles => "Subtitles",
         Tab::Chapters => "Chapters",
         Tab::Convert => "Convert",
-        Tab::History => "History",
+        Tab::History => "Undo",
         Tab::Auto => "Automatic",
-        Tab::Tools => "Library tools",
+        Tab::Tools => "Tidy up",
         Tab::Prefs => "Preferences",
     }
 }
@@ -316,10 +338,13 @@ fn groups(ctx: &egui::Context) -> [(&'static str, Lines); 4] {
         (cs(Key::O), "Add a folder"),
         (c(Key::V), "Add files by their copied paths"),
         (c(Key::C), "Copy the new names"),
-        (of(&["Space"]), "Tick or untick"),
+        (of(&["Space"]), "Check or uncheck"),
         (of(&["Enter", "F2"]), "Change the title"),
+        (of(&["R"]), "Answer all questions"),
+        (of(&["1", "2", "3"]), "Choose an answer for the current file"),
+        (of(&["D"]), "Issues and details"),
         (c(Key::I), "Play or pause the preview"),
-        (of(&["Delete"]), "Take off the list. The file stays"),
+        (of(&["Delete"]), "Remove from the list. The file stays"),
     ];
     let mut selecting = vec![
         (vec![format!("{cmd}click")], "Add one, or take it out"),
@@ -330,8 +355,8 @@ fn groups(ctx: &egui::Context) -> [(&'static str, Lines); 4] {
         (of(&["Ctrl+Space"]), "Add the current one, or take it out"),
         (c(Key::A), "Select all that are shown"),
         (of(&["Esc"]), "Select nothing"),
-        (of(&["← →"]), "In Covers: close and open"),
-        (of(&["Letters"]), "Jump to a name"),
+        (of(&["← →"]), "Close and open a title"),
+        (of(&["Letters"]), "Jump to a name (Shift+R, Shift+D)"),
     ];
     if !mac {
         selecting.insert(5, (of(&["Ctrl+↑ ↓"]), "Move, and keep what is selected"));
@@ -352,10 +377,10 @@ fn group(ui: &mut Ui, (name, list): &(&'static str, Lines)) {
     card(ui, |ui| {
         ui.label(RichText::new(*name).font(bold(15.0)));
         ui.add_space(4.0);
+        ui.spacing_mut().interact_size.y = 22.0;
         for (keys, what) in list {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                ui.spacing_mut().interact_size.y = 24.0;
                 let x = ui.cursor().left();
                 keys.iter().for_each(|s| cap(ui, s));
                 // The words stand in one line below each other, unless the keys need more.
@@ -380,7 +405,7 @@ fn keys_list(ctx: &egui::Context) -> bool {
         ui.add_space(8.0);
         ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
         let push = egui::Id::unique("keys on");
-        let mut area = ScrollArea::vertical().max_height((room.y - 190.0).max(120.0)).auto_shrink([false, true]);
+        let mut area = ScrollArea::vertical().max_height((room.y - 150.0).max(120.0)).min_scrolled_height((room.y - 150.0).max(120.0)).auto_shrink([false, true]);
         if let Some(to) = ui.data_mut(|d| d.remove_temp::<f32>(push)) {
             area = area.vertical_scroll_offset(to);
         }
@@ -448,7 +473,7 @@ mod tests {
     fn the_list_of_keys_shows_all_or_says_there_is_more() {
         let h = list(1240.0, 760.0, "keys-1240");
         assert!(h.query_by_label("More below ↓").is_none() && h.query_by_label("This list").is_some());
-        assert!(h.query_by_label("Library tools").is_some() && h.query_by_label("Close").is_some());
+        assert!(h.query_by_label("Tidy up").is_some() && h.query_by_label("Close").is_some());
         assert!(list(900.0, 560.0, "keys-900").query_by_label("More below ↓").is_some());
         let mut h = list(480.0, 400.0, "keys-small");
         for _ in 0..12 {

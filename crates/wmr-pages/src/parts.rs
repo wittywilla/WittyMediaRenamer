@@ -209,6 +209,8 @@ pub struct Tile<'a> {
     pub on: bool,
     /// How many shares of its row it takes.
     pub wide: f32,
+    /// Greyed out: it can't be pressed now.
+    pub off: bool,
 }
 
 /// Large choices, so many in each row: rings, of which one is on, or boxes to tick. Gives what was pressed, and where
@@ -241,30 +243,35 @@ pub fn tiles(ui: &mut Ui, ticks: bool, rows: &[usize], all: &[Tile<'_>]) -> (Opt
         let high = laid.iter().map(|l| l.2.size().y).fold(0.0, f32::max) + 20.0 + 4.0 + EDGE * 1.7;
         ui.horizontal(|ui| {
             for (t, (w, title, about)) in row.iter().zip(laid) {
-                let (r, resp) = ui.allocate_exact_size(vec2(w, high), egui::Sense::click());
+                let (r, resp) = ui.allocate_exact_size(vec2(w, high), if t.off { egui::Sense::hover() } else { egui::Sense::click() });
                 let role = if ticks { egui::Role::CheckBox } else { egui::Role::RadioButton };
-                resp.widget_info(|| egui::WidgetInfo::selected(role, ui.is_enabled(), t.on, t.title));
-                let p = ui.painter();
+                resp.widget_info(|| egui::WidgetInfo::selected(role, ui.is_enabled() && !t.off, t.on, t.title));
+                let mut p = ui.painter().clone();
+                if t.off {
+                    p.multiply_opacity(0.45);
+                }
+                let p = &p;
                 let fill = if t.on { k.raised.lerp_to_gamma(k.accent, 0.2) } else { k.raised };
-                p.rect_filled(r, 10.0, if resp.hovered() { fill.lerp_to_gamma(k.edge, 0.2) } else { fill });
+                p.rect_filled(r, 10.0, if resp.hovered() && !t.off { fill.lerp_to_gamma(k.edge, 0.2) } else { fill });
                 let y = r.top() + EDGE * 0.85 + 10.0;
                 let m = egui::Rect::from_center_size(egui::pos2(r.right() - EDGE - 7.0, y), vec2(16.0, 16.0));
                 let edge = Stroke::new(1.5, k.edge);
                 match (ticks, t.on) {
                     (true, true) => {
                         p.rect_filled(m, 4.0, k.accent);
-                        wmr_ui::theme::icon(p, m.shrink(3.0), Icon::Check, Color32::WHITE);
+                        wmr_ui::theme::icon(p, m.shrink(3.0), Icon::Check, k.on_accent);
                     }
                     (true, false) => _ = p.rect_stroke(m, 4.0, edge, egui::StrokeKind::Inside),
                     (false, true) => {
                         p.circle_filled(m.center(), 8.0, k.accent);
-                        p.circle_filled(m.center(), 3.0, Color32::WHITE);
+                        p.circle_filled(m.center(), 3.0, k.on_accent);
                     }
                     (false, false) => _ = p.circle_stroke(m.center(), 7.25, edge),
                 }
                 p.galley(egui::pos2(r.left() + EDGE, y - title.size().y / 2.0), title, k.text);
                 p.galley(egui::pos2(r.left() + EDGE, y + 14.0), about, k.dim);
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                let resp = if t.off { resp } else { resp.on_hover_cursor(egui::CursorIcon::PointingHand) };
+                if resp.clicked() {
                     hit = Some(at.len());
                 }
                 at.push(r);
@@ -340,7 +347,7 @@ pub fn tick(ui: &mut Ui, on: &mut bool, label: &str) -> bool {
         if *on {
             let w = &mut ui.visuals_mut().widgets;
             for w in [&mut w.inactive, &mut w.hovered, &mut w.active] {
-                (w.bg_fill, w.bg_stroke, w.fg_stroke) = (k.accent, Stroke::NONE, Stroke::new(1.5, Color32::WHITE));
+                (w.bg_fill, w.bg_stroke, w.fg_stroke) = (k.accent, Stroke::NONE, Stroke::new(1.5, k.on_accent));
             }
         }
         wmr_ui::widgets::check(ui, on, RichText::new(label).size(14.0).color(k.text)).changed()
@@ -385,7 +392,7 @@ pub fn tag(ui: &mut Ui, text: &str, color: Color32) {
 
 /// How wide a button with these words is.
 pub fn button_width(ui: &Ui, text: &str) -> f32 {
-    let g = ui.painter().layout_no_wrap(text.to_owned(), font(13.0), Color32::WHITE);
+    let g = ui.painter().layout_no_wrap(text.to_owned(), font(13.0), colors(ui).on_accent);
     g.size().x + ui.spacing().button_padding.x * 2.0
 }
 

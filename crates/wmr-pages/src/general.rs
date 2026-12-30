@@ -4,7 +4,7 @@ use eframe::egui::{self, Color32, ComboBox, FontId, PopupCloseBehavior, Rect, Se
 use wmr_core::lang;
 use wmr_core::metadata::Mode;
 use wmr_core::model::{Info, Kind};
-use wmr_core::settings::{Layout, Settings, TitleStyle};
+use wmr_core::settings::{Layout, Settings, TitleStyle, Tint};
 use wmr_core::template::{Style, render_with};
 use wmr_core::titles::Others;
 use wmr_ui::theme::{bold, colors, font};
@@ -15,7 +15,7 @@ use crate::parts::{
 };
 
 pub fn page(ui: &mut Ui, cx: &mut Cx<'_>) {
-    heading(ui, WATCH, "");
+    heading(ui, WATCH, SAME);
     watch(ui, cx);
     section(ui, SAVE);
     saved(ui, cx);
@@ -63,21 +63,26 @@ pub fn details_page(ui: &mut Ui, cx: &mut Cx<'_>) {
 }
 
 pub const WATCH: &str = "Where do you watch?";
+/// What the servers have in common, and what they don't.
+pub const SAME: &str = "Every server gets the same names and the same info. The only difference is the witty files.";
 pub const SAVE: &str = "Save with each video";
 pub const FORM: &str = "How it is saved";
 
 /// What a person watches with: how names look, and in what form the rest is saved. Everything is saved for everyone;
 /// whoever wants less takes the tick away.
-const PLAYERS: [(&str, &str, Style, Mode); 5] = [
-    ("WittyMediaServer", "One file holds everything", Style::Witty, Mode::Witty),
-    ("Plex", "Names the way Plex reads them", Style::Plex, Mode::Standard),
-    ("Jellyfin or Emby", "Names the way they read them", Style::Jellyfin, Mode::Standard),
-    ("Kodi", "Names the way Kodi reads them", Style::Kodi, Mode::Standard),
-    ("I just open the files", "New names, in the same folder", Style::InPlace, Mode::Standard),
+const PLAYERS: [(&str, &str, Style, Mode); 3] = [
+    ("WittyMediaServer", "One .wittyinfo archive of the same things for each video, with room for more, such as extras", Style::Witty, Mode::Witty),
+    ("Plex, Jellyfin, Emby or Kodi", "Info, pictures and subtitles as separate files beside each video. All of them read the same files", Style::Servers, Mode::Standard),
+    ("I just open the files", "New names, and every file stays in its folder", Style::InPlace, Mode::Standard),
 ];
 
 fn player(st: &Settings) -> Option<usize> {
-    PLAYERS.iter().position(|p| p.2 == st.style)
+    // Names with a server's own IDs are chosen under Names. The files beside the videos are the same.
+    let style = match st.style {
+        Style::Plex | Style::Jellyfin | Style::Kodi => Style::Servers,
+        s => s,
+    };
+    PLAYERS.iter().position(|p| p.2 == style)
 }
 
 /// The one question everything else follows from.
@@ -87,9 +92,9 @@ pub fn watch(ui: &mut Ui, cx: &mut Cx<'_>) {
         let all: Vec<_> = PLAYERS
             .iter()
             .enumerate()
-            .map(|(i, p)| Tile { title: p.0, about: p.1, on: now == Some(i), wide: 1.0 })
+            .map(|(i, p)| Tile { title: p.0, about: p.1, on: now == Some(i), wide: 1.0, off: false })
             .collect();
-        let rows: &[usize] = if ui.available_width() < 780.0 { &[2, 3] } else { &[5] };
+        let rows: &[usize] = if ui.available_width() < 600.0 { &[2, 1] } else { &[3] };
         if let Some(i) = tiles(ui, false, rows, &all).0
             && now != Some(i)
         {
@@ -111,34 +116,30 @@ pub fn watch(ui: &mut Ui, cx: &mut Cx<'_>) {
 pub fn saved(ui: &mut Ui, cx: &mut Cx<'_>) {
     spot(ui, SAVE, |ui| {
         let some = cx.st.metadata != Mode::None;
-        let t = |title, about, on, wide| Tile { title, about, on, wide };
+        let t = |title, about, on, wide| Tile { title, about, on, wide, off: false };
+        // Nothing of it is saved: chosen again under "How it is saved".
+        let grey = |x: Tile<'static>| Tile { off: !some, ..x };
         let subs = cx.st.also_subtitles;
         let all = [
-            t("Info", "Story, cast and ratings", some && cx.st.story, 1.0),
-            t("Pictures", "Posters and backgrounds", some && cx.st.artwork, 1.0),
-            t("Subtitles", "Where a match is sure", subs, 2.0),
+            grey(t("Info", "Story, cast and ratings", some && cx.st.story, 1.0)),
+            grey(t("Pictures", "Posters and backgrounds", some && cx.st.artwork, 1.0)),
+            t("Subtitles", if subs { " " } else { "In as many languages as you like, where a match is sure" }, subs, 2.0),
         ];
         let rows: &[usize] = if ui.available_width() < 700.0 { &[2, 1] } else { &[3] };
         let (hit, at) = tiles(ui, true, rows, &all);
         match hit {
             Some(2) => cx.st.also_subtitles ^= true,
-            // Nothing was saved until now: only what was pressed is, in the form the player reads.
-            Some(i) if !some => {
-                cx.st.metadata = player(cx.st).map_or(Mode::Both, |p| PLAYERS[p].3);
-                (cx.st.story, cx.st.artwork) = (i == 0, i == 1);
-            }
             Some(0) => cx.st.story ^= true,
             Some(_) => cx.st.artwork ^= true,
             None => {}
         }
         let mut changed = hit.is_some();
         if subs {
-            // In the tile, between its words and its box.
+            // In the tile, below its name: every language that is chosen, and more of them at a click.
             let r = at[2];
-            let w = (r.width() - 220.0).min(230.0);
-            let place = Rect::from_center_size(pos2(r.right() - 44.0 - w / 2.0, r.center().y), vec2(w, 28.0));
+            let place = Rect::from_min_max(pos2(r.left() + 12.0, r.bottom() - 29.0), pos2(r.right() - 10.0, r.bottom() - 6.0));
             let mut inner = ui.new_child(egui::UiBuilder::new().id_salt("languages").max_rect(place));
-            changed |= languages(&mut inner, &mut cx.st.subtitle_languages, w);
+            changed |= languages(&mut inner, &mut cx.st.subtitle_languages);
         }
         if changed {
             cx.changed();
@@ -146,29 +147,63 @@ pub fn saved(ui: &mut Ui, cx: &mut Cx<'_>) {
     });
 }
 
-/// The languages in one line, and all there are to tick when it is pressed.
-fn languages(ui: &mut Ui, list: &mut Vec<String>, width: f32) -> bool {
+/// The languages beside each other, as many as there is room for, and a list of all to check as many as are wanted.
+fn languages(ui: &mut Ui, list: &mut Vec<String>) -> bool {
+    let k = colors(ui);
     let mut hit = false;
-    let names: Vec<_> = list.iter().map(|l| lang::name(l)).collect();
-    let text = if names.is_empty() { "Choose languages".to_owned() } else { names.join(", ") };
-    let r = ComboBox::from_id_salt("subtitle languages")
-        .width(width)
-        .truncate()
-        .selected_text(text)
-        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-        .show_ui(ui, |ui| {
-            for (c, n) in lang::all() {
-                let mut on = list.iter().any(|l| l == c);
-                if tick(ui, &mut on, &n) {
-                    list.retain(|l| l != c);
-                    if on {
-                        list.push(c.to_owned());
+    let mut gone = None;
+    ui.spacing_mut().item_spacing.x = 5.0;
+    ui.spacing_mut().interact_size.y = 22.0;
+    ui.spacing_mut().button_padding = vec2(8.0, 1.0);
+    ui.horizontal(|ui| {
+        let end = ui.max_rect().right();
+        let more = if list.is_empty() { "Choose languages" } else { "Add languages" };
+        // The button comes first: it stays where it is while languages are added.
+        let menu = egui::containers::menu::MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+        let b = egui::Button::new(egui::RichText::new(more).size(12.5));
+        let r = ui.push_id("add", |ui| egui::containers::menu::MenuButton::from_button(b).config(menu).ui(ui, |ui| {
+            ui.set_min_width(220.0);
+            note(ui, "Check as many as you like.");
+            egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                for (c, n) in lang::all() {
+                    let mut on = list.iter().any(|l| l == c);
+                    if tick(ui, &mut on, &n) {
+                        list.retain(|l| l != c);
+                        if on {
+                            list.push(c.to_owned());
+                        }
+                        hit = true;
                     }
-                    hit = true;
                 }
+            });
+        }).0).inner;
+        named(&r, "Languages of subtitles");
+        let mut shown = 0;
+        for (i, l) in list.iter().enumerate() {
+            let name = lang::name(l);
+            let w = ui.painter().layout_no_wrap(format!("{name}  ×"), font(12.5), k.text).size().x + 21.0;
+            let rest = if i + 1 < list.len() { 58.0 } else { 0.0 };
+            if ui.cursor().left() + w + rest > end {
+                break;
             }
-        });
-    named(&r.response, "Languages of subtitles");
+            let b = egui::Button::new(egui::RichText::new(format!("{name}  ×")).size(12.5)).fill(k.bg);
+            let r = ui.add(b).on_hover_text(format!("Leave out {name}"));
+            named(&r, &format!("Remove {name}"));
+            if r.clicked() {
+                gone = Some(i);
+            }
+            shown = i + 1;
+        }
+        if shown < list.len() {
+            let n = list.len() - shown;
+            let rest: Vec<_> = list[shown..].iter().map(|l| lang::name(l)).collect();
+            ui.label(egui::RichText::new(format!("+{n} more")).size(12.5).color(k.text)).on_hover_text(rest.join(", "));
+        }
+    });
+    if let Some(i) = gone {
+        list.remove(i);
+        hit = true;
+    }
     hit
 }
 
@@ -188,12 +223,12 @@ pub fn form(ui: &mut Ui, cx: &mut Cx<'_>) {
         let none =
             if cx.st.also_subtitles { "Subtitles are still saved, as separate files" } else { "Only the names change" };
         let all = [
-            (Mode::Witty, "A .wittyinfo file, for WittyMediaServer"),
-            (Mode::Standard, "For Plex, Jellyfin, Emby and Kodi"),
-            (Mode::Both, "Works with every player, and takes more room"),
+            (Mode::Witty, "A .wittyinfo archive, for WittyMediaServer"),
+            (Mode::Standard, "Loose .nfo, .jpg and .srt files, for all other servers"),
+            (Mode::Both, "The archive and the loose files. Takes more room"),
             (Mode::None, none),
         ];
-        let shown = all.map(|(m, about)| Tile { title: named_form(m), about, on: m == now, wide: 1.0 });
+        let shown = all.map(|(m, about)| Tile { title: named_form(m), about, on: m == now, wide: 1.0, off: false });
         let rows: &[usize] = if ui.available_width() < 700.0 { &[2, 2] } else { &[4] };
         if let Some(i) = tiles(ui, false, rows, &shown).0
             && all[i].0 != now
@@ -258,7 +293,7 @@ pub fn preview(ui: &mut Ui, st: &Settings) {
     let right = r.right() - 14.0;
     // The files take a second line when they don't fit in one: laid out first, then put in the middle.
     let chips: Vec<_> =
-        files.into_iter().map(|f| p.layout_no_wrap(f, FontId::monospace(11.5), k.accent_text)).collect();
+        files.into_iter().map(|f| p.layout_no_wrap(f, FontId::monospace(11.5), k.accent)).collect();
     let (mut at, mut line, mut places) = (x, 0, Vec::new());
     for g in &chips {
         let w = g.size().x + 14.0;
@@ -284,7 +319,7 @@ pub fn preview(ui: &mut Ui, st: &Settings) {
     for (g, (at, line)) in chips.into_iter().zip(places).filter(|c| c.1.1 < 2) {
         let b = Rect::from_min_size(pos2(at, y + line as f32 * 23.0), g.size() + vec2(14.0, 6.0));
         p.rect_filled(b, 4.0, k.accent.gamma_multiply(0.16));
-        p.galley(b.min + vec2(7.0, 3.0), g, k.accent_text);
+        p.galley(b.min + vec2(7.0, 3.0), g, k.accent);
     }
     let words = if more { "and more".to_owned() } else { words };
     let g = p.layout_no_wrap(words, font(12.5), k.dim);
@@ -318,16 +353,53 @@ pub fn search(ui: &mut Ui, cx: &mut Cx<'_>) {
 /// Light or dark, and how large.
 pub fn look(ui: &mut Ui, cx: &mut Cx<'_>) {
     spot(ui, "Theme", |ui| {
-        if pick(ui, "Theme", &mut cx.st.light, &[(false, "Dark", ""), (true, "Light", "")]) {
+        if pick(ui, "Light or dark", &mut cx.st.light, &[(false, "Dark", ""), (true, "Light", "")]) {
             ui.ctx().set_theme(if cx.st.light { egui::Theme::Light } else { egui::Theme::Dark });
             cx.changed();
         }
+        ui.add_space(8.0);
+        tints(ui, cx);
     });
     split(ui);
     spot(ui, "Text size", |ui| {
         let all = [(1.0, "Normal", ""), (1.15, "A bit larger", ""), (1.3, "Large", ""), (1.5, "Very large", "")];
         if pick(ui, "Text size", &mut cx.st.text_size, &all) {
             cx.changed();
+        }
+    });
+    split(ui);
+    spot(ui, "Row height", |ui| {
+        let all = [(false, "Compact", "As many files as possible"), (true, "Comfortable", "Posters and larger names")];
+        if pick(ui, "Row height", &mut cx.st.comfortable, &all) {
+            cx.changed();
+        }
+    });
+}
+
+/// The color themes, each shown in its own colors.
+fn tints(ui: &mut Ui, cx: &mut Cx<'_>) {
+    let k = colors(ui);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        for (n, t) in Tint::ALL.into_iter().enumerate() {
+            let on = cx.st.tint == t;
+            let own = wmr_ui::theme::theme_colors(n, cx.st.light);
+            let g = ui.painter().layout_no_wrap(t.label().to_owned(), if on { bold(13.0) } else { font(13.0) }, own.text);
+            let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 62.0, 34.0), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, t.label()));
+            let p = ui.painter();
+            p.rect_filled(r, 6.0, own.bg);
+            for (at, c) in [own.accent, own.warn, own.sel].into_iter().enumerate() {
+                p.circle_filled(pos2(r.left() + 14.0 + at as f32 * 13.0, r.center().y), 5.0, c);
+            }
+            p.galley(pos2(r.left() + 50.0, r.center().y - g.size().y / 2.0), g, own.text);
+            let edge = if on { Stroke::new(2.0, k.accent) } else { Stroke::new(1.0, if resp.hovered() { k.text } else { k.edge }) };
+            p.rect_stroke(r, 6.0, edge, egui::StrokeKind::Inside);
+            if resp.clicked() && !on {
+                cx.st.tint = t;
+                wmr_ui::theme::use_theme(ui.ctx(), n);
+                cx.changed();
+            }
         }
     });
 }
@@ -353,14 +425,15 @@ pub fn titles_in(ui: &mut Ui, cx: &mut Cx<'_>) {
 pub fn layouts(ui: &mut Ui, cx: &mut Cx<'_>) {
     let k = colors(ui);
     let gap = 10.0;
-    let w = ((ui.available_width() - gap) / Layout::ALL.len().max(2) as f32).min(460.0);
-    let high = (w * 0.34).min(116.0).round();
+    let n = Layout::ALL.len() as f32;
+    let w = ((ui.available_width() - gap * (n - 1.0)) / n).min(460.0);
+    let high = (w * 0.44).min(116.0).round();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
         for l in Layout::ALL {
             let on = cx.st.layout == l;
             let about = ui.painter().layout(l.about().to_owned(), font(12.5), k.dim, w - 24.0);
-            let (r, resp) = ui.allocate_exact_size(vec2(w, high + 66.0), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(w, high + 48.0 + about.size().y), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, l.label()));
             let p = ui.painter();
             let fill = if on {
@@ -377,7 +450,7 @@ pub fn layouts(ui: &mut Ui, cx: &mut Cx<'_>) {
             let c = pos2(r.right() - 20.0, y);
             if on {
                 p.circle_filled(c, 8.0, k.accent);
-                p.circle_filled(c, 3.0, egui::Color32::WHITE);
+                p.circle_filled(c, 3.0, k.on_accent);
             } else {
                 p.circle_stroke(c, 7.25, Stroke::new(1.5, k.edge));
             }
@@ -398,45 +471,53 @@ fn sketch(p: &egui::Painter, r: Rect, l: Layout, k: &wmr_ui::theme::Colors) {
         let at = pos2(r.left() + x * r.width(), r.top() + y * r.height());
         p.rect_filled(Rect::from_min_size(at, vec2(w * r.width(), h * r.height())), 1.5, c);
     };
-    match l {
-        Layout::Covers => {
-            part(0.0, 0.0, 1.0, 0.1, k.line);
-            for n in 0..12 {
-                part(
-                    0.02 + (n % 4) as f32 * 0.06,
-                    0.15 + (n / 4) as f32 * 0.23,
-                    0.05,
-                    0.19,
-                    [k.accent_text, k.faint, k.accent][n % 3],
-                );
-            }
-            part(0.3, 0.15, 0.08, 0.3, k.accent);
-            for n in 0..7 {
-                part(
-                    0.41,
-                    0.17 + n as f32 * 0.09,
-                    if n % 2 == 0 { 0.42 } else { 0.34 },
-                    0.045,
-                    if n == 0 { k.text } else { k.faint },
-                );
-            }
-            part(0.0, 0.86, 1.0, 0.14, k.line);
-            part(0.8, 0.89, 0.17, 0.08, k.accent);
+    part(0.0, 0.0, 1.0, 0.1, k.line);
+    part(0.0, 0.88, 1.0, 0.12, k.line);
+    part(0.82, 0.905, 0.16, 0.07, k.accent);
+    // A title with its files: old names, new names.
+    let files = |x: f32, w: f32, y: f32, n: usize| {
+        for n in 0..n {
+            let y = y + n as f32 * 0.09;
+            part(x, y, 0.4 * w, 0.045, k.faint);
+            part(x + 0.46 * w, y, if n % 2 == 0 { 0.5 } else { 0.42 } * w, 0.045, k.text);
         }
-        Layout::Compact => {
-            part(0.0, 0.0, 1.0, 0.1, k.line);
-            for n in 0..6 {
-                let y = 0.15 + n as f32 * 0.08;
-                part(0.0, y, 0.012, 0.07, k.accent);
-                part(0.03, y, 0.24, 0.04, k.dim);
-                part(0.31, y, 0.3, 0.04, k.accent_text);
-                part(0.66, y, 0.24, 0.04, k.faint);
+    };
+    match l {
+        Layout::Side => {
+            part(0.0, 0.14, 0.7, 0.08, k.raised);
+            files(0.03, 0.64, 0.26, 3);
+            part(0.0, 0.54, 0.7, 0.08, k.raised);
+            files(0.03, 0.64, 0.66, 2);
+            part(0.72, 0.1, 0.28, 0.78, k.hover);
+            part(0.74, 0.15, 0.24, 0.3, k.ask);
+            part(0.75, 0.19, 0.16, 0.05, k.warn);
+            for n in 0..4 {
+                part(0.74, 0.52 + n as f32 * 0.085, 0.24, 0.045, k.line);
             }
-            part(0.03, 0.67, 0.09, 0.16, k.accent_text);
-            part(0.16, 0.68, 0.5, 0.05, k.faint);
-            part(0.16, 0.77, 0.6, 0.05, k.accent_text);
-            part(0.0, 0.86, 1.0, 0.14, k.line);
-            part(0.8, 0.89, 0.17, 0.08, k.accent);
+        }
+        Layout::Row => {
+            part(0.0, 0.14, 1.0, 0.08, k.raised);
+            files(0.03, 0.94, 0.26, 2);
+            part(0.03, 0.43, 0.94, 0.27, k.hover);
+            part(0.05, 0.47, 0.3, 0.19, k.ask);
+            part(0.06, 0.5, 0.18, 0.05, k.warn);
+            part(0.4, 0.48, 0.5, 0.05, k.line);
+            part(0.4, 0.58, 0.42, 0.05, k.line);
+            files(0.03, 0.94, 0.75, 1);
+        }
+        Layout::Left => {
+            part(0.0, 0.1, 0.28, 0.78, k.hover);
+            for n in 0..6 {
+                let y = 0.15 + n as f32 * 0.115;
+                if n == 1 {
+                    part(0.01, y - 0.025, 0.26, 0.11, k.sel);
+                }
+                part(0.025, y, 0.025, 0.07, k.accent);
+                part(0.07, y + 0.01, if n % 2 == 0 { 0.17 } else { 0.12 }, 0.045, k.text);
+            }
+            part(0.32, 0.15, 0.06, 0.17, k.accent);
+            part(0.41, 0.17, 0.3, 0.06, k.text);
+            files(0.32, 0.65, 0.4, 5);
         }
     }
 }

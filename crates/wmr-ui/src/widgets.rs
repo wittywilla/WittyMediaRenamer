@@ -11,7 +11,7 @@ pub const LABEL: f32 = 150.0;
 pub fn primary(ui: &mut Ui, text: &str, on: bool) -> Response {
     let k = colors(ui);
     let fill = if on { k.accent } else { k.raised };
-    let t = RichText::new(text).font(bold(13.0)).color(if on { Color32::WHITE } else { k.faint });
+    let t = RichText::new(text).font(bold(13.0)).color(if on { k.on_accent } else { k.faint });
     ui.add_enabled(on, egui::Button::new(t).fill(fill).min_size(vec2(0.0, 26.0)))
 }
 
@@ -42,7 +42,7 @@ pub fn focus_ring(ctx: &egui::Context) {
         return;
     }
     let Some(r) = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)) else { return };
-    let k = if ctx.global_style().visuals.dark_mode { crate::theme::DARK } else { crate::theme::LIGHT };
+    let k = crate::theme::colors_of(&ctx.global_style().visuals);
     let p = ctx.layer_painter(r.layer_id);
     p.rect_stroke(r.interact_rect.expand(2.0), 6.0, Stroke::new(2.0, k.text), StrokeKind::Outside);
 }
@@ -70,11 +70,13 @@ pub fn icon_text(ui: &mut Ui, i: Icon, text: &str) -> Response {
     let g = ui.painter().layout_no_wrap(text.to_owned(), font(13.0), k.text);
     let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 34.0, 26.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
-    let fill = if resp.hovered() || resp.has_focus() { k.line } else { k.raised };
-    ui.painter().rect_filled(r, 5.0, fill);
+    if resp.hovered() || resp.has_focus() {
+        ui.painter().rect_filled(r, 5.0, k.raised);
+    }
+    ui.painter().rect_stroke(r, 5.0, Stroke::new(1.0, if ui.is_enabled() { k.edge } else { k.line }), StrokeKind::Inside);
     let c = if ui.is_enabled() { k.text } else { k.faint };
     let left = egui::Rect::from_center_size(egui::pos2(r.left() + 15.0, r.center().y), Vec2::splat(13.0));
-    icon(ui.painter(), left, i, if ui.is_enabled() { k.accent_text } else { k.faint });
+    icon(ui.painter(), left, i, if ui.is_enabled() { k.accent } else { k.faint });
     ui.painter().galley(egui::pos2(r.left() + 26.0, r.center().y - g.size().y / 2.0), g, c);
     resp
 }
@@ -83,21 +85,23 @@ pub fn icon_text(ui: &mut Ui, i: Icon, text: &str) -> Response {
 pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, now: &mut T, all: &[(T, &str, &str)]) -> bool {
     let k = colors(ui);
     let mut changed = false;
-    egui::Frame::new().fill(k.bg).stroke(Stroke::new(1.0, k.line)).corner_radius(6).inner_margin(2).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        ui.horizontal(|ui| {
+    egui::Frame::new().stroke(Stroke::new(1.0, k.edge)).corner_radius(5).inner_margin(0).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        // In the order they are given, also in a line that is laid out from the right.
+        let wide: f32 = all.iter().map(|(v, l, _)| ui.painter().layout_no_wrap((*l).to_owned(), if *now == *v { bold(12.0) } else { font(12.0) }, k.text).size().x + 20.0).sum();
+        ui.allocate_ui_with_layout(vec2(wide, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             for (v, label, about) in all {
                 let on = *now == *v;
-                let g = ui.painter().layout_no_wrap((*label).to_owned(), if on { bold(12.0) } else { font(12.0) }, if on { k.text } else { k.dim });
-                let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 16.0, 20.0), Sense::click());
+                let g = ui.painter().layout_no_wrap((*label).to_owned(), if on { bold(12.0) } else { font(12.0) }, if on { k.bg } else if ui.is_enabled() { k.text } else { k.faint });
+                let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0, 22.0), Sense::click());
                 resp.widget_info(|| {
                     egui::WidgetInfo::selected(egui::Role::RadioButton, ui.is_enabled(), on, *label)
                 });
                 if on || resp.hovered() || resp.has_focus() {
-                    ui.painter().rect_filled(r, 4.0, if on { k.line } else { k.raised });
+                    ui.painter().rect_filled(r, 4.0, if on { k.text } else { k.raised });
                 }
                 if resp.has_focus() {
-                    ui.painter().rect_stroke(r, 4.0, Stroke::new(1.0, k.accent_text), StrokeKind::Inside);
+                    ui.painter().rect_stroke(r, 4.0, Stroke::new(1.0, k.accent), StrokeKind::Inside);
                 }
                 ui.painter().galley(r.center() - g.size() / 2.0, g, k.text);
                 let resp = if about.is_empty() { resp } else { resp.on_hover_text(*about) };
@@ -195,7 +199,7 @@ pub fn marked(ui: &Ui, parts: &[(String, Piece)], f: egui::FontId, kept: Color32
         let c = match p {
             Piece::Kept => kept,
             Piece::Cut => k.faint,
-            Piece::Added => k.accent_text,
+            Piece::Added => k.accent,
         };
         let mut t = egui::TextFormat::simple(f.clone(), c);
         if *p == Piece::Cut {

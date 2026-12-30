@@ -147,7 +147,7 @@ pub fn run(c: Command, mut st: Settings) -> Result<(), String> {
                 if let Some(p) = st.presets.iter().map(|p| p.name.clone()).find(|n| n.eq_ignore_ascii_case(&s)) {
                     st.use_preset(&p);
                 } else {
-                st.style = [Style::Witty, Style::Plex, Style::Jellyfin, Style::Kodi, Style::InPlace, Style::Custom]
+                st.style = [Style::Witty, Style::Servers, Style::Plex, Style::Jellyfin, Style::Kodi, Style::InPlace, Style::Custom]
                     .into_iter()
                     .find(|x| format!("{x:?}").eq_ignore_ascii_case(&s))
                     .ok_or("That style isn't known")?;

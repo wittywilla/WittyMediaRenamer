@@ -1,15 +1,12 @@
-//! Under the compact list: the chosen file, with its old name taken apart and joined to its new one.
+//! A file's old name taken apart and joined to its new one.
 
-use eframe::egui::{self, Align, Color32, FontId, Layout, Rect, RichText, ScrollArea, Sense, Stroke, Ui, UiBuilder, epaint::CubicBezierShape, pos2, vec2};
-use wmr_core::job;
-use wmr_core::lookup::Found;
-use wmr_core::model::{Info, Kind};
-use wmr_ui::theme::{Colors, Icon, bold, colors, font, icon};
+use eframe::egui::{self, Color32, FontId, Rect, Sense, Stroke, Ui, epaint::CubicBezierShape, pos2, vec2};
+use wmr_core::model::{Info};
+use wmr_ui::theme::{Colors, Icon, bold, font, icon};
 use wmr_ui::widgets::{Piece, pieces};
 
-use crate::app::{App, Row, Stand, Tab};
+use crate::app::{App, Row, Stand};
 use crate::table::{spine, text, title_of};
-use crate::work::{Id, Lane};
 
 /// What the keyboard goes to once the fields are open.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -20,11 +17,7 @@ pub enum Go {
 
 #[derive(Default)]
 pub struct Splice {
-    /// The fields, results and orders stand where the names do.
-    pub edit: bool,
     pub go: Option<Go>,
-    /// The file whose player is open.
-    film: Option<Id>,
 }
 
 /// It goes to a folder's name.
@@ -63,12 +56,6 @@ fn words(s: &str) -> Vec<Span> {
 
 fn lower(s: &str) -> Vec<String> {
     words(s).iter().map(|w| s[w.0..w.1].to_lowercase()).collect()
-}
-
-/// Whether all words of one stand in the other, in a row.
-pub fn has(of: &str, s: &str) -> bool {
-    let (a, b) = (lower(of), lower(s));
-    !b.is_empty() && a.windows(b.len()).any(|w| w == b)
 }
 
 /// The name, and its ending with the dot.
@@ -243,7 +230,7 @@ fn boxes(ui: &Ui, parts: &[Part], left: f32, y: f32, room: f32, old: bool, k: &C
             (true, true) => (k.raised, k.dim),
             (false, true) => (Color32::TRANSPARENT, k.faint),
             (true, false) => (k.raised, k.text),
-            (false, false) => (k.accent.gamma_multiply(if ui.visuals().dark_mode { 0.32 } else { 0.16 }), k.accent_text),
+            (false, false) => (k.accent.gamma_multiply(if ui.visuals().dark_mode { 0.32 } else { 0.16 }), k.accent),
         };
         p.rect_filled(r, 5.0, fill);
         let g = text(ui, &part.text, face(size), c, w - pad + 1.0);
@@ -260,18 +247,7 @@ fn boxes(ui: &Ui, parts: &[Part], left: f32, y: f32, room: f32, old: bool, k: &C
 impl App {
     /// Plays or pauses the chosen file, and opens the player for it where that isn't always in sight.
     pub fn play(&mut self) {
-        if self.laid == wmr_core::settings::Layout::Covers {
-            return self.play_in_list();
-        }
-        let Some(i) = self.current() else { return };
-        self.splice.film = Some(self.rows[i].id);
-        let path = self.film_path(i);
-        self.preview.aim(&path, crate::subs_page::is_video(&self.rows[i]));
-        self.preview.toggle();
-    }
-
-    fn film_open(&self, i: usize) -> bool {
-        self.preview.is_open() || self.splice.film == Some(self.rows[i].id)
+        self.play_in_list();
     }
 
     /// The poster, or a plain card in the title's own color.
@@ -295,145 +271,8 @@ impl App {
         p.galley(r.min + vec2(9.0, 9.0), p.layout_job(j), Color32::WHITE);
     }
 
-    /// The chosen file, under the list.
-    pub fn dock(&mut self, ui: &mut Ui) {
-        let k = colors(ui);
-        let all = ui.max_rect();
-        // What is in the columns doesn't say how high the panel is.
-        ui.allocate_rect(all, Sense::hover());
-        let mut head = ui.new_child(UiBuilder::new().id_salt("dock-head").max_rect(Rect::from_min_size(all.min + vec2(10.0, 4.0), vec2(all.width() - 20.0, 26.0))).layout(Layout::left_to_right(Align::Center)));
-        let Some(i) = self.current() else {
-            head.colored_label(k.dim, "Select a file to see and change what it is");
-            return self.key_bar(&mut head);
-        };
-        let path = self.film_path(i);
-        self.preview.aim(&path, crate::subs_page::is_video(&self.rows[i]));
-        let named = matches!(self.tab, Tab::Rename | Tab::Convert);
-        // Enter goes to the title, wherever its field is.
-        self.splice.edit |= named && self.focus_title;
-        self.focus_title &= named;
-        self.dock_head(&mut head, i, named, &k);
-        let body = Rect::from_min_max(pos2(all.left(), all.top() + 34.0), all.max);
-        let film = self.film_open(i);
-        let edit = named && self.splice.edit;
-        let first = if film {
-            ((body.height() - 34.0).max(60.0) * 16.0 / 9.0).min(all.width() * 0.3) + 16.0
-        } else if edit {
-            0.0
-        } else {
-            ((body.height() - 14.0) / 1.5).clamp(40.0, 130.0) + 26.0
-        };
-        let rest = all.width() - first;
-        let mut cols = Vec::new();
-        if first > 0.0 {
-            cols.push((0, first));
-        }
-        match self.tab {
-            _ if edit => {
-                let (series, many) = (self.has_orders(i), self.sel.len() > 1);
-                let fields = 300.0_f32.min(rest * 0.38);
-                let gives = if series && many && rest > 1000.0 { 230.0 } else { 0.0 };
-                let left = rest - fields - gives;
-                cols.push((1, fields));
-                if series {
-                    cols.extend([(2, left * 0.52), (3, left * 0.48)]);
-                } else {
-                    cols.push((2, left));
-                }
-                if gives > 0.0 {
-                    cols.push((4, gives));
-                }
-            }
-            Tab::Rename => {
-                let facts = (rest * 0.36).clamp(292.0, 420.0);
-                cols.extend([(6, rest - facts), (7, facts)]);
-            }
-            _ => cols.push((5, rest)),
-        }
-        let mut x = body.left();
-        for (n, (what, w)) in cols.into_iter().enumerate() {
-            let r = Rect::from_min_size(pos2(x, body.top()), vec2(w, body.height()));
-            x += w;
-            if n > 0 && edit {
-                ui.painter().vline(r.left(), r.y_range().shrink(6.0), Stroke::new(1.0, k.line));
-            }
-            let mut ui = ui.new_child(UiBuilder::new().id_salt(("dock", what)).max_rect(r.shrink2(vec2(10.0, 2.0))));
-            ui.set_clip_rect(r.intersect(ui.clip_rect()));
-            match what {
-                0 if film => self.side_film(&mut ui, i),
-                0 => {
-                    let w = r.width() - 26.0;
-                    self.cover(&ui, Rect::from_min_size(r.min + vec2(14.0, 2.0), vec2(w, w * 1.5)), i);
-                }
-                6 => self.names(&mut ui, r.shrink2(vec2(10.0, 0.0)), i, &k),
-                _ => drop(ScrollArea::vertical().id_salt(("dock-scroll", what)).auto_shrink([false, false]).show(&mut ui, |ui| match what {
-                    1 => {
-                        self.side_says(ui, i, &k);
-                        self.side_fields(ui, i, &k);
-                    }
-                    2 => self.side_found(ui, i, &k),
-                    3 => self.side_orders(ui, i, &k),
-                    4 => self.side_gives(ui, &k),
-                    7 => self.facts(ui, i, &k),
-                    _ => {
-                        self.side_says(ui, i, &k);
-                        // What converting does is said by the first already.
-                        if self.tab != Tab::Convert {
-                            self.side_job(ui, i, &k);
-                        }
-                    }
-                })),
-            }
-        }
-    }
-
-    /// What is shown of the file, and whom a change is for.
-    fn dock_head(&mut self, ui: &mut Ui, i: usize, named: bool, k: &Colors) {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        if named {
-            let first = if self.tab == Tab::Rename { "Old and new name" } else { "This file" };
-            for (edit, name) in [(false, first), (true, "Edit")] {
-                let on = self.splice.edit == edit;
-                let g = ui.painter().layout_no_wrap(name.to_owned(), if on { bold(13.0) } else { font(13.0) }, if on { k.text } else { k.dim });
-                let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 18.0, 24.0), Sense::click());
-                resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, name));
-                if on || resp.hovered() {
-                    ui.painter().rect_filled(r, 5.0, if on { k.raised } else { k.hover });
-                }
-                ui.painter().galley(r.center() - g.size() / 2.0, g, k.text);
-                let tip = if edit { "Change its title and number, search again, choose an episode order" } else { "What the file is, and what becomes of it" };
-                if resp.on_hover_text(tip).clicked() {
-                    self.splice.edit = edit;
-                }
-            }
-        } else {
-            let g = text(ui, title_of(&self.rows[i]), bold(15.0), k.text, 260.0);
-            ui.label(g);
-        }
-        ui.add_space(4.0);
-        let many = self.sel.len();
-        let video = crate::subs_page::is_video(&self.rows[i]);
-        if self.film_open(i) {
-            if ui.button("Close the player").clicked() {
-                self.preview.stop();
-                self.splice.film = None;
-            }
-        } else if video && (self.tab != Tab::Rename || self.splice.edit) && ui.button("Play").on_hover_text("Plays this file here").clicked() {
-            self.play();
-        }
-        if many > 1 {
-            let what = match self.tab {
-                Tab::Rename | Tab::Convert => ": title, year and season change for all of them",
-                _ => ". This is one of them",
-            };
-            ui.add_space(4.0);
-            ui.label(RichText::new(format!("{} files selected{what}", crate::bars::thousands(many))).color(k.accent_text));
-        }
-        self.key_bar(ui);
-    }
-
-    /// The old name above, the new one under it, and between them what became of each piece.
-    fn names(&mut self, ui: &mut Ui, r: Rect, i: usize, k: &Colors) {
+    /// The parts of the old name, and what became of each in the new one.
+    pub fn names(&mut self, ui: &mut Ui, r: Rect, i: usize, k: &Colors) {
         let row = &self.rows[i];
         let stand = row.stand();
         let j = join(row);
@@ -465,11 +304,11 @@ impl App {
             }
             // In the color of what it is about, beside it or below it.
             if j.new.iter().any(|x| x.to.is_none()) {
-                let g = p.layout_no_wrap(from.clone(), font(13.0), k.accent_text);
+                let g = p.layout_no_wrap(from.clone(), font(13.0), k.accent);
                 let end = new.last().map_or(r.left(), |b| b.right()) + 14.0;
                 let at = if end + g.size().x <= r.right() { pos2(end, y1 + (TALL - g.size().y) / 2.0) } else { pos2(r.right() - g.size().x, y1 + TALL + 7.0) };
                 room = if at.y > y1 + TALL { room - g.size().x - 12.0 } else { room };
-                p.galley(at, g, k.accent_text);
+                p.galley(at, g, k.accent);
             }
             let below = match stand {
                 Stand::Right => "This name is right already".to_owned(),
@@ -487,119 +326,11 @@ impl App {
         resp.on_hover_text(whole.as_str());
     }
 
-    /// What it is, what can be done with it, and the other titles it could be.
-    fn facts(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
-        ui.spacing_mut().item_spacing.y = 3.0;
-        let item = self.rows[i].item.clone();
-        let info = &item.info;
-        let g = text(ui, title_of(&self.rows[i]), bold(19.0), k.text, ui.available_width());
-        ui.label(g);
-        let mut about: Vec<String> = Vec::new();
-        if info.kind == Kind::Music {
-            about.extend([&info.artist, &info.title].into_iter().filter(|s| !s.is_empty()).cloned());
-        }
-        about.extend(info.year.map(|y| y.to_string()));
-        about.push(info.kind.label().into());
-        if let Some(f) = &item.found {
-            about.extend(f.seasons.map(|n| format!("{n} season{}", if n == 1 { "" } else { "s" })));
-            about.push(f.source.label().into());
-        }
-        let g = text(ui, &about.join(" · "), font(13.0), k.dim, ui.available_width());
-        ui.label(g);
-        ui.add_space(3.0);
-        let asks = self.rows[i].stand() == Stand::Choose;
-        if asks {
-            self.others(ui, i, true, k);
-        }
-        ui.horizontal(|ui| {
-            ui.spacing_mut().button_padding.x = 9.0;
-            if crate::subs_page::is_video(&self.rows[i]) && !self.film_open(i) && ui.button("Play").on_hover_text("Plays this file here").clicked() {
-                self.play();
-            }
-            let series = info.kind.is_series();
-            if ui.button(if series { "Change number" } else { "Change title" }).clicked() {
-                self.splice.edit = true;
-                if series { self.splice.go = Some(Go::Number) } else { self.focus_title = true }
-            }
-            if ui.button("Search again").on_hover_text("Is this the wrong title? Look for the right one").clicked() {
-                self.splice.edit = true;
-                self.splice.go = Some(Go::Search);
-            }
-        });
-        // A question says for itself what is in the way.
-        if asks { self.side_makers(ui, i) } else { self.side_says(ui, i, k) }
-        if !self.rows[i].doubts.is_empty() && !self.rows[i].allowed {
-            self.side_doubts(ui, i, k);
-        }
-        if !asks {
-            self.others(ui, i, false, k);
-        }
-    }
-
-    /// The other titles that were found, each taken with one press.
-    fn others(&mut self, ui: &mut Ui, i: usize, asks: bool, k: &Colors) {
-        let (cands, item) = (self.rows[i].cands.clone(), self.rows[i].item.clone());
-        let is_on = |f: &&Found| item.found.as_ref().is_some_and(|x| x.id == f.id && x.source == f.source);
-        let free = !self.is_busy(Lane::Other) && !self.is_busy(Lane::Match) && !self.held_up();
-        let fits = ((ui.available_width() + 6.0) / 176.0).floor().max(1.0) as usize;
-        let list: Vec<&Found> = cands.iter().filter(|f| !is_on(f)).take(if asks { fits * 2 } else { fits }).collect();
-        if list.is_empty() {
-            return;
-        }
-        ui.add_space(2.0);
-        ui.label(RichText::new(if asks { "Which one is it?" } else { "Wrong title? Take another" }).font(bold(13.0)).color(if asks { k.warn } else { k.text }));
-        let mut take = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
-            for f in list {
-                let url = if f.thumb.is_empty() { &f.poster } else { &f.thumb };
-                let (r, resp) = ui.allocate_exact_size(vec2(170.0, 46.0), if free { Sense::click() } else { Sense::hover() });
-                let about = f.year.map(|y| y.to_string()).into_iter().chain([f.source.label().to_owned()]).collect::<Vec<_>>().join(" · ");
-                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, free, format!("Take {}, {about}", f.title)));
-                ui.painter().rect_filled(r, 5.0, if resp.hovered() || resp.has_focus() { k.line } else { k.raised });
-                let mut x = r.left() + 10.0;
-                if self.results.has(url) {
-                    self.results.draw(ui, Rect::from_min_size(r.min + vec2(3.0, 3.0), vec2(27.0, 40.0)), url);
-                    x += 27.0;
-                }
-                let room = r.right() - x - 6.0;
-                ui.painter().galley(pos2(x, r.top() + 6.0), text(ui, &f.title, font(13.0), k.text, room), k.text);
-                ui.painter().galley(pos2(x, r.top() + 24.0), text(ui, &about, font(12.0), k.dim, room), k.dim);
-                if resp.on_hover_ui(|ui| self.glimpse(ui, f)).clicked() {
-                    take = Some(f.clone());
-                }
-            }
-        });
-        if let Some(f) = take {
-            self.choose(i, f);
-        }
-    }
-}
-
-/// Two titles in a few words, for the list: "1962 or 1998?"
-pub fn question(r: &Row) -> String {
-    let Some(a) = r.cands.first() else { return r.says() };
-    let Some(b) = r.cands.iter().find(|b| (&b.title, b.year) != (&a.title, a.year)) else {
-        return format!("Is it {}{}?", a.title, a.year.map(|y| format!(" ({y})")).unwrap_or_default());
-    };
-    let same = wmr_core::text::key(&a.title) == wmr_core::text::key(&b.title);
-    match (a.year, b.year) {
-        _ if same && a.kind.is_series() != b.kind.is_series() => "A film or a series?".into(),
-        (Some(x), Some(y)) if same && x != y => format!("{} or {}?", x.min(y), x.max(y)),
-        _ => format!("{} or {}?", a.title, b.title),
-    }
-}
-
-/// Files of one title have this in common.
-pub fn family(r: &Row) -> String {
-    match &r.item.found {
-        Some(f) if f.kind.is_series() => job::show_key(f),
-        _ => format!("{}|{}", title_of(r), if r.item.info.kind == Kind::Music { r.item.info.album_artist.as_str() } else { "" }),
-    }
 }
 
 #[cfg(test)]
 mod tests {
+    use wmr_core::job;
     use super::*;
 
     fn row(old: &str, new: &str, f: impl Fn(&mut Info)) -> Row {

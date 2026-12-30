@@ -9,7 +9,6 @@ use wmr_core::submatch::{self, Pick, Place, Type, Want};
 use wmr_core::subs::Sub;
 
 use crate::app::{App, Tab};
-use crate::guide::Next;
 use crate::subs_page::{Got, Slot, State};
 use crate::tests::{NAMES, app, harness, match_all, put, shot, until};
 
@@ -46,19 +45,18 @@ fn subtitles_are_looked_at_and_then_saved_inside() {
     until(&mut h, "read", |a| !a.rows.is_empty() && a.settled());
     let a = app(&mut h);
     a.tab = Tab::Subtitles;
-    assert_eq!(a.guide_subs().next, Next::Nothing);
     a.rows[0].slots = vec![got("en", true, "Made for exactly this file"), got("ja", false, "Right episode. The timing might be off")];
     // Only the sure one is ticked, and the other is asked about.
     let t = a.sub_tally();
     assert_eq!((t.ready, t.check), (1, 1));
-    assert_eq!(a.guide_subs().next, Next::ShowSub);
     a.sel.clear();
     h.step();
-    h.get_by_label("Show the next to check").click();
     h.step();
     h.step();
+    h.get_by_label("Too early");
     let a = app(&mut h);
-    assert_eq!(a.current(), Some(0));
+    a.go_row(a.rows[0].id);
+    a.show_details(true);
     a.rows[0].slots[1].take = true;
     a.rows[0].slots[1].timing.offset = 1.5;
     a.st.subtitle_look = Some(submatch::Look { colour: [255, 232, 80], size: 1.2, ..submatch::Look::default() });
@@ -97,12 +95,13 @@ fn what_was_found_is_said_and_what_will_be_saved() {
     put(d.path(), NAMES);
     let mut h = harness(vec2(1280.0, 800.0), false, vec![d.path().to_path_buf()]);
     until(&mut h, "read", |a| !a.rows.is_empty() && a.settled());
-    let g = app(&mut h).guide_rename();
-    assert_eq!(g.next, Next::Search);
-    assert!(g.head.contains("guesses") && g.button.starts_with("Search online for"), "{}: {}", g.head, g.button);
+    // Names that are only guesses are said to be, and looking them up is the one thing to do.
+    let n = app(&mut h).counts.untitled;
+    h.get_by_label(&format!("Look up {n} titles"));
     match_all(app(&mut h));
     until(&mut h, "planned", |a| a.settled());
-    let g = app(&mut h).guide_rename();
+    app(&mut h).looked_up();
+    let g = app(&mut h).report.clone().unwrap();
     assert!(g.head.starts_with("Found ") && g.head.contains(" on "), "{}", g.head);
     for (m, has, not) in [(Mode::Witty, ".wittyinfo", "separate"), (Mode::Standard, "separate files", ".wittyinfo"), (Mode::None, "No info is saved", ".wittyinfo")] {
         let a = app(&mut h);
