@@ -156,12 +156,12 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 4.0;
             }
             if series {
-                let r = ui.add(edit(&mut f.season).desired_width(if tight { 24.0 } else { 34.0 }));
+                let r = ui.add(edit(&mut f.season).margin(egui::Margin::symmetric(6, 2)).desired_width(if tight { 24.0 } else { 34.0 }));
                 named(&r, "Season");
                 hit[2] = r.changed();
                 ui.add_enabled_ui(many == 1, |ui| {
                     ui.colored_label(k.dim, if tight { "Ep." } else { "Episode" });
-                    let r = ui.add(edit(&mut f.episode).desired_width(if tight { 32.0 } else { 44.0 })).on_hover_text("5, or 5-6 for two in one file");
+                    let r = ui.add(edit(&mut f.episode).margin(egui::Margin::symmetric(6, 2)).desired_width(if tight { 32.0 } else { 44.0 })).on_hover_text("5, or 5-6 for two in one file");
                     named(&r, "Episode");
                     if number {
                         r.request_focus();
@@ -170,7 +170,7 @@ impl App {
                 });
                 ui.colored_label(k.dim, "Year");
             }
-            let r = ui.add(edit(&mut f.year).desired_width(44.0));
+            let r = ui.add(edit(&mut f.year).margin(egui::Margin::symmetric(6, 2)).desired_width(44.0));
             named(&r, "Year");
             hit[1] = r.changed();
         });
