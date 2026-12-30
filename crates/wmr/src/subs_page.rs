@@ -5,11 +5,11 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use eframe::egui::{self, Align, CollapsingHeader, Color32, DragValue, Frame, Layout, Margin, RichText, ScrollArea, Sense, Stroke, Ui, vec2};
+use eframe::egui::{self, Align, CollapsingHeader, Color32, DragValue, Frame, Layout, Margin, RichText, ScrollArea, Sense, Ui, vec2};
 use wmr_core::submatch::{FONTS, Line, Look, Pick, Place, Saved, Timing, Type, Want};
 use wmr_core::subs::{Kept, Sub};
 use wmr_ui::theme::{Colors, bold, colors};
-use wmr_ui::widgets::{badge, cut, named, note, primary};
+use wmr_ui::widgets::{badge, cut, named, note};
 
 use crate::app::{App, Row};
 use crate::bars::files;
@@ -106,6 +106,27 @@ pub fn tally<'a>(rows: impl Iterator<Item = &'a Row>) -> Tally {
     t
 }
 
+/// Each language of a file with its own state and colour.
+pub fn parts(slots: &[Slot], k: &Colors) -> Vec<(String, Color32)> {
+    let of = |s: &Slot| match &s.state {
+        State::Has(_) => k.dim,
+        State::Saved(_) => k.good,
+        State::Got(_) if s.take => k.good,
+        State::Got(_) => k.warn,
+        State::Missing(_) => k.faint,
+    };
+    slots.iter().map(|s| (sums(std::slice::from_ref(s)).0, of(s))).collect()
+}
+
+/// Where the first words are spoken: names of groups, noises and music come before them.
+fn first_said(lines: &[Line]) -> f64 {
+    let said = |l: &&Line| {
+        let t = l.text.trim_start_matches(['-', ' ', '"']).to_lowercase();
+        !t.starts_with(['[', '(', '♪', '#', '<']) && !["www", "http", "subtitle", "sync", ".com", ".org"].iter().any(|w| t.contains(w))
+    };
+    lines.iter().find(said).or(lines.first()).map_or(0.0, |l| l.at)
+}
+
 /// A time as a person reads it.
 fn clock(t: f64) -> String {
     let s = t.max(0.0) as u64;
@@ -120,7 +141,7 @@ pub fn subtitles(n: usize) -> String {
 fn timing(ui: &mut Ui, t: &mut Timing) -> bool {
     let was = *t;
     ui.horizontal(|ui| {
-        ui.label("Show it");
+        ui.label("Show the words");
         let r = ui.add(DragValue::new(&mut t.offset).speed(0.05).range(-600.0..=600.0).max_decimals(2).min_decimals(1).suffix(" s"));
         named(&r, "Seconds later");
         ui.label(if t.offset < 0.0 { "(earlier)" } else { "later" });
@@ -222,6 +243,8 @@ enum Asked {
     /// Play the video with this subtitle, from a moment on.
     Watch(String, Option<Arc<Vec<Line>>>, f64),
     Unwatch,
+    /// These times for the same language of every selected file.
+    ForAll(Want, Timing),
 }
 
 /// The subtitle that shows over the video in the preview.
@@ -235,8 +258,8 @@ pub struct Watch {
 
 /// The button that plays the video with a subtitle.
 fn watch_button(ui: &mut Ui, on: bool, can: bool) -> bool {
-    let text = if on { "Stop showing it" } else { "Watch with it" };
-    ui.add_enabled(can, egui::Button::new(text))
+    let text = if on { "Stop showing it" } else { "Play from the first words" };
+    ui.add_enabled(can, egui::Button::new(RichText::new(text).font(bold(13.0))).min_size(vec2(0.0, 32.0)))
         .on_hover_text("Plays the video in the preview with this subtitle over it. Nothing is saved")
         .on_disabled_hover_text("VLC wasn't found. Preferences → Tools says how to add it")
         .clicked()
@@ -320,58 +343,62 @@ impl App {
     }
 
     pub fn subs_bar(&mut self, ui: &mut Ui) {
-        let go = std::mem::take(&mut self.go_now);
         let k = colors(ui);
         let (rows, free) = (self.sub_rows(), !self.held_up());
         let t = self.sub_tally();
-        ui.horizontal(|ui| {
-            ui.colored_label(k.dim, "I want");
-            self.wants_pick(ui);
-            ui.colored_label(k.dim, "Save info for");
-            self.save_for(ui, 200.0);
-            ui.separator();
-            let more = [
-                (false, "Copy subtitles out of the video", "Saves the subtitles inside a video as files beside it. The video isn't changed"),
-                (true, "Match loose subtitle files", "Gives subtitle files that lie in the folder the name of their video, so that players find them"),
-            ];
-            let m = ui.menu_button("Other ways", |ui| {
-                for (pair, name, about) in more {
-                    if ui.add_enabled(free && !rows.is_empty(), egui::Button::new(name)).on_hover_text(about).clicked() {
-                        let list = self.sub_list();
-                        self.start(Lane::Subs);
-                        self.work.local_subs(list, self.st.clone(), pair);
+        let can_find = free && !rows.is_empty() && !self.st.subtitle_languages.is_empty();
+        let (text, on) = match (t.ready, rows.len()) {
+            (1.., _) => (format!("Save {}", subtitles(t.ready)), free),
+            (_, 0) => ("Find subtitles".into(), false),
+            (_, n) => (format!("Find subtitles for {}", files(n)), can_find),
+        };
+        let why = if self.st.subtitle_languages.is_empty() { "Choose languages first" } else { "No video is ticked, or something else is running" };
+        self.save_line(ui);
+        ui.add_space(6.0);
+        let hit = self.act_bar(ui, &text, on, why, |a, ui| {
+            ui.horizontal(|ui| {
+                ui.colored_label(k.dim, "I want");
+                a.wants_pick(ui);
+                if t.ready > 0 && ui.add_enabled(can_find, egui::Button::new("Search again")).clicked() {
+                    a.find_subs();
+                }
+            });
+            ui.horizontal(|ui| {
+                a.reach(ui);
+                let stay = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+                egui::containers::menu::MenuButton::new("More…").config(stay).ui(ui, |ui| {
+                    ui.set_width(340.0);
+                    ui.label("Info saved as");
+                    a.save_for(ui, 320.0);
+                    ui.separator();
+                    let more = [
+                        (false, "Copy subtitles out of the video", "Saves the subtitles inside a video as files beside it. The video isn't changed"),
+                        (true, "Match loose subtitle files", "Gives subtitle files that lie in the folder the name of their video, so that players find them"),
+                    ];
+                    for (pair, name, about) in more {
+                        if ui.add_enabled(free && !rows.is_empty(), egui::Button::new(name)).on_hover_text(about).clicked() {
+                            let list = a.sub_list();
+                            a.start(Lane::Subs);
+                            a.work.local_subs(list, a.st.clone(), pair);
+                            ui.close();
+                        }
+                        note(ui, about);
+                    }
+                    ui.separator();
+                    if ui.button("Subtitles for bonus episodes…").clicked() {
+                        a.tab = crate::app::Tab::Tools;
+                        a.tools.view = crate::tools_page::View::Extras;
                         ui.close();
                     }
-                    note(ui, about);
-                }
-                ui.separator();
-                if ui.button("Specials, extras and trailers…").clicked() {
-                    self.tab = crate::app::Tab::Tools;
-                    self.tools.view = crate::tools_page::View::Extras;
-                    ui.close();
-                }
-                note(ui, "Library tools is the best place for their subtitles");
-            });
-            m.response.on_hover_text("Subtitles you have already");
-        });
-        ui.horizontal(|ui| {
-            ui.set_min_height(30.0);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let can_find = free && !rows.is_empty() && !self.st.subtitle_languages.is_empty();
-                let find = format!("Find subtitles for {}", files(rows.len()));
-                if t.ready > 0 {
-                    if primary(ui, &format!("Save {}", subtitles(t.ready)), free).clicked() || (go && free) {
-                        self.save_subs();
-                    }
-                    if ui.add_enabled(can_find, egui::Button::new("Search again").min_size(vec2(0.0, 26.0))).clicked() {
-                        self.find_subs();
-                    }
-                } else if primary(ui, &find, can_find).on_hover_text("Looks at what each video has, and fetches the best match for what is missing. Nothing is saved yet").clicked() || (go && can_find) {
-                    self.find_subs();
-                }
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| self.save_line(ui));
+                    note(ui, "Library tools finds more for specials and extras");
+                });
             });
         });
+        if hit && t.ready > 0 {
+            self.save_subs();
+        } else if hit {
+            self.find_subs();
+        }
     }
 
     /// The languages and types that every video should have.
@@ -411,7 +438,7 @@ impl App {
             let dir = dir.map(std::path::Path::to_path_buf);
             let mut go = false;
             wmr_ui::widgets::callout(ui, k.info, |ui| {
-                note(ui, "This is a special or an extra. Library tools is the best place to find its subtitles: it knows the special's number and what it belongs to.");
+                note(ui, "This is a bonus episode. Library tools finds more subtitles for it, because it knows its number.");
                 go = ui.button("Open it in Library tools").clicked();
             });
             if go && let Some(d) = dir {
@@ -439,10 +466,11 @@ impl App {
             State::Got(g) => g.lines.iter().find(|l| l.text.chars().count() < 34).map(|l| l.text.clone()),
             _ => None,
         });
+        let many = self.sel.len();
         let all = std::mem::take(&mut self.rows[i].subs);
         for (n, s) in self.rows[i].slots.iter_mut().enumerate() {
             ui.push_id(("slot", n), |ui| {
-                if let Some(a) = card(ui, n, s, &all, free, on, k) {
+                if let Some(a) = card(ui, n, s, &all, (free, many), on, k) {
                     asked = Some(a);
                 }
             });
@@ -500,6 +528,16 @@ impl App {
                 self.start(Lane::Subs);
                 self.work.another_sub(id, n, it, s, all, self.st.clone());
             }
+            Asked::ForAll(want, t) => {
+                let mut n = 0;
+                for r in self.rows.iter_mut().filter(|r| self.sel.contains(&r.id)) {
+                    for s in r.slots.iter_mut().filter(|s| s.want.language == want.language && matches!(s.state, State::Got(_))) {
+                        s.timing = t;
+                        n += 1;
+                    }
+                }
+                self.toast(format!("{} have this timing now. Nothing is saved yet", subtitles(n)), true);
+            }
             Asked::Unwatch => {
                 self.watch = None;
                 self.preview.show_words(None);
@@ -541,7 +579,7 @@ impl App {
         let Some(w) = self.watch.as_mut().filter(|w| w.id == id && w.key == key) else { return };
         match lines {
             Ok(l) => {
-                let at = l.first().map_or(0.0, |l| l.at);
+                let at = first_said(&l);
                 w.lines = Some(Arc::new(l));
                 if let Some(i) = self.at(id) {
                     self.words_now(i);
@@ -584,12 +622,12 @@ fn marks(ui: &mut Ui, s: &Sub, k: &Colors) {
     }
 }
 
-fn boxed(ui: &mut Ui, c: Color32, add: impl FnOnce(&mut Ui)) {
-    Frame::new().stroke(Stroke::new(1.0, c)).corner_radius(6).inner_margin(Margin::symmetric(8, 6)).show(ui, |ui| {
+fn boxed(ui: &mut Ui, k: &Colors, add: impl FnOnce(&mut Ui)) {
+    Frame::new().fill(k.raised).corner_radius(8).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         add(ui);
     });
-    ui.add_space(3.0);
+    ui.add_space(6.0);
 }
 
 /// Seconds of the video before a line, to see it come.
@@ -602,60 +640,49 @@ struct Shown<'a> {
     can: bool,
 }
 
-fn card(ui: &mut Ui, n: usize, s: &mut Slot, all: &[Sub], free: bool, on: Shown<'_>, k: &Colors) -> Option<Asked> {
+fn card(ui: &mut Ui, n: usize, s: &mut Slot, all: &[Sub], (free, many): (bool, usize), on: Shown<'_>, k: &Colors) -> Option<Asked> {
     let mut asked = None;
-    let title = |ui: &mut Ui, s: &Slot| drop(ui.label(RichText::new(s.want.label()).font(bold(13.0))));
+    // The language, and the one thing there is to say about it.
+    let head = |ui: &mut Ui, s: &Slot, says: &str, c: Color32| {
+        ui.label(RichText::new(s.want.label()).font(bold(15.0)));
+        ui.add(egui::Label::new(RichText::new(says).color(c)).wrap());
+    };
     match &s.state {
-        State::Has(p) => boxed(ui, k.line, |ui| {
-            title(ui, s);
-            note(ui, &format!("There already, {}.", p.label()));
-        }),
-        State::Saved(p) => boxed(ui, k.good, |ui| {
-            title(ui, s);
-            note(ui, &format!("Saved {}.", p.label()));
-        }),
-        State::Missing(why) => boxed(ui, k.warn, |ui| {
-            title(ui, s);
-            note(ui, why);
-        }),
+        State::Has(p) => boxed(ui, k, |ui| head(ui, s, &format!("There already, {}.", p.label()), k.dim)),
+        State::Saved(p) => boxed(ui, k, |ui| head(ui, s, &format!("Saved {}.", p.label()), k.good)),
+        State::Missing(why) => boxed(ui, k, |ui| head(ui, s, why, k.dim)),
         State::Got(g) => {
             let g = g.clone();
-            let good = g.doubts.is_empty() && g.pick.sure;
-            boxed(ui, if s.take { k.good } else { k.warn }, |ui| {
-                ui.horizontal(|ui| {
-                    title(ui, s);
-                    marks(ui, &g.pick.sub, k);
-                });
-                ui.colored_label(if good { k.good } else { k.warn }, RichText::new(g.pick.why).size(12.0));
-                for d in &g.doubts {
-                    ui.colored_label(k.warn, RichText::new(d).size(12.0));
+            let id = g.pick.sub.id.clone();
+            let says = if s.take { "It fits. Ready to save.".to_owned() } else { g.doubts.first().cloned().unwrap_or_else(|| format!("{}.", g.pick.why)) };
+            boxed(ui, k, |ui| {
+                head(ui, s, &says, if s.take { k.good } else { k.warn });
+                ui.add_space(4.0);
+                let first = first_said(&g.lines);
+                let play = |t: &Timing| Asked::Watch(id.clone(), Some(g.lines.clone()), first * t.rate + t.offset - LEAD);
+                let shown = on.key == Some(id.as_str());
+                if watch_button(ui, shown, on.can) {
+                    asked = Some(if shown { Asked::Unwatch } else { play(&s.timing) });
                 }
-                cut(ui, RichText::new(format!("{} · {}", g.pick.sub.source.label(), g.pick.sub.release)).size(12.0).color(k.dim)).on_hover_text(told(&g.pick.sub));
-                Frame::new().fill(k.bg).corner_radius(4).inner_margin(Margin::symmetric(6, 4)).show(ui, |ui| {
-                    (ui.spacing_mut().interact_size.y, ui.spacing_mut().item_spacing.y) = (14.0, 2.0);
-                    ScrollArea::vertical().id_salt("read").max_height(112.0).auto_shrink([false, true]).show_rows(ui, 16.0, g.lines.len(), |ui, r| {
-                        for l in &g.lines[r] {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(clock(l.at * s.timing.rate + s.timing.offset)).monospace().size(12.0).color(k.faint));
-                                let r = cut(ui, RichText::new(&l.text).size(12.0)).on_hover_text(&l.text);
-                                if on.can && r.interact(Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                                    asked = Some(Asked::Watch(g.pick.sub.id.clone(), Some(g.lines.clone()), l.at * s.timing.rate + s.timing.offset - LEAD));
+                if shown {
+                    ui.label("Do the words come when they are spoken?");
+                    ui.horizontal(|ui| {
+                        for (name, by) in [("Too early", 0.5), ("They fit", 0.0), ("Too late", -0.5)] {
+                            if ui.button(name).clicked() {
+                                if by == 0.0 {
+                                    s.take = true;
+                                    asked = Some(Asked::Unwatch);
+                                } else {
+                                    s.timing.offset = (s.timing.offset + by).clamp(-600.0, 600.0);
+                                    asked = Some(play(&s.timing));
                                 }
-                            });
+                            }
                         }
                     });
-                });
-                timing(ui, &mut s.timing);
-                ui.horizontal(|ui| {
-                    let shown = on.key == Some(g.pick.sub.id.as_str());
-                    if watch_button(ui, shown, on.can) {
-                        let at = g.lines.first().map_or(0.0, |l| l.at * s.timing.rate + s.timing.offset - LEAD);
-                        asked = Some(if shown { Asked::Unwatch } else { Asked::Watch(g.pick.sub.id.clone(), Some(g.lines.clone()), at) });
-                    }
-                    if on.can {
-                        note(ui, "Or press a line above to jump there.");
-                    }
-                });
+                }
+                if many > 1 && s.timing != Timing::default() && ui.button("Apply this timing to all selected").clicked() {
+                    asked = Some(Asked::ForAll(s.want.clone(), s.timing));
+                }
                 ui.horizontal(|ui| {
                     wmr_ui::widgets::check(ui, &mut s.take, "Save this one");
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -665,11 +692,37 @@ fn card(ui: &mut Ui, n: usize, s: &mut Slot, all: &[Sub], free: bool, on: Shown<
                             }
                             return;
                         }
-                        let more = all.iter().any(|x| x.language == s.want.language && x.id != g.pick.sub.id && !s.not.contains(&x.id));
+                        let more = all.iter().any(|x| x.language == s.want.language && x.id != id && !s.not.contains(&x.id));
                         if ui.add_enabled(free && more, egui::Button::new("Try another")).on_disabled_hover_text("There is no other in this language").clicked() {
                             asked = Some(Asked::Another(n));
                         }
                     });
+                });
+                CollapsingHeader::new("Read it").id_salt("text").show(ui, |ui| {
+                    (ui.spacing_mut().interact_size.y, ui.spacing_mut().item_spacing.y) = (14.0, 2.0);
+                    if on.can {
+                        note(ui, "Press a line to jump there.");
+                    }
+                    ScrollArea::vertical().id_salt("read").max_height(150.0).auto_shrink([false, true]).show_rows(ui, 16.0, g.lines.len(), |ui, r| {
+                        for l in &g.lines[r] {
+                            ui.horizontal(|ui| {
+                                let at = l.at * s.timing.rate + s.timing.offset;
+                                ui.label(RichText::new(clock(at)).monospace().size(12.0).color(k.dim));
+                                let r = cut(ui, RichText::new(&l.text).size(12.5)).on_hover_text(&l.text);
+                                if on.can && r.interact(Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                    asked = Some(Asked::Watch(id.clone(), Some(g.lines.clone()), at - LEAD));
+                                }
+                            });
+                        }
+                    });
+                });
+                CollapsingHeader::new("Exact timing and where it is from").id_salt("exact").show(ui, |ui| {
+                    timing(ui, &mut s.timing);
+                    ui.horizontal(|ui| marks(ui, &g.pick.sub, k));
+                    cut(ui, RichText::new(format!("{} · {}", g.pick.sub.source.label(), g.pick.sub.release)).size(12.5).color(k.dim)).on_hover_text(told(&g.pick.sub));
+                    for d in &g.doubts {
+                        note(ui, d);
+                    }
                 });
             });
         }
@@ -680,7 +733,7 @@ fn card(ui: &mut Ui, n: usize, s: &mut Slot, all: &[Sub], free: bool, on: Shown<
 fn saved_card(ui: &mut Ui, now: &mut Saved, was: &Saved, free: bool, on: Shown<'_>) -> Option<Asked> {
     let mut asked = None;
     let k = colors(ui);
-    boxed(ui, k.line, |ui| {
+    boxed(ui, &k, |ui| {
         ui.horizontal(|ui| {
             ui.label(RichText::new(Want { language: now.language.clone(), kind: now.kind }.label()).font(bold(13.0)));
             cut(ui, RichText::new(now.file.trim_start_matches("subtitles/")).size(12.0).color(k.faint));

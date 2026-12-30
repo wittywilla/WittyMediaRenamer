@@ -119,10 +119,10 @@ impl App {
             let k = colors(ui);
             ui.set_width(500.0);
             let one = (w.list.len() == 1).then(|| w.list[0].1.name());
-            ui.label(RichText::new(if w.convert { "Before converting: copy anything out?" } else { "Copy out what is inside" }).font(bold(14.0)));
+            ui.label(RichText::new(if !w.convert { "Copy parts out" } else if w.lines().keys().any(|k| k.0 == What::Subtitle) { "The new video might lose its subtitles. Save a copy first?" } else { "The new video might lose some parts. Save a copy first?" }).font(bold(18.0)));
             cut(ui, RichText::new(one.unwrap_or_else(|| files(w.list.len()))).color(k.dim));
             if w.convert {
-                note(ui, "A conversion can drop or change these. Taken out, they are kept as files beside the video.");
+                note(ui, "What is ticked is saved as files beside the video, before it is converted.");
             }
             ui.add_space(2.0);
             if looking {

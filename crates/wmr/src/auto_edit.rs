@@ -176,6 +176,10 @@ fn words(ui: &mut Ui, name: &str, hint: &str, all: &mut Vec<String>, sign: char,
 fn range<T: egui::emath::Numeric>(ui: &mut Ui, names: [&str; 2], a: &mut Option<T>, b: &mut Option<T>, first: T, unit: &str) {
     for (v, name) in [(a, names[0]), (b, names[1])] {
         let mut on = v.is_some();
+        // Not letter under letter at the end of a row.
+        if ui.available_width() < 90.0 {
+            ui.end_row();
+        }
         if wmr_ui::widgets::check(ui, &mut on, name).changed() {
             *v = on.then_some(first);
         }
@@ -555,7 +559,7 @@ impl Auto {
                 all.extend(new);
                 if self.keep_flows(all) {
                     first.into_iter().for_each(|f| self.choose(f));
-                    self.said.push((format!("{n} recipe{} added. Look at them before you turn them on", if n == 1 { "" } else { "s" }), true));
+                    self.said.push((format!("{n} recipe{} added. Look at {} before you turn {} on", if n == 1 { "" } else { "s" }, if n == 1 { "it" } else { "them" }, if n == 1 { "it" } else { "them" }), true));
                 }
             }
             Err(e) => self.said.push((e, false)),
@@ -639,6 +643,20 @@ impl Auto {
         let Some(at) = self.chosen().and_then(|c| self.seen.flows.iter().position(|f| f.id == c)) else { return };
         let was = self.seen.flows[at].clone();
         let mut f = self.flows.get(&was.id).cloned().unwrap_or_else(|| was.clone());
+        let mut thrown = false;
+        if let Some((key, _)) = f.own_options()
+            && !self.seen.agreed.contains(&key)
+            && f.problems().is_empty()
+        {
+            // First of all: it can't be turned on before this is answered.
+            callout(ui, k.warn, |ui| drop(note(ui, &f.warnings()[0])));
+            ui.push_id("agree", |ui| {
+                thrown = wmr_ui::widgets::primary(ui, "Remove it", true).clicked();
+                if button(ui, true, "I know these options, use them").clicked() && self.change(|o| o.agree(&f)).is_some() {
+                    self.seen.agreed.insert(key);
+                }
+            });
+        }
         ui.push_id(&was.id, |ui| {
             ui.add_space(6.0);
             let r = ui.add(edit(&mut f.name).font(bold(13.0)).desired_width(f32::INFINITY));
@@ -661,21 +679,10 @@ impl Auto {
         for p in &problems {
             callout(ui, k.bad, |ui| drop(note(ui, p)));
         }
-        for w in f.warnings() {
+        // The one about options of its own stands at the top until it is answered.
+        let asked = usize::from(f.own_options().is_some_and(|(key, _)| !self.seen.agreed.contains(&key)) && problems.is_empty());
+        for w in f.warnings().into_iter().skip(asked) {
             callout(ui, k.warn, |ui| drop(note(ui, &w)));
-        }
-        let mut thrown = false;
-        if let Some((key, _)) = f.own_options()
-            && !self.seen.agreed.contains(&key)
-            && problems.is_empty()
-        {
-            // An id of its own: when it goes, no other button takes its place under the keyboard.
-            ui.push_id("agree", |ui| {
-                thrown = wmr_ui::widgets::primary(ui, "Remove it", true).clicked();
-                if button(ui, true, "I know these options, use them").clicked() && self.change(|o| o.agree(&f)).is_some() {
-                    self.seen.agreed.insert(key);
-                }
-            });
         }
         let changed = f != was;
         let (save, back) = keep_row(ui, changed, problems.is_empty());

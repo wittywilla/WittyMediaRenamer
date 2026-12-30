@@ -30,7 +30,7 @@ pub fn some_subtitles(a: &mut App) {
     for r in a.rows.iter_mut().filter(|r| r.name.contains("e0") || r.name.contains("E0")) {
         let second = r.name.to_lowercase().contains("e02");
         r.slots = if second {
-            vec![Slot::new(want("en"), State::Has(Place::Video)), got("ja", false, "The title fits. Check that the times fit")]
+            vec![Slot::new(want("en"), State::Has(Place::Video)), got("ja", false, "Right episode. The timing might be off")]
         } else {
             vec![got("en", true, "Made for the same release"), Slot::new(want("ja"), State::Missing("None was found".into()))]
         };
@@ -47,7 +47,7 @@ fn subtitles_are_looked_at_and_then_saved_inside() {
     let a = app(&mut h);
     a.tab = Tab::Subtitles;
     assert_eq!(a.guide_subs().next, Next::Nothing);
-    a.rows[0].slots = vec![got("en", true, "Made for exactly this file"), got("ja", false, "The title fits. Check that the times fit")];
+    a.rows[0].slots = vec![got("en", true, "Made for exactly this file"), got("ja", false, "Right episode. The timing might be off")];
     // Only the sure one is ticked, and the other is asked about.
     let t = a.sub_tally();
     assert_eq!((t.ready, t.check), (1, 1));

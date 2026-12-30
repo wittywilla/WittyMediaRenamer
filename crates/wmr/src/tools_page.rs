@@ -11,7 +11,7 @@ use wmr_core::folder::{self, Go, Owner, State, Thing};
 use wmr_core::gaps::{self, Season};
 use wmr_core::lookup::Order;
 use wmr_core::rename::Batch;
-use wmr_ui::theme::{Colors, Icon, bold, colors, font, icon};
+use wmr_ui::theme::{Colors, Icon, bold, colors, font};
 use wmr_ui::tour::Mark;
 use wmr_ui::widgets::{badge, callout, cut, edit, named, note, primary, segmented};
 
@@ -644,7 +644,7 @@ impl App {
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if o.things.iter().any(|x| x.state != State::Loose) {
-                look = ui.small_button("What's inside?").clicked();
+                look = ui.add(egui::Button::new("What's inside?").min_size(vec2(0.0, 24.0))).clicked();
             }
             let lacks = o.lacks();
             if let Some(p) = &o.problem {

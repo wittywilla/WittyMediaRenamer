@@ -792,10 +792,20 @@ impl App {
             p.rect_filled(Rect::from_min_size(b.min, vec2(b.width() * f, 6.0)), 3.0, k.accent);
             p.text(b.right_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, format!("{:.0}%", f * 100.0), font(12.0), k.dim);
         } else if !self.has_none(row) {
+            if self.tab == Tab::Subtitles && row.slots.len() > 1 {
+                // Each language has its own colour.
+                let mut x = 0.0;
+                for (s, c) in crate::subs_page::parts(&row.slots, k) {
+                    if room - x > 30.0 {
+                        x += put(mid + x, &s, c, room - x) + 12.0;
+                    }
+                }
+            } else {
             let (s, c, more) = self.tells(row, k, faint);
             let w = put(mid, &s, c, room);
             if !more.is_empty() && room - w > 60.0 {
                 put(mid + w + 8.0, &more, faint, room - w - 8.0);
+            }
             }
         }
         self.end_cells(ui, r, i, (c.kind, c.size, c.state), (pic, col), faint);

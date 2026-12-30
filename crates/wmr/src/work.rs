@@ -91,7 +91,7 @@ pub enum Msg {
     Took(Took),
     /// What the witty files of a file say: the names of the work, and of the episode.
     Names(Id, (Option<Names>, Option<Names>)),
-    Past(Vec<Past>, i64),
+    Past(Vec<Past>, Vec<record::Deed>, i64),
     Said(Result<String, String>),
     /// The details of a renamed file were written again: what still didn't work.
     Details(Id, Option<String>),
@@ -508,6 +508,7 @@ impl Work {
         self.run(Lane::Subs, move |t| {
             let total = jobs.len();
             let (mut saved, mut failed, mut place, mut folder) = (0, 0, None, None);
+            let mut did = Vec::new();
             for (n, j) in jobs.iter().enumerate() {
                 if t.stopped() {
                     break;
@@ -517,6 +518,7 @@ impl Work {
                 match &r {
                     Ok(p) => {
                         saved += 1;
+                        did.push(j.item.name());
                         place = Some(*p);
                         folder = folder.or_else(|| j.item.path.parent().map(PathBuf::from));
                     }
@@ -531,6 +533,7 @@ impl Work {
                     details(&j.item, mode, &st, &[]);
                 }
             }
+            tell_deed(&st, &format!("{} saved", crate::subs_page::subtitles(saved)), &did);
             t.say(Msg::SubsDone { saved, failed, place, folder });
         });
     }
@@ -596,6 +599,7 @@ impl Work {
                 Ok(())
             };
             let (mut items, mut bad) = (0, Vec::new());
+            let mut done = Vec::new();
             for (n, (o, go)) in jobs.iter().enumerate() {
                 if t.stopped() {
                     break;
@@ -604,6 +608,9 @@ impl Work {
                 let out = || o.things.iter().zip(go).filter(|(_, g)| **g == folder::Go::Unpack).map(|(x, _)| &x.file);
                 let (did, b) = folder::carry_out(o, go, clear, &bin);
                 items += did;
+                if did > 0 {
+                    done.push(o.name());
+                }
                 if b.is_empty() {
                     aside.borrow_mut().made.extend(out().filter_map(|p| rename::Made::of(p)));
                 }
@@ -616,6 +623,15 @@ impl Work {
                 (batch.id, batch.when) = (now.strftime("%Y-%m-%d-%H%M%S").to_string(), now.to_string());
             }
             let kept = (!batch.id.is_empty()).then(|| Box::new(batch));
+            // With files set aside it is among the renames already, with its Undo.
+            if kept.as_ref().is_none_or(|b| b.steps.is_empty()) {
+                let what = match way {
+                    Way::Pack => "Packed into .wittyinfo files",
+                    Way::Unpack => "Taken out of .wittyinfo files",
+                    Way::Both => "Kept both, up to date",
+                };
+                tell_deed(&st, &format!("{what}: {items} item{}", if items == 1 { "" } else { "s" }), &done);
+            }
             remember(&st, kept.as_deref(), &mut bad);
             t.say(Msg::Tools(Box::new(Came::Done { way, items, bad, batch: kept })));
             log::doing("");
@@ -771,6 +787,7 @@ impl Work {
             log::doing("finding chapters");
             let total = items.len();
             let done = Mutex::new(0);
+            let did = Mutex::new(Vec::new());
             share(items, 3, t, |(id, it)| {
                 match probe::ffprobe(&it.path) {
                     Some(p) => {
@@ -781,7 +798,11 @@ impl Work {
                         if let Some((witty, video)) = save.filter(|_| sets.iter().any(fits)) {
                             // Without a person looking, only lists that are known to fit.
                             sets.retain(fits);
-                            t.say(Msg::ChapterNote(id, save_chapters(&it.path, &sets, witty, video)));
+                            let r = save_chapters(&it.path, &sets, witty, video);
+                            if r.is_ok() {
+                                did.lock().unwrap_or_else(|e| e.into_inner()).push(it.name());
+                            }
+                            t.say(Msg::ChapterNote(id, r));
                         }
                     }
                     None => t.say(Msg::ChapterNote(id, Err("ffprobe couldn't read this file".into()))),
@@ -790,19 +811,27 @@ impl Work {
                 *d += 1;
                 t.say(Msg::Progress(Lane::Chapters, format!("Chapters: {} of {total}", *d), *d as f32 / total as f32));
             });
+            let did = did.into_inner().unwrap_or_else(|e| e.into_inner());
+            tell_deed(&st, &format!("Chapters saved for {}", crate::bars::files(did.len())), &did);
         });
     }
 
-    pub fn save_chapters(&mut self, list: Vec<(Id, PathBuf, Vec<Set>)>, witty: bool, video: bool) {
+    pub fn save_chapters(&mut self, list: Vec<(Id, PathBuf, Vec<Set>)>, witty: bool, video: bool, st: Settings) {
         self.run(Lane::Chapters, move |t| {
             let total = list.len();
+            let mut did = Vec::new();
             for (n, (id, p, sets)) in list.into_iter().enumerate() {
                 if t.stopped() {
-                    return;
+                    break;
                 }
                 t.say(Msg::Progress(Lane::Chapters, format!("Saving chapters: {} of {total}", n + 1), n as f32 / total as f32));
-                t.say(Msg::ChapterNote(id, save_chapters(&p, &sets, witty, video)));
+                let r = save_chapters(&p, &sets, witty, video);
+                if r.is_ok() {
+                    did.push(p.file_name().unwrap_or_default().to_string_lossy().into_owned());
+                }
+                t.say(Msg::ChapterNote(id, r));
             }
+            tell_deed(&st, &format!("Chapters saved for {}", crate::bars::files(did.len())), &did);
         });
     }
 
@@ -1025,8 +1054,8 @@ fn one_group(t: &Tell, g: &[(Id, Arc<Item>)], st: &Settings, numbering: &HashMap
 }
 
 fn past(t: &Tell, db: &record::Db, words: &str) {
-    match db.rows(words, 20_000).and_then(|r| Ok((r, db.count()?))) {
-        Ok((r, n)) => t.say(Msg::Past(r, n)),
+    match db.rows(words, 20_000).and_then(|r| Ok((r, db.deeds(words, 5000)?, db.count()?))) {
+        Ok((r, d, n)) => t.say(Msg::Past(r, d, n)),
         Err(e) => t.say(Msg::Said(Err(e))),
     }
 }
@@ -1062,6 +1091,16 @@ pub struct SaveSub {
 }
 
 /// So that the history can put it back.
+/// Told in the history, besides renames.
+fn tell_deed(st: &Settings, what: &str, files: &[String]) {
+    if !files.is_empty()
+        && let Some(mut db) = crate::cli::history(st)
+        && let Err(e) = db.tell(what, files)
+    {
+        log::failure("The history wasn't told what was done", &e);
+    }
+}
+
 fn remember(st: &Settings, b: Option<&Batch>, bad: &mut Vec<String>) {
     if let Some(b) = b.filter(|b| !b.steps.is_empty())
         && st.keep_history

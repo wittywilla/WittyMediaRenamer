@@ -115,8 +115,8 @@ impl App {
         let plain = |icon, head: &str, more: &str| Said { icon, warn: false, head: head.into(), more: more.into(), next: Next::Nothing, button: String::new() };
         match self.tab {
             Tab::Subtitles => self.guide_subs(),
-            Tab::Chapters => plain(Icon::Marks, "Find chapters and intros for your videos", "Search to see what there is. Lists that surely fit your copy are saved; the others wait for your check."),
-            Tab::Convert => plain(Icon::Film, "Make smaller or more compatible copies", "Choose a preset below. New files are made, and your originals stay as they are."),
+            Tab::Chapters => plain(Icon::Marks, "Skip intros and jump between scenes", "Chapters let a player do that. If we're sure a list fits, we save it. If not, we ask you."),
+            Tab::Convert => plain(Icon::Film, "Make smaller or more compatible copies", "Choose what you want below. New files are made, and your originals stay as they are."),
             _ => self.guide_rename(),
         }
     }

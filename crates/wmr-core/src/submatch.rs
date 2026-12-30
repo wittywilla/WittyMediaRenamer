@@ -136,7 +136,7 @@ pub fn pick_after(want: &Want, all: &[Sub], file: &str, info: &Info, not: &[Stri
     } else if has(&info.group) || source {
         (false, "Made for a similar release. Check that the times fit")
     } else {
-        (false, "The title fits. Check that the times fit")
+        (false, "Right episode. The timing might be off")
     };
     Some(Pick { sub: sub.clone(), sure, why })
 }

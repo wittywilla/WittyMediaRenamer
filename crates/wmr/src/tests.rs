@@ -520,7 +520,7 @@ fn plays_in_the_window() {
     a.rows[0].slots[0].timing.offset = -38.0;
     h.step();
     h.step();
-    h.get_by_label("Watch with it").click();
+    h.get_by_label("Play from the first words").click();
     h.step();
     until(&mut h, "the place it was sent to", |a| a.preview.is_showing() && a.preview.said().is_some());
     shot(&mut h, "watching");

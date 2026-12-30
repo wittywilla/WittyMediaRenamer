@@ -276,6 +276,7 @@ pub struct App {
     records: Option<(Vec<PathBuf>, usize, bool)>,
     pub hide_odd: bool,
     pub past: Vec<Past>,
+    pub deeds: Vec<wmr_core::record::Deed>,
     pub past_all: i64,
     pub past_find: String,
     pub past_sel: Option<String>,
@@ -377,6 +378,7 @@ impl App {
             records: None,
             hide_odd: false,
             past: Vec::new(),
+            deeds: Vec::new(),
             past_all: 0,
             past_find: String::new(),
             past_sel: None,
@@ -823,8 +825,9 @@ impl App {
                     w.took.failed.extend(t.failed);
                 }
             }
-            Msg::Past(v, n) => {
+            Msg::Past(v, d, n) => {
                 self.past = v;
+                self.deeds = d;
                 self.past_all = n;
             }
             Msg::Details(id, e) => {

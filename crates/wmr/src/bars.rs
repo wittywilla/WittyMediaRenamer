@@ -1,15 +1,14 @@
 //! The bars around the list, the empty window, and the history.
 
 use eframe::egui::{self, Align, Key, Layout, RichText, ScrollArea, Sense, Ui, vec2};
-use wmr_core::convert::Engine;
 use wmr_core::metadata::Mode;
 use wmr_core::model::Kind;
 use wmr_core::rename::Action;
-use wmr_ui::theme::{Icon, bold, colors, font, icon, logo};
+use wmr_ui::theme::{Icon, bold, colors, font, icon};
 use wmr_ui::tour::Mark;
-use wmr_ui::widgets::{edit, named, cut, icon_button, icon_text, note, primary};
+use wmr_ui::widgets::{edit, named, cut, icon_button, icon_text, note};
 
-use crate::app::{App, Filter, Tab};
+use crate::app::{App, Tab};
 use crate::work::Lane;
 
 pub fn thousands(n: usize) -> String {
@@ -101,7 +100,7 @@ impl App {
     }
 
     /// The choice of details, the same on every job.
-    fn details(&mut self, ui: &mut Ui) {
+    pub fn details(&mut self, ui: &mut Ui) {
         ui.colored_label(colors(ui).dim, "Info saved as");
         self.save_for(ui, 200.0);
         self.details_ticks(ui);
@@ -124,7 +123,7 @@ impl App {
         });
     }
 
-    fn folder(&mut self, ui: &mut Ui, convert: bool) {
+    pub fn folder(&mut self, ui: &mut Ui, convert: bool) {
         ui.colored_label(colors(ui).dim, "Into");
         self.folder_pick(ui, convert, 22);
     }
@@ -248,7 +247,7 @@ impl App {
     }
 
     /// Which files the main button takes, where that isn't plain from the ticks.
-    fn reach(&mut self, ui: &mut Ui) {
+    pub fn reach(&mut self, ui: &mut Ui) {
         if self.sel.len() > 1 {
             let text = format!("Only the {} selected", thousands(self.sel.len()));
             wmr_ui::widgets::check(ui, &mut self.only_sel, text).on_hover_text("Otherwise every ticked file is used");
@@ -335,101 +334,65 @@ impl App {
     }
 
     fn chapters_bar(&mut self, ui: &mut Ui) {
-        let go = std::mem::take(&mut self.go_now);
-        let k = colors(ui);
         let (n, free) = (self.many(), !self.held_up());
-        ui.horizontal(|ui| {
-            ui.colored_label(k.dim, "Save chapters");
-            wmr_ui::widgets::check(ui, &mut self.into.0, "Inside the .wittyinfo file").on_hover_text("Chapters and the parts to skip, for WittyMediaServer. The video isn't touched");
-            wmr_ui::widgets::check(ui, &mut self.into.1, "In the video itself").on_hover_text("For every other player. The video is copied into a new file with the chapters, which then takes its place");
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let on = free && n > 0;
-                let can = on && (self.into.0 || self.into.1);
-                let text = if self.into.1 { format!("Find and replace {} videos…", thousands(n)) } else { format!("Find and save for {}", files(n)) };
-                if primary(ui, &text, can).on_hover_text("Saves only lists that are known to fit this copy. Others wait for you").clicked() || (go && can) {
-                    if self.into.1 {
-                        self.sure = true;
-                    } else {
-                        let list = self.chosen();
-                        self.start(Lane::Chapters);
-                        self.work.find_chapters(list, self.st.clone(), Some(self.into));
-                    }
-                }
-                if ui.add_enabled(on, egui::Button::new("Search first").min_size(vec2(0.0, 26.0))).clicked() {
-                    let list = self.chosen();
-                    self.start(Lane::Chapters);
-                    self.work.find_chapters(list, self.st.clone(), None);
-                }
-                self.reach(ui);
-            });
-        });
+        let on = free && n > 0;
+        let can = on && (self.into.0 || self.into.1);
+        let text = match (n, self.into.1) {
+            (0, _) => "Find chapters".into(),
+            (n, true) => format!("Find and replace {} videos…", thousands(n)),
+            (n, _) => format!("Find and save for {}", files(n)),
+        };
         self.save_line(ui);
-    }
-
-    fn convert_bar(&mut self, ui: &mut Ui) {
-        let go = std::mem::take(&mut self.go_now);
-        let k = colors(ui);
-        let (n, free) = (self.many(), !self.held_up());
-        ui.horizontal(|ui| {
-            let engine = |e| if e == Engine::FFmpeg { "FFmpeg" } else { "HandBrake" };
-            let now = self.presets.get(self.preset).map_or(String::new(), |p| format!("{}: {}", engine(p.engine), p.name));
-            let r = egui::ComboBox::from_id_salt("preset").width(250.0).height(420.0).selected_text(now).show_ui(ui, |ui| {
-                let mut last = String::new();
-                for (i, p) in self.presets.iter().enumerate() {
-                    let g = format!("{} · {}", engine(p.engine), p.group);
-                    if g != last {
-                        ui.label(RichText::new(&g).font(bold(12.0)).color(k.accent_text));
-                        last = g;
-                    }
-                    ui.selectable_value(&mut self.preset, i, &p.name).on_hover_text(&p.about);
-                }
+        ui.add_space(6.0);
+        let why = if on { "Choose where to save them first" } else { "Nothing is ticked, or something else is running" };
+        let hit = self.act_bar(ui, &text, can, why, |a, ui| {
+            ui.horizontal(|ui| {
+                ui.colored_label(colors(ui).dim, "Save them");
+                wmr_ui::widgets::check(ui, &mut a.into.0, "Inside the .wittyinfo file").on_hover_text("Chapters and the parts to skip, for WittyMediaServer. The video isn't touched");
+                wmr_ui::widgets::check(ui, &mut a.into.1, "In the video itself").on_hover_text("For every other player. The video is copied into a new file with the chapters, which then takes its place");
             });
-            named(&r.response, "Preset");
-            if ui.button("Import…").on_hover_text("A preset file saved in HandBrake").clicked()
-                && let Some(f) = rfd::FileDialog::new().add_filter("HandBrake presets", &["json"]).pick_file()
-            {
-                let more = wmr_core::convert::read_handbrake(&f);
-                if more.is_empty() {
-                    self.toast("There is no HandBrake preset in that file", false);
-                } else {
-                    self.preset = self.presets.len();
-                    self.presets.extend(more);
+            ui.horizontal(|ui| {
+                if ui.add_enabled(on, egui::Button::new("Search first")).on_hover_text("Shows what there is. Nothing is saved").clicked() {
+                    let list = a.chosen();
+                    a.start(Lane::Chapters);
+                    a.work.find_chapters(list, a.st.clone(), None);
                 }
-            }
-            self.folder(ui, true);
-            if let Some(p) = self.presets.get(self.preset) {
-                cut(ui, RichText::new(&p.about).size(12.0).color(k.dim));
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.set_min_height(30.0);
-            self.details(ui);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                // One that waits has to be settled first, or its file would be forgotten.
-                let waits = self.counts.held > 0 && self.rows.iter().any(|r| r.held.is_some() && self.takes(r));
-                let can = free && n > 0 && self.preset < self.presets.len() && !waits;
-                if primary(ui, &format!("Convert {}", files(n)), can).on_hover_text("Makes new files. The old ones stay").on_disabled_hover_text(if waits { "First say what becomes of the files that are held back" } else { "Nothing to convert, or something else is running" }).clicked() || (go && can) {
-                    self.look_inside(true);
-                }
-                if ui.add_enabled(free && n > 0, egui::Button::new("Extract parts…").min_size(vec2(0.0, 26.0))).on_hover_text("Subtitles, chapters, covers, fonts, sound tracks and tags, saved as files. Nothing is converted").clicked() {
-                    self.look_inside(false);
-                }
-                self.reach(ui);
-                if ui.available_width() > 90.0 {
-                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        ui.separator();
-                        self.saved_words(ui);
-                    });
-                }
+                a.reach(ui);
             });
         });
+        if hit && self.into.1 {
+            self.sure = true;
+        } else if hit {
+            let list = self.chosen();
+            self.start(Lane::Chapters);
+            self.work.find_chapters(list, self.st.clone(), Some(self.into));
+        }
     }
 
+    /// What was done, day by day, the newest first.
     pub fn history(&mut self, ui: &mut Ui) {
         let go = std::mem::take(&mut self.go_now);
         let k = colors(ui);
-        let mut undo = None;
-        egui::Frame::new().fill(k.tile).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
+        let free = !self.held_up();
+        let mut undo = if go && free { self.past_sel.clone().filter(|b| self.past.iter().any(|p| p.batch == *b && !p.undone)) } else { None };
+        let none = self.past.is_empty() && self.deeds.is_empty();
+        if none && self.past_find.is_empty() {
+            let r = ui.available_rect_before_wrap();
+            wmr_ui::tour::put(ui.ctx(), "past", r);
+            wmr_ui::tour::put(ui.ctx(), "past-top", r);
+            return crate::calm::page(ui, "past-none", |ui| {
+                crate::calm::heading(ui, "Nothing done yet", if self.st.keep_history { "Everything you rename is written down here, day by day. One press on Undo brings the old names back." } else { "The history is turned off, so new renames aren't added here. Preferences turns it on." });
+                if crate::calm::quiet_big(ui, "Bring in old names from another folder…").on_hover_text("Adds what a folder's .wittymediarenamer file knows").clicked() {
+                    self.past_import();
+                }
+            });
+        }
+        egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 12)).show(ui, |ui| {
+            let small = crate::calm::short(ui);
+            ui.label(RichText::new("What was done").font(bold(if small { 22.0 } else { 28.0 })));
+            let off = if self.st.keep_history { "" } else { " The history is turned off, so new renames aren't added." };
+            ui.label(RichText::new(format!("{} renamed so far.{off}", files(self.past_all.max(0) as usize))).size(14.0).color(k.dim));
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
                 let r = ui.add(edit(&mut self.past_find).hint_text("Find an old or new name").desired_width(260.0));
                 if std::mem::take(&mut self.focus_find) {
@@ -438,77 +401,169 @@ impl App {
                 if r.changed() {
                     self.ask_past();
                 }
-                ui.colored_label(k.dim, format!("{} renamed so far", files(self.past_all.max(0) as usize)));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let n = self.past_sel.as_ref().map_or(0, |b| self.past.iter().filter(|p| p.batch == *b && !p.undone).count());
-                    let text = if n == 0 { "Undo a rename".to_owned() } else { format!("Undo: old names for {}", files(n)) };
-                    if primary(ui, &text, n > 0 && !self.held_up()).on_hover_text("All that were renamed together").clicked() || (go && n > 0 && !self.held_up()) {
-                        undo = self.past_sel.clone();
-                    }
-                    if ui.add(egui::Button::new("Import a folder…").min_size(vec2(0.0, 26.0))).on_hover_text("Adds what a folder's .wittymediarenamer file knows").clicked()
-                        && let Some(d) = rfd::FileDialog::new().pick_folder()
-                    {
-                        self.start(Lane::History);
-                        self.work.import(vec![d]);
-                    }
-                });
+                if ui.button("Bring in old names from another folder…").on_hover_text("Adds what a folder's .wittymediarenamer file knows").clicked() {
+                    self.past_import();
+                }
             });
         }).mark("past-top");
         wmr_ui::tour::put(ui.ctx(), "past", ui.available_rect_before_wrap());
-        if !self.st.keep_history {
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.add_space(8.0);
-                note(ui, "The history is turned off, so new renames aren't added here.");
-            });
+        if none {
+            return crate::calm::page(ui, "past-unknown", |ui| crate::calm::heading(ui, "Nothing with those words", ""));
         }
-        if self.past.is_empty() {
-            ui.add_space(14.0);
-            ui.vertical_centered(|ui| ui.colored_label(k.faint, if self.past_find.is_empty() { "Everything you rename is listed here. Select it and press Undo to get the old names back" } else { "Nothing with those words" }));
-            return;
-        }
+        let lines = self.diary();
         ui.spacing_mut().item_spacing.y = 0.0;
         let mut area = ScrollArea::vertical().id_salt("past").auto_shrink([false, false]);
-        if std::mem::take(&mut self.follow) && let Some(n) = self.past_sel.as_ref().and_then(|b| self.past.iter().position(|p| p.batch == *b)) {
-            area = area.vertical_scroll_offset((n as f32 - 3.0).max(0.0) * 22.0);
+        if std::mem::take(&mut self.follow) && let Some(n) = lines.iter().position(|l| matches!(l, Past::Batch(i, _) if self.past_sel.as_ref() == Some(&self.past[*i].batch))) {
+            area = area.vertical_scroll_offset((n as f32 - 2.0).max(0.0) * PAST);
         }
-        area.show_rows(ui, 22.0, self.past.len(), |ui, range| {
-            for i in range {
-                let p = &self.past[i];
-                let first = i == 0 || self.past[i - 1].batch != p.batch;
-                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
-                let on = self.past_sel.as_ref() == Some(&p.batch);
-                resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, on, format!("{} became {}", p.from, p.to)));
-                if on || resp.hovered() {
-                    ui.painter().rect_filled(r, 0.0, if on { k.accent.gamma_multiply(0.2) } else { k.hover });
-                }
-                if first && i > 0 {
-                    ui.painter().line_segment([r.left_top(), r.right_top()], egui::Stroke::new(1.0, k.line));
-                }
-                let name = |s: &str| s.rsplit(['/', '\\']).next().unwrap_or(s).to_owned();
-                let half = (r.width() - 150.0 - 90.0) / 2.0;
-                let put = |x: f32, w: f32, s: &str, c| {
-                    let mut j = egui::text::LayoutJob::simple_singleline(s.to_owned(), font(12.0), c);
-                    j.wrap = egui::text::TextWrapping::truncate_at_width(w - 10.0);
+        area.show_rows(ui, PAST, lines.len(), |ui, range| {
+            for l in &lines[range] {
+                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), PAST), Sense::click());
+                let r = r.shrink2(vec2(24.0, 0.0));
+                let put = |x: f32, w: f32, s: &str, f, c| {
+                    let mut j = egui::text::LayoutJob::simple_singleline(s.to_owned(), f, c);
+                    j.wrap = egui::text::TextWrapping::truncate_at_width(w.max(10.0));
                     let g = ui.painter().layout_job(j);
                     ui.painter().galley(egui::pos2(r.left() + x, r.center().y - g.size().y / 2.0), g, c);
                 };
-                if first {
-                    put(10.0, 140.0, &p.when.replace('T', " ").chars().take(16).collect::<String>(), k.dim);
-                }
-                put(150.0, half, &name(&p.from), k.dim);
-                put(150.0 + half, half, &name(&p.to), if p.undone { k.faint } else { k.text });
-                if p.undone {
-                    icon(ui.painter(), egui::Rect::from_center_size(egui::pos2(r.right() - 80.0, r.center().y), vec2(11.0, 11.0)), Icon::Back, k.faint);
-                    put(r.width() - 68.0, 68.0, "Put back", k.faint);
-                }
-                if resp.on_hover_text(format!("{}\n→ {}", p.from, p.to)).clicked() {
-                    self.past_sel = Some(p.batch.clone());
+                let name = |s: &str| s.rsplit(['/', '\\']).next().unwrap_or(s).to_owned();
+                match l {
+                    Past::Day(d) => put(0.0, r.width(), d, bold(16.0), k.text),
+                    Past::Batch(at, n) => {
+                        let p = &self.past[*at];
+                        let on = self.past_sel.as_ref() == Some(&p.batch);
+                        ui.painter().rect_filled(r.shrink2(vec2(0.0, 1.0)), 7.0, if on { k.accent.gamma_multiply(0.25) } else if resp.hovered() { k.line } else { k.raised });
+                        put(12.0, 60.0, &hour(&p.when), font(13.0), k.dim);
+                        let what = did(p, *n);
+                        put(70.0, r.width() - 190.0, &what, bold(14.0), if p.undone { k.dim } else { k.text });
+                        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, on, &what));
+                        let b = egui::Rect::from_min_size(egui::pos2(r.right() - 88.0, r.top() + 4.0), vec2(80.0, PAST - 8.0));
+                        if p.undone {
+                            icon(ui.painter(), egui::Rect::from_center_size(b.left_center() + vec2(12.0, 0.0), vec2(11.0, 11.0)), Icon::Back, k.dim);
+                            put(b.left() - r.left() + 24.0, 60.0, "Undone", font(13.0), k.dim);
+                        } else {
+                            let u = ui.new_child(egui::UiBuilder::new().id_salt(("undo", &p.batch)).max_rect(b)).add_enabled_ui(free, |ui| ui.add_sized(b.size(), egui::Button::new("Undo").fill(k.line))).inner;
+                            if u.on_hover_text(format!("The old names come back for {}", files(*n))).clicked() {
+                                undo = Some(p.batch.clone());
+                            }
+                        }
+                        if resp.clicked() {
+                            self.past_sel = if on { None } else { Some(p.batch.clone()) };
+                        }
+                    }
+                    Past::File(at) => {
+                        let p = &self.past[*at];
+                        let half = (r.width() - 70.0) / 2.0;
+                        put(70.0, half - 12.0, &name(&p.from), font(13.0), k.dim);
+                        put(70.0 + half, half, &name(&p.to), font(13.0), if p.undone { k.dim } else { k.text });
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListItem, true, format!("{} became {}", p.from, p.to)));
+                        resp.on_hover_text(format!("Was: {}\nNow: {}", p.from, p.to));
+                    }
+                    Past::More(at, n) => {
+                        put(70.0, r.width() - 70.0, &format!("and {}: show them", files(*n)), font(13.0), k.accent_text);
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Show all files"));
+                        if resp.clicked() {
+                            self.past_sel = Some(self.past[*at].batch.clone());
+                        }
+                    }
+                    Past::Deed(at) => {
+                        let d = &self.deeds[*at];
+                        ui.painter().rect_filled(r.shrink2(vec2(0.0, 1.0)), 7.0, k.raised);
+                        put(12.0, 60.0, &hour(&d.when), font(13.0), k.dim);
+                        let head = ui.painter().layout_no_wrap(d.what.clone(), bold(14.0), k.text);
+                        let w = head.size().x;
+                        ui.painter().galley(egui::pos2(r.left() + 70.0, r.center().y - head.size().y / 2.0), head, k.text);
+                        put(82.0 + w, r.width() - w - 94.0, &crate::guide::several(&d.files), font(13.0), k.dim);
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListItem, true, &d.what));
+                        resp.on_hover_text(d.files.iter().take(20).cloned().collect::<Vec<_>>().join("\n"));
+                    }
                 }
             }
         });
         if let Some(b) = undo {
             self.undo(b);
         }
+    }
+
+    fn past_import(&mut self) {
+        if let Some(d) = rfd::FileDialog::new().pick_folder() {
+            self.start(Lane::History);
+            self.work.import(vec![d]);
+        }
+    }
+
+    /// The lines of the diary: days, what was done on each, and the files of what is chosen or short.
+    fn diary(&self) -> Vec<Past> {
+        let mut out = Vec::new();
+        let mut last = String::new();
+        let day = |out: &mut Vec<Past>, last: &mut String, when: &str| {
+            let d = day_of(when);
+            if d != *last {
+                out.push(Past::Day(d.clone()));
+                *last = d;
+            }
+        };
+        let mut deeds = self.deeds.iter().enumerate().peekable();
+        let mut at = 0;
+        while at < self.past.len() || deeds.peek().is_some() {
+            let p = self.past.get(at);
+            if let Some((n, d)) = deeds.next_if(|(_, d)| p.is_none_or(|p| d.when > p.when)) {
+                day(&mut out, &mut last, &d.when);
+                out.push(Past::Deed(n));
+                continue;
+            }
+            let Some(p) = p else { break };
+            let n = self.past[at..].iter().take_while(|x| x.batch == p.batch).count();
+            day(&mut out, &mut last, &p.when);
+            out.push(Past::Batch(at, n));
+            let shown = if n <= 4 || self.past_sel.as_ref() == Some(&p.batch) || !self.past_find.is_empty() { n } else { 3 };
+            out.extend((at..at + shown).map(Past::File));
+            if shown < n {
+                out.push(Past::More(at, n - shown));
+            }
+            at += n;
+        }
+        out
+    }
+}
+
+const PAST: f32 = 34.0;
+
+/// A line of the history. The numbers are places in the list of renames or of other deeds.
+enum Past {
+    Day(String),
+    Batch(usize, usize),
+    File(usize),
+    More(usize, usize),
+    Deed(usize),
+}
+
+fn did(p: &wmr_core::record::Row, n: usize) -> String {
+    let aside = p.to.contains("set-aside");
+    let what = match p.action {
+        _ if aside => return format!("Packed: {} moved away", files(n)),
+        Action::Move => "Renamed",
+        Action::Copy => "Copied",
+        Action::Info => "Info saved for",
+        _ => "Linked",
+    };
+    format!("{what} {}", files(n))
+}
+
+fn local(when: &str) -> Option<jiff::ZonedDateTime> {
+    Some(when.parse::<jiff::Timestamp>().ok()?.to_zoned_datetime(jiff::tz::TimeZone::system()))
+}
+
+fn hour(when: &str) -> String {
+    local(when).map_or_else(|| when.get(11..16).unwrap_or("").to_owned(), |z| z.strftime("%H:%M").to_string())
+}
+
+fn day_of(when: &str) -> String {
+    let Some(d) = local(when).map(|z| z.date()) else { return when.chars().take(10).collect() };
+    let now = jiff::ZonedDateTime::now().date();
+    match () {
+        () if d == now => "Today".into(),
+        () if now.yesterday().is_ok_and(|y| y == d) => "Yesterday".into(),
+        () => d.strftime("%A, %-d %B %Y").to_string(),
     }
 }
