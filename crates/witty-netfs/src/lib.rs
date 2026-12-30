@@ -408,8 +408,8 @@ mod tests {
     fn paths() {
         let s = Site { host: "nas".into(), user: "me@home".into(), path: "\\Videos\\TV".into(), ..Site::default() };
         assert_eq!(s.root(), Path::new("smb://me%40home@nas/Videos/TV"));
-        let f = s.root().join("A: B.mkv");
-        assert_eq!(split(&f), Some(("smb://me%40home@nas".into(), "/Videos/TV/A: B.mkv".into())));
+        let f = s.root().join("Film: B.mkv");
+        assert_eq!(split(&f), Some(("smb://me%40home@nas".into(), "/Videos/TV/Film: B.mkv".into())));
         assert_eq!(split(f.parent().unwrap()).unwrap().1, "/Videos/TV");
         assert_eq!(split(Path::new("sftp://nas:2222")), Some(("sftp://nas:2222".into(), "/".into())));
         for local in ["/home/smb:/x", "C:\\Videos", "C:/Videos", "smb", "smb:x", "Film: 2.mkv", "ftp.mkv"] {

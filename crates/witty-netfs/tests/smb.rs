@@ -180,6 +180,8 @@ impl Front {
     fn names(&self, p: &str) -> Vec<String> {
         let all = std::fs::read_dir(self.real(p)).unwrap();
         let mut v: Vec<String> = all.map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        // The practice server keeps its own notes there on Linux.
+        v.retain(|n| n != ".smb-streams");
         v.sort();
         v
     }

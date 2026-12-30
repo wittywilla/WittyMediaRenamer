@@ -31,6 +31,8 @@ jobs:
       - name: Portable folder
         shell: bash
         run: |
+          # Code in C writes its full path into the program, so it is kept out of the home folder.
+          export CARGO_HOME="$RUNNER_TEMP/cargo"
           PY=python3; [ "$RUNNER_OS" != Windows ] || PY=python
           $PY scripts/package.py --without ffmpeg --without handbrake --without vlc
         env:
