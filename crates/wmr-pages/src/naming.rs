@@ -219,7 +219,7 @@ pub fn editor(ui: &mut Ui, st: &mut Settings, t: &mut Typed, info: &Info, old: &
     ui.add_space(4.0);
     let result = match (wrong, like(st, &new)) {
         (Some(e), _) => RichText::new(format!("Not used: {e}")).color(k.bad),
-        (None, Ok(n)) => RichText::new(n).color(k.accent_text),
+        (None, Ok(n)) => RichText::new(n).color(k.accent),
         (None, Err(e)) => RichText::new(format!("{e} for “{old}”")).color(k.warn),
     };
     ui.horizontal_top(|ui| {

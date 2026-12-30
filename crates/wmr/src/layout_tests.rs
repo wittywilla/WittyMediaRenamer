@@ -63,63 +63,125 @@ fn every_page(l: Layout, tag: &str) {
 }
 
 #[test]
-fn wide_pages() {
-    every_page(Layout::Compact, "compact");
+fn side_pages() {
+    every_page(Layout::Side, "side");
 }
 
-/// The columns, their order and whole names are chosen in one menu, and what is chosen for a file is a press away.
+/// The order is chosen at the heads or in a menu, and what can be changed about a file is one key away.
 #[test]
-fn compact_lines_are_set_out() {
+fn the_list_is_set_out() {
     use crate::app::Sort;
-    let (_d, mut h) = open(vec2(1280.0, 800.0), false, Layout::Compact, 3);
+    let (_d, mut h) = open(vec2(1280.0, 800.0), false, Layout::Side, 3);
     let press = |h: &mut H, n: &str| {
         h.get_by_label(n).click();
         h.step();
         h.step();
     };
-    press(&mut h, "Sort by episode or track");
-    let a = app(&mut h);
-    let last = |a: &App| a.rows[*a.view.last().unwrap()].item.info.episode_title.clone();
-    assert_eq!((a.sort, last(a).as_str()), ((Sort::Episode, false), "Where Is It?"));
-    press(&mut h, "Columns");
-    shot(&mut h, "compact-columns");
-    press(&mut h, "Old name and new name");
+    press(&mut h, "Sort by new name");
+    assert_eq!(app(&mut h).sort, (Sort::New, false));
+    press(&mut h, "Sort by new name");
+    assert_eq!(app(&mut h).sort, (Sort::New, true));
+    press(&mut h, "Sort: new name");
+    shot(&mut h, "side-columns");
     press(&mut h, "Cut from the old name");
     assert_eq!(app(&mut h).sort.0, Sort::Cut);
     key(&mut h, Modifiers::NONE, Key::Escape);
-    h.get_by_label("Sort by new name");
-    shot(&mut h, "compact-whole");
-    // The number is reached with one press, and Play opens the player.
+    // The number is reached from the panel, and Play opens the player.
     let a = app(&mut h);
-    let at = a.view.iter().position(|i| a.rows[*i].name.contains("e02")).unwrap();
-    a.pick(at, false, false);
-    h.step();
-    press(&mut h, "Change number");
-    assert!(h.ctx.text_edit_focused());
-    press(&mut h, "Old and new name");
+    let id = a.rows.iter().find(|r| r.name.contains("e02")).unwrap().id;
+    a.go_row(id);
+    key(&mut h, Modifiers::NONE, Key::D);
+    assert!(h.query_all_by_label("Episode").count() > 0);
+    shot(&mut h, "side-panel");
     press(&mut h, "Play");
-    shot(&mut h, "compact-play");
+    shot(&mut h, "side-play");
     press(&mut h, "Close the player");
     h.get_by_label("Play");
-    press(&mut h, "All keys");
+    key(&mut h, Modifiers::NONE, Key::D);
+    assert!(h.query_by_label("Play").is_none());
+    key(&mut h, Modifiers::NONE, Key::F1);
     assert!(app(&mut h).show_keys);
+}
+
+/// Types and years can be asked for in the search field.
+#[test]
+fn the_search_field_understands_types_and_years() {
+    let (_d, mut h) = open(vec2(1280.0, 800.0), false, Layout::Side, 5);
+    for (s, n) in [("", 13), ("type:anime", 5), ("type:film year:<2000", 1), ("type:movie", 2), ("year:2011-2019 harbour", 4), ("kaze 003", 1), ("type:", 13)] {
+        app(&mut h).find = s.into();
+        app(&mut h).dirty = true;
+        h.step();
+        assert_eq!(app(&mut h).view.len(), n, "{s}");
+    }
+}
+
+/// A question about many files is asked once, over them, and one key answers it for all.
+#[test]
+fn one_answer_for_a_whole_title() {
+    let (_d, mut h) = open(vec2(1280.0, 800.0), false, Layout::Side, 20);
+    let a = app(&mut h);
+    a.rows.iter_mut().filter(|r| r.name.contains("Kaze")).for_each(|r| r.why = Some("Not found".into()));
+    a.plan();
+    until(&mut h, "asked", |a| a.settled() && a.counts.look == 20);
+    shot(&mut h, "side-ask-all");
+    let a = app(&mut h);
+    let id = a.rows.iter().find(|r| r.name.contains("Kaze")).unwrap().id;
+    a.go_row(id);
+    h.step();
+    h.get_by_label("Fix all 20 files");
+    let was = app(&mut h).counts.ready;
+    key(&mut h, Modifiers::NONE, Key::Num2);
+    until(&mut h, "answered", |a| a.settled() && a.counts.look == 0);
+    // The guessed name was accepted: they are renamed with the others.
+    assert_eq!(app(&mut h).counts.ready, was + 20);
+    // One that isn't to be renamed is left out, and comes back once it is checked again.
+    let i = app(&mut h).at(id).unwrap();
+    app(&mut h).act(i, &crate::issues::Act::Leave, &[id]);
+    until(&mut h, "left out", |a| a.settled() && a.counts.ready == was + 19);
+    app(&mut h).tick_rows(&[id].into(), true);
+    until(&mut h, "back", |a| a.settled() && a.counts.ready == was + 20);
+}
+
+/// The page with all questions goes through them with the keyboard alone.
+#[test]
+fn questions_one_after_the_other() {
+    let (_d, mut h) = open(vec2(1280.0, 800.0), false, Layout::Side, 20);
+    let a = app(&mut h);
+    a.rows.iter_mut().filter(|r| r.name.contains("Kaze") || r.name.contains("Night")).for_each(|r| r.why = Some("Not found".into()));
+    a.plan();
+    until(&mut h, "asked", |a| a.settled() && a.counts.look == 21);
+    key(&mut h, Modifiers::NONE, Key::R);
+    h.get_by_label("2 questions left");
+    shot(&mut h, "review-dark");
+    for left in [1, 0] {
+        key(&mut h, Modifiers::NONE, Key::Num2);
+        key(&mut h, Modifiers::NONE, Key::Enter);
+        until(&mut h, "answered", move |a| a.settled() && a.review_left().0 == left);
+    }
+    (0..3).for_each(|_| h.step());
+    assert!(app(&mut h).review.is_none());
 }
 
 /// A press on the map goes to that part of the list.
 #[test]
 fn the_map_goes_there() {
-    let (_d, mut h) = open(vec2(1280.0, 800.0), false, Layout::Compact, 200);
+    let (_d, mut h) = open(vec2(1280.0, 800.0), false, Layout::Side, 200);
     assert!(app(&mut h).scrolled < 1.0);
     h.get_by_label("Map of the list").click();
     (0..3).for_each(|_| h.step());
-    let half = app(&mut h).view.len() as f32 * crate::table::H / 2.0;
+    let half = app(&mut h).groups.high / 2.0;
     let at = app(&mut h).scrolled;
     assert!((half - 400.0..half).contains(&at), "{at} of {half}");
 }
 
 #[test]
-fn title_pages() {
-    every_page(Layout::Covers, "covers");
+fn row_pages() {
+    every_page(Layout::Row, "row");
+}
+
+#[test]
+fn left_pages() {
+    every_page(Layout::Left, "left");
 }
 
 /// Keys, a filter by kind, and the main button do the same in each.
@@ -134,12 +196,12 @@ fn the_same_work_in_each() {
         key(&mut h, Modifiers::NONE, Key::Escape);
         h.ctx.memory_mut(|m| m.stop_text_input());
         // The video format stays when it is asked to.
-        h.get_by_label("More…").click();
+        h.get_by_label("Change settings").click();
+        (0..6).for_each(|_| h.step());
+        h.get_by_label("Keep the video format in the name").click();
         h.step();
+        h.get_by_label("Done").click();
         h.step();
-        h.get_by_label("Video format").click();
-        h.step();
-        key(&mut h, Modifiers::NONE, Key::Escape);
         until(&mut h, "the format in the names", |a| a.settled() && a.rows.iter().any(|r| r.shown.ends_with("- x264.mkv")));
         let n = app(&mut h).counts.ready;
         h.get_by_label(&format!("Rename {n} files")).click();
@@ -155,7 +217,7 @@ fn the_same_work_in_each() {
 
 #[test]
 fn titles_open_and_are_walked_through() {
-    let (_d, mut h) = open(vec2(1240.0, 760.0), false, Layout::Covers, 5);
+    let (_d, mut h) = open(vec2(1240.0, 760.0), false, Layout::Side, 5);
     let a = app(&mut h);
     // Every file is under exactly one title.
     assert_eq!(a.groups.list.iter().map(|g| g.to - g.from).sum::<usize>(), a.rows.len());
@@ -196,42 +258,31 @@ fn titles_open_and_are_walked_through() {
     assert_eq!(app(&mut h).rows.iter().filter(|r| !r.item.picked).count(), 4);
 }
 
-/// A cover goes to its title, and what stands in the list is what will be written.
+/// The titles at the left: one is chosen, and only its files are shown.
 #[test]
-fn the_wall_leads_to_the_list() {
-    let (_d, mut h) = open(vec2(1280.0, 800.0), false, Layout::Covers, 20);
-    h.query_all_by_label_contains("Harbour Lights 2019, 4 files").next().expect("its cover").click();
+fn a_title_at_the_left_shows_its_files() {
+    let (_d, mut h) = open(vec2(1280.0, 800.0), false, Layout::Left, 20);
+    let all = app(&mut h).view.len();
+    h.get_by_label("Harbour Lights, 4").click();
     (0..4).for_each(|_| h.step());
-    assert!(names(app(&mut h)).iter().all(|n| n.contains("arbour")));
     let a = app(&mut h);
-    for r in a.rows.iter().filter(|r| r.stand() == Stand::Ready) {
-        assert!(r.shown.contains(&a.written(r, &r.item.info.episode_title).expect("its title")), "{}", r.shown);
-    }
-    let line = h.get_by_label_contains("Use harbour.lights.s01e02").rect();
-    assert!(line.bottom() < 700.0, "in sight: {line:?}");
-    // The details stay with one place: the panel at the right takes over from what was open in the list.
-    shot(&mut h, "covers-title-dark");
-    h.get_by_label("Wrong show?").click();
+    assert!(a.view.len() == 4 && a.view.iter().all(|i| a.rows[*i].name.contains("arbour")));
+    shot(&mut h, "left-title-dark");
+    h.get_by_label(&format!("All titles, {all} files")).click();
     (0..4).for_each(|_| h.step());
-    shot(&mut h, "covers-wrong-dark");
-    h.get_by_label("Wrong title? Search again");
-    h.get_by_label("All details").click();
-    (0..4).for_each(|_| h.step());
-    h.get_by_label("Wrong title? Search again");
-    h.get_by_label("Copy parts out…");
-    shot(&mut h, "covers-panel-dark");
+    assert_eq!(app(&mut h).view.len(), all);
 }
 
 #[test]
 fn a_question_is_answered_in_the_list() {
-    let (_d, mut h) = open(vec2(1240.0, 760.0), false, Layout::Covers, 0);
+    let (_d, mut h) = open(vec2(1240.0, 760.0), false, Layout::Side, 0);
     let a = app(&mut h);
     let bad = Arc::new(vec![wmr_core::vet::Doubt { source: "TVmaze".into(), what: "The title has HTML in it".into(), value: "<b>".into() }]);
     a.rows.iter_mut().filter(|r| r.name.contains("arbour")).for_each(|r| r.doubts = bad.clone());
     a.sel.clear();
     a.plan();
     until(&mut h, "held back", |a| a.settled() && a.counts.look == 4);
-    h.get_by_label("Needs you 4").click();
+    h.get_by_label("Needs your answer 4").click();
     (0..3).for_each(|_| h.step());
     h.get_by_label("Use it anyway").click();
     h.step();
@@ -282,7 +333,7 @@ fn savings_and_held_files() {
     use crate::saves::Held;
     use wmr_core::convert::Made;
     use wmr_core::estimate::{Measured, Sizes};
-    for (l, tag) in [(Layout::Compact, "compact"), (Layout::Covers, "covers")] {
+    for (l, tag) in [(Layout::Side, "side"), (Layout::Row, "row")] {
         for (size, end) in [(vec2(1280.0, 800.0), "dark"), (vec2(900.0, 560.0), "small")] {
             let d = tempfile::tempdir().unwrap();
             let names = ["Night Ferry (1987).mkv", "The Glass Orchard (2011).mkv", "Harbour Lights - S01E01.mkv", "Harbour Lights - S01E02.mkv", "Harbour Lights - S01E03.mkv"];
@@ -326,12 +377,11 @@ fn savings_and_held_files() {
             let a = app(&mut h);
             let at = a.view.iter().position(|v| a.rows[*v].id == ids[0]).unwrap();
             a.pick(at, false, false);
-            h.step();
-            h.step();
+            a.show_details(true);
+            (0..8).for_each(|_| h.step());
             assert_eq!(app(&mut h).counts.held, 3);
             h.get_by_label("New file").click();
-            h.step();
-            h.step();
+            (0..8).for_each(|_| h.step());
             let a = app(&mut h);
             assert!(a.film_path(0).ends_with("0 (check this).mkv"));
             shot(&mut h, &format!("{tag}-held-{end}"));
@@ -341,8 +391,7 @@ fn savings_and_held_files() {
             until(&mut h, "kept", |a| a.settled() && a.counts.held == 2);
             assert!(d.path().join("0 new.mkv").exists() && !d.path().join("0 (check this).mkv").exists());
             assert_eq!(app(&mut h).rows[0].conv, Some(Ok(1.0)));
-            h.step();
-            h.step();
+            (0..8).for_each(|_| h.step());
             h.get_by_label("Delete 2 new files…").click();
             h.step();
             h.step();
@@ -361,7 +410,7 @@ fn savings_and_held_files() {
 fn logos_of_companies() {
     use wmr_core::companies::{Company, Logo};
     use wmr_core::titles::Names;
-    for (l, tag) in [(Layout::Compact, "compact"), (Layout::Covers, "covers")] {
+    for (l, tag) in [(Layout::Side, "side"), (Layout::Row, "row")] {
         for (size, end) in [(vec2(1280.0, 800.0), "dark"), (vec2(900.0, 560.0), "small")] {
             let d = tempfile::tempdir().unwrap();
             let names = ["Night Ferry (1987).mkv", "The Glass Orchard (2011).mkv", "Harbour Lights - S01E01.mkv"];
@@ -393,6 +442,7 @@ fn logos_of_companies() {
             let id = a.rows[0].id;
             let at = a.view.iter().position(|v| a.rows[*v].id == id).unwrap();
             a.pick(at, false, false);
+            a.show_details(true);
             let shown = |h: &H| h.query_all_by_label("The logo of Harbor TV").count();
             let start = std::time::Instant::now();
             while (shown(&h) == 0 || h.query_all_by_label("The logo of Lantern Works").count() == 0) && start.elapsed().as_secs() < 20 {
@@ -401,7 +451,7 @@ fn logos_of_companies() {
             }
             h.step();
             // One company, once in the details. The title row has it too.
-            assert_eq!(shown(&h), if l == Layout::Covers { 2 } else { 1 }, "{tag} {end}");
+            assert_eq!(shown(&h), 1, "{tag} {end}");
             assert!(h.query_by_label("Paper Boat").is_some());
             shot(&mut h, &format!("{tag}-logos-{end}"));
             app(&mut h).st.logos = false;
@@ -482,14 +532,16 @@ fn a_renamed_file_is_shown_by_its_new_name() {
         let id = a.rows[i].id;
         a.sel = [id].into();
         a.cursor = Some(id);
-        h.step();
-        h.step();
+        a.show_details(true);
+        (0..8).for_each(|_| h.step());
         if let Ok(o) = std::env::var("WMR_PICTURES") {
             h.render().unwrap().save(format!("{o}/lacks-{l:?}.png")).unwrap();
         }
         std::fs::remove_dir_all(&block).unwrap();
+        shot(&mut h, &format!("lacks-{l:?}"));
         h.get_by_label("Save the info again").click();
         h.step();
+        shot(&mut h, &format!("lacks-after-{l:?}"));
         until(&mut h, "saved", |a| a.rows[i].lacks.is_none());
         assert!(block.is_file() && app(&mut h).problems.is_empty());
     }
@@ -504,6 +556,8 @@ fn names_are_changed_from_the_format_menu() {
         app(&mut h).sel = [id].into();
         app(&mut h).cursor = Some(id);
         h.step();
+        h.get_by_label("Change settings").click();
+        (0..6).for_each(|_| h.step());
         h.get_by_label("Format…").click();
         h.step();
         h.step();

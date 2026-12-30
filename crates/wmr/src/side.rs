@@ -8,31 +8,35 @@ use wmr_core::job;
 use wmr_core::model::Kind;
 use wmr_core::vet;
 use wmr_ui::theme::{Colors, Icon, bold, colors, font, icon};
-use wmr_ui::widgets::{edit, named, badge, callout, cut, icon_button, note, primary, segmented};
+use wmr_ui::widgets::{edit, named, badge, cut, icon_button, note, primary, segmented};
 
 use crate::app::{App, Stand, Tab};
-use crate::table::text;
 use crate::work::Lane;
 
-/// What is open in the details under a line of the list.
+/// What is open in the details of a file.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Part {
     Play,
+    /// The title is written into.
     Fields,
+    /// The number is.
+    Number,
     Search,
     Orders,
 }
 
+/// A heading between the parts of the panel.
 fn head(ui: &mut Ui, s: &str) {
-    ui.add_space(4.0);
-    ui.label(RichText::new(s).font(bold(12.0)));
+    ui.add_space(8.0);
+    ui.label(RichText::new(s.to_uppercase()).size(10.5).color(colors(ui).faint));
 }
 
-/// Narrower than the one in the preferences.
+/// A name at the left and what it is at the right.
 fn line<R>(ui: &mut Ui, label: &str, k: &Colors, add: impl FnOnce(&mut Ui) -> R) -> R {
     ui.horizontal(|ui| {
-        ui.allocate_ui_with_layout(vec2(62.0, 24.0), Layout::left_to_right(Align::Center), |ui| {
-            ui.set_min_width(62.0);
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.allocate_ui_with_layout(vec2(84.0, 24.0), Layout::left_to_right(Align::Center), |ui| {
+            ui.set_min_width(84.0);
             ui.label(RichText::new(label).size(12.0).color(k.dim));
         });
         add(ui)
@@ -41,7 +45,7 @@ fn line<R>(ui: &mut Ui, label: &str, k: &Colors, add: impl FnOnce(&mut Ui) -> R)
 }
 
 impl App {
-    /// All that can be seen and changed about a file, in the panel at the right.
+    /// Issues and details of the file at hand, in the panel at the right.
     pub fn side(&mut self, ui: &mut Ui) {
         let k = colors(ui);
         // What is in it doesn't say how wide the panel is.
@@ -50,36 +54,218 @@ impl App {
         let mut ui = ui.new_child(egui::UiBuilder::new().id_salt("side").max_rect(all));
         ui.set_clip_rect(all.expand2(vec2(6.0, 0.0)).intersect(ui.clip_rect()));
         let ui = &mut ui;
-        let now = self.current();
-        ui.horizontal(|ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let Some(i) = self.current() else {
+            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                 self.groups.more &= !icon_button(ui, Icon::Cross, "Close").clicked();
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    let many = self.sel.len();
-                    let s = if many > 1 { format!("{many} files, {}", wmr_panes::network::size(self.weight())) } else { now.map_or("Nothing selected".into(), |i| self.rows[i].name.clone()) };
-                    cut(ui, RichText::new(&s).font(bold(15.0)).color(k.text)).on_hover_text(s);
+                ui.with_layout(Layout::left_to_right(Align::Min), |ui| note(ui, "Select a file to see its issues and details"));
+            });
+            return;
+        };
+        self.side_head(ui, i, true, &k);
+        ui.separator();
+        ScrollArea::vertical().id_salt(("side", self.tab as u8)).auto_shrink([false, false]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 5.0;
+            self.side_issues(ui, i, &k);
+            self.side_rest(ui, i, &k);
+            ui.add_space(10.0);
+        });
+    }
+
+    /// The same under a line of the list, side by side where there is room.
+    pub fn details_wide(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
+        ui.spacing_mut().item_spacing.y = 5.0;
+        self.side_head(ui, i, false, k);
+        let wide = ui.available_width();
+        if wide < 720.0 {
+            self.side_issues(ui, i, k);
+            return self.side_rest(ui, i, k);
+        }
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 20.0;
+            let left = ((wide - 20.0) * 0.5).min(560.0);
+            for n in 0..2 {
+                ui.allocate_ui_with_layout(vec2(left, 0.0), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(left);
+                    if n == 0 { self.side_issues(ui, i, k) } else { self.side_rest(ui, i, k) }
+                });
+            }
+        });
+    }
+
+    /// What it is: its poster, its new name and its current one.
+    fn side_head(&mut self, ui: &mut Ui, i: usize, panel: bool, k: &Colors) {
+        let whole = self.groups.on_title.is_some() && self.groups.on_title == self.cursor && self.sel.len() > 1;
+        let many = self.sel.len();
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            if panel {
+                let square = matches!(self.rows[i].item.info.kind, Kind::Music | Kind::Audiobook);
+                let (r, _) = ui.allocate_exact_size(vec2(44.0, if square { 44.0 } else { 66.0 }), egui::Sense::hover());
+                self.cover(ui, r, i);
+            }
+            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                if icon_button(ui, Icon::Cross, "Close").on_hover_text("D").clicked() {
+                    self.show_details(false);
+                }
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    let r = &self.rows[i];
+                    let (a, b) = if whole {
+                        (crate::table::title_of(r).to_owned(), format!("{}, {}", crate::bars::files(many), wmr_panes::network::size(self.weight())))
+                    } else if self.listed() != Tab::Rename {
+                        (r.item.name(), wmr_panes::network::size(r.item.size))
+                    } else {
+                        (if r.shown.is_empty() { "No new name yet".to_owned() } else { crate::groups::last(&r.shown).to_owned() }, r.name.clone())
+                    };
+                    ui.add(egui::Label::new(RichText::new(&a).font(bold(13.5)).color(k.text)).wrap());
+                    ui.add(egui::Label::new(RichText::new(&b).font(egui::FontId::monospace(11.0)).color(k.dim)).wrap());
+                    if !whole && many > 1 {
+                        note(ui, &format!("{many} files are highlighted. Changes to the title, year and season apply to all of them."));
+                    }
                 });
             });
         });
-        ui.add_space(6.0);
-        let Some(i) = now else {
-            note(ui, "Select a title or a file to see and change what it is");
-            return;
-        };
-        ScrollArea::vertical().id_salt("side").auto_shrink([false, false]).show(ui, |ui| {
-            self.side_says(ui, i, &k);
-            if matches!(self.tab, Tab::Subtitles | Tab::Chapters) {
-                return self.side_job(ui, i, &k);
+    }
+
+    /// The film where it plays, and what is wrong or not sure.
+    fn side_issues(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
+        if self.film_in_list(i) {
+            self.film_in_sight(ui, i);
+        }
+        match self.tab {
+            Tab::Convert => return self.side_held(ui, i, k),
+            Tab::Subtitles | Tab::Chapters => return self.side_job(ui, i, k),
+            _ => {}
+        }
+        self.fixed_card(ui, i);
+        match self.issue(i) {
+            Some(q) => {
+                head(ui, "Issues (1)");
+                self.issue_card(ui, i, &q);
+                // All that was odd about it, where there is more than one thing.
+                for d in self.rows[i].doubts.iter().skip(1).take(6).filter(|_| q.what == crate::issues::What::Odd) {
+                    note(ui, &if d.value.is_empty() { d.what.clone() } else { format!("{}: {}", d.what, d.value) });
+                }
             }
-            self.side_fields(ui, i, &k);
-            ui.add_space(8.0);
-            self.side_found(ui, i, &k);
-            ui.add_space(8.0);
-            self.side_orders(ui, i, &k);
-            if self.sel.len() > 1 && self.has_orders(i) {
-                self.side_gives(ui, &k);
+            None => {
+                head(ui, "Issues");
+                note(ui, &match self.rows[i].stand() {
+                    Stand::Done | Stand::Right | Stand::Left | Stand::Looking => format!("{}.", self.rows[i].says().trim_end_matches('.')),
+                    _ => "No issues found.".to_owned(),
+                });
+            }
+        }
+        self.side_makers(ui, i);
+    }
+
+    /// What it was matched with, what is used in the name, and everything else that can be changed.
+    fn side_rest(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
+        let now = self.part(i);
+        let film = self.is_film(i);
+        let mut go = None;
+        if self.listed() != Tab::Rename {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if film && !self.film_in_list(i) && ui.button("Play").clicked() {
+                    self.play_in_list();
+                } else if self.film_in_list(i) && ui.button("Close the player").clicked() {
+                    self.close_film();
+                }
+                if self.tab == Tab::Convert && ui.add_enabled(!self.held_up(), egui::Button::new("Extract tracks…")).clicked() {
+                    self.look_inside(false);
+                }
+            });
+            return;
+        }
+        head(ui, "Match");
+        let item = self.rows[i].item.clone();
+        let kind = item.info.kind.label();
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if film {
+                    let on = self.film_in_list(i);
+                    if ui.button(if on { "Close the player" } else { "Play" }).clicked() {
+                        if on { self.close_film() } else { self.play_in_list() }
+                    }
+                } else if !wmr_core::netfs::is_remote(&item.path) && ui.button("Open file").on_hover_text("In the program your computer uses for it").clicked() {
+                    crate::app::open(&item.path);
+                }
+                let on = now == Some(Part::Search);
+                if ui.add(egui::Button::new(if item.found.is_some() { "Change match" } else { "Find a match" }).selected(on)).clicked() {
+                    go = Some((Part::Search, !on));
+                }
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    let (a, b) = match &item.found {
+                        Some(f) => (crate::issues::titled(f), format!("{kind} · found on {}", f.source.label())),
+                        None => ("Not matched".to_owned(), format!("{kind} · read from the file name")),
+                    };
+                    cut(ui, RichText::new(&a).font(bold(12.5)).color(k.text)).on_hover_text(&a);
+                    cut(ui, RichText::new(&b).size(12.0).color(k.dim)).on_hover_text(&b);
+                });
+            });
+        });
+        if now == Some(Part::Search) {
+            self.side_found(ui, i, k);
+        } else if let Some(f) = &item.found && ui.available_width() > 300.0 {
+            self.story(ui, f);
+        }
+        head(ui, "Details used in the name");
+        self.side_fields(ui, i, k);
+        if self.has_orders(i) {
+            let f = item.found.as_ref().map(job::show_key).unwrap_or_default();
+            let n = self.numbering.get(&f).cloned().unwrap_or_default();
+            let name = self.orders.get(&f).and_then(|o| o.iter().find(|o| o.key == n.to).or(o.first())).map_or(String::new(), |o| o.label.clone());
+            let on = now == Some(Part::Orders);
+            line(ui, "Numbering", k, |ui| {
+                if ui.add(egui::Button::new(format!("{name}…")).selected(on).truncate()).on_hover_text("The order of the episodes: as aired, on DVD, or as shown in another country").clicked() {
+                    go = Some((Part::Orders, !on));
+                }
+            });
+            if on {
+                self.side_orders(ui, i, k);
+                if self.sel.len() > 1 {
+                    self.side_gives(ui, k);
+                }
+            }
+        }
+        head(ui, "More");
+        self.side_more(ui, i, k);
+        if let Some(Ok(to)) = &self.rows[i].to && let Some(d) = to.parent() {
+            head(ui, "Destination");
+            let s = d.display().to_string();
+            ui.add(egui::Label::new(RichText::new(s).font(egui::FontId::monospace(11.0)).color(k.dim)).wrap());
+        }
+        if !self.rows[i].shown.is_empty() && self.rows[i].stand() != Stand::Right {
+            egui::CollapsingHeader::new("How the new name is made").id_salt("pieces").show(ui, |ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 118.0), egui::Sense::hover());
+                self.names(ui, r, i, k);
+            });
+        }
+        if let Some((p, on)) = go {
+            if on { self.open_part(p) } else { self.groups.part = None }
+        }
+    }
+
+    /// Names in other languages, what is inside, and its symbols.
+    fn side_more(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            if self.sel.len() == 1 {
+                let n = App::count_names(&self.rows[i].item);
+                let text = if n == 0 { "Titles in other languages…".to_owned() } else { format!("Titles in other languages… ({n})") };
+                if ui.button(text).on_hover_text("Also what each service calls it, and networks and studios with their logos").clicked() {
+                    self.open_names(i);
+                }
+            }
+            if ui.add_enabled(!self.held_up(), egui::Button::new("Extract tracks…")).on_hover_text("Subtitles, chapters, covers, fonts, sound tracks and tags that are inside, saved as files").clicked() {
+                self.look_inside(false);
+            }
+            if self.rows[i].stand() == Stand::Done && self.st.metadata != wmr_core::metadata::Mode::None && self.rows[i].lacks.is_none() && ui.add_enabled(!self.is_busy(Lane::Other), egui::Button::new("Save info again")).clicked() {
+                self.info_again(i);
             }
         });
+        self.side_chars(ui, i, k);
     }
 
     fn part(&self, i: usize) -> Option<Part> {
@@ -89,15 +275,13 @@ impl App {
     /// Opens something in the details of the current file.
     pub fn open_part(&mut self, p: Part) {
         let Some(i) = self.current() else { return };
+        self.show_details(true);
         self.groups.part = Some((self.rows[i].id, p));
-        // The panel has the same fields: one of them is enough.
-        self.groups.more &= p == Part::Play;
         use crate::splice::Go;
         // What is meant is written into at once.
-        let one = self.groups.is_line() && self.rows[i].item.info.kind.is_series();
-        self.focus_title = p == Part::Fields && !one;
+        self.focus_title = p == Part::Fields;
         self.splice.go = match p {
-            Part::Fields if one => Some(Go::Number),
+            Part::Number => Some(Go::Number),
             Part::Search => Some(Go::Search),
             _ => None,
         };
@@ -110,9 +294,17 @@ impl App {
         if !self.film_in_list(i) {
             self.open_part(Part::Play);
         }
+        self.show_details(true);
         let path = self.film_path(i);
         self.preview.aim(&path, self.is_film(i));
         self.preview.toggle();
+        self.groups.show_film = true;
+    }
+
+    fn close_film(&mut self) {
+        self.preview.stop();
+        self.preview.show_words(None);
+        (self.groups.part, self.see_new, self.watch) = (None, None, None);
     }
 
     pub fn film_in_list(&self, i: usize) -> bool {
@@ -120,139 +312,11 @@ impl App {
         self.part(i) == Some(Part::Play) || self.see_new == Some(id) || self.watch.as_ref().is_some_and(|w| w.id == id)
     }
 
-    /// Under a line of the list: what comes of it, and what can be done.
-    pub fn detail(&mut self, ui: &mut Ui, i: usize, whole: bool) {
-        let k = colors(ui);
-        let names = matches!(self.tab, Tab::Rename | Tab::Convert);
-        let r = &self.rows[i];
-        let info = &r.item.info;
-        let (series, found) = (info.kind.is_series(), r.item.found.clone());
-        if names && whole {
-            if let Some(f) = &found {
-                self.story(ui, f);
-            }
-        } else if self.tab == Tab::Rename {
-            // A title of one file has its new name on its own line already.
-            let told = self.groups.is_single() && (self.groups.asks_now() || matches!(r.stand(), Stand::Ready | Stand::Read | Stand::Done));
-            let new = if r.shown.is_empty() { "No name yet".to_owned() } else { crate::groups::last(&r.shown).to_owned() };
-            let g = text(ui, &new, bold(17.0), if r.shown.is_empty() { k.dim } else { k.text }, ui.available_width());
-            if !told {
-                ui.add(egui::Label::new(g)).on_hover_text(&new);
-            }
-            let mut facts = vec![info.kind.label().to_owned(), wmr_panes::network::size(r.item.size)];
-            facts.extend(found.as_ref().map(|f| format!("found on {}", f.source.label())));
-            if let Some(Ok(t)) = &r.to && let Some(d) = t.parent() {
-                facts.push(format!("in {}", d.display()));
-            }
-            let facts = facts.join(" · ");
-            cut(ui, RichText::new(&facts).size(13.0).color(k.dim)).on_hover_text(facts);
-        }
-        ui.add_space(2.0);
-        if self.groups.asks_now() {
-            self.side_makers(ui, i);
-        } else {
-            self.side_says(ui, i, &k);
-        }
-        let now = self.part(i);
-        let video = self.is_film(i);
-        ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            let mut all = Vec::new();
-            if video {
-                all.push((Part::Play, "Play".to_owned()));
-            }
-            if names {
-                all.push((Part::Fields, if series && !whole { "Change number" } else { "Change title" }.to_owned()));
-                all.push((Part::Search, format!("Wrong {}?", crate::groups::noun(self.rows[i].item.info.kind, whole))));
-                if self.has_orders(i) {
-                    all.push((Part::Orders, "Episode order".to_owned()));
-                }
-            }
-            for (p, name) in all {
-                let on = now == Some(p) || (p == Part::Play && self.film_in_list(i));
-                let b = egui::Button::new(RichText::new(name).size(13.0).color(if on { k.accent_text } else { k.text })).fill(k.line).stroke(egui::Stroke::NONE).corner_radius(6).min_size(vec2(0.0, 30.0)).selected(false);
-                if !ui.add(b).clicked() {
-                    continue;
-                }
-                if on {
-                    self.groups.part = None;
-                    if p == Part::Play {
-                        (self.see_new, self.watch) = (None, None);
-                    }
-                } else if p == Part::Play {
-                    self.play_in_list();
-                } else {
-                    self.open_part(p);
-                }
-            }
-            if !video && !wmr_core::netfs::is_remote(&self.rows[i].item.path) && !whole && crate::groups::link(ui, "Open file", false).on_hover_text("In the program your computer uses for it").clicked() {
-                crate::app::open(&self.rows[i].item.path);
-            }
-            if crate::groups::link(ui, "All details", self.groups.more).on_hover_text("Everything about it at the right: names in other languages, symbols, parts to extract").clicked() {
-                self.groups.more = !self.groups.more;
-                self.groups.part = self.groups.part.filter(|p| p.1 == Part::Play);
-                self.follow = true;
-            }
-        });
-        let wide = ui.available_width();
-        let film = self.film_in_list(i);
-        // What is chosen for a film stands beside it, or its buttons would be out of sight.
-        if film && !names && wide >= 700.0 {
-            ui.add_space(6.0);
-            let left = (wide * 0.5).min(520.0);
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 14.0;
-                ui.allocate_ui_with_layout(vec2(left, 0.0), Layout::top_down(Align::Min), |ui| {
-                    ui.set_width(left);
-                    self.watched_job(ui, i, &k);
-                });
-                let w = ui.available_width().clamp(120.0, 560.0);
-                ui.allocate_ui_with_layout(vec2(w, 0.0), Layout::top_down(Align::Min), |ui| self.film_in_sight(ui, i));
-            });
-            return;
-        }
-        if film {
-            ui.add_space(4.0);
-            ui.allocate_ui(vec2(wide.min(560.0), 0.0), |ui| self.film_in_sight(ui, i));
-        }
-        let within = |ui: &mut Ui, w: f32, add: &mut dyn FnMut(&mut Ui)| {
-            ui.add_space(6.0);
-            ui.scope(|ui| {
-                ui.set_max_width(w.min(wide));
-                add(ui);
-            });
-        };
-        if !names {
-            return within(ui, 720.0, &mut |ui| self.watched_job(ui, i, &k));
-        }
-        match now {
-            Some(Part::Fields) => within(ui, 460.0, &mut |ui| self.side_fields(ui, i, &k)),
-            Some(Part::Search) => within(ui, 760.0, &mut |ui| self.side_found(ui, i, &k)),
-            Some(Part::Orders) => within(ui, 520.0, &mut |ui| {
-                self.side_orders(ui, i, &k);
-                if self.sel.len() > 1 {
-                    self.side_gives(ui, &k);
-                }
-            }),
-            _ => {}
-        }
-    }
-
     fn film_in_sight(&mut self, ui: &mut Ui, i: usize) {
         let r = ui.scope(|ui| self.side_film(ui, i)).response.rect;
         if std::mem::take(&mut self.groups.show_film) {
             ui.scroll_to_rect(r, None);
         }
-    }
-
-    /// The subtitles or chapters of a file. A film that is started there comes into sight.
-    fn watched_job(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
-        let key = |a: &App| a.watch.as_ref().map(|w| w.key.clone());
-        let before = key(self);
-        self.side_job(ui, i, k);
-        let now = key(self);
-        self.groups.show_film |= now.is_some() && now != before;
     }
 
     fn is_film(&self, i: usize) -> bool {
@@ -271,29 +335,15 @@ impl App {
         self.preview_asks(id, asks);
     }
 
-    /// What is in the way, when something is.
-    pub fn side_says(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
-        if self.tab == Tab::Convert {
-            self.side_held(ui, i, k);
+    /// Saves what goes with a renamed file once more.
+    pub fn info_again(&mut self, i: usize) {
+        if self.is_busy(Lane::Other) {
+            return;
         }
-        let r = &self.rows[i];
-        if r.lacks.is_some() || !matches!(r.stand(), Stand::Ready | Stand::Right | Stand::Done | Stand::Read | Stand::Doubt) {
-            let (_, c) = crate::table::mark(r, k);
-            let says = r.says();
-            let again = r.lacks.is_some() && r.stand() == Stand::Done && self.st.metadata != wmr_core::metadata::Mode::None;
-            let mut hit = false;
-            callout(ui, c, |ui| {
-                note(ui, &says);
-                hit = again && ui.button("Save the info again").clicked();
-            });
-            if hit && !self.is_busy(Lane::Other) {
-                let (id, it) = (self.rows[i].id, self.rows[i].item.clone());
-                let orders = it.found.as_ref().and_then(|f| self.orders.get(&job::show_key(f))).cloned().unwrap_or_default();
-                self.start(Lane::Other);
-                self.work.details_again(id, it, self.st.clone(), orders);
-            }
-        }
-        self.side_makers(ui, i);
+        let (id, it) = (self.rows[i].id, self.rows[i].item.clone());
+        let orders = it.found.as_ref().and_then(|f| self.orders.get(&job::show_key(f))).cloned().unwrap_or_default();
+        self.start(Lane::Other);
+        self.work.details_again(id, it, self.st.clone(), orders);
     }
 
     pub fn side_job(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
@@ -324,27 +374,10 @@ impl App {
 
     pub fn side_fields(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
         let many = self.sel.len();
-        if many > 1 {
-            note(ui, &format!("{many} files are selected: the title, year and season are changed for all of them."));
-        }
-        if !self.rows[i].doubts.is_empty() && !self.rows[i].allowed {
-            self.side_doubts(ui, i, k);
-        }
         self.fill_form(i);
-        let info = &self.rows[i].item.info;
-        let series = info.kind.is_series();
-        let mut kind = info.kind;
-        line(ui, "Kind", k, |ui| {
-            let r = egui::ComboBox::from_id_salt("kind").width(150.0).selected_text(kind.label()).show_ui(ui, |ui| {
-                for x in Kind::ALL {
-                    ui.selectable_value(&mut kind, x, x.label());
-                }
-            });
-            named(&r.response, "Kind");
-        });
-        if kind != info.kind {
-            return self.set_kind(kind);
-        }
+        let was = self.rows[i].item.info.kind;
+        let series = was.is_series();
+        let mut kind = was;
         let mut hit = [false; 5];
         let focus = std::mem::take(&mut self.focus_title);
         let number = self.splice.go.take_if(|g| *g == crate::splice::Go::Number).is_some();
@@ -357,34 +390,29 @@ impl App {
             }
             hit[0] = r.changed();
         });
-        line(ui, if series { "Season" } else { "Year" }, k, |ui| {
-            // A narrow panel still shows all four digits of the year.
-            let tight = series && ui.available_width() < 235.0;
-            if tight {
-                ui.spacing_mut().item_spacing.x = 4.0;
-            }
-            if series {
-                let r = ui.add(edit(&mut f.season).margin(egui::Margin::symmetric(6, 2)).desired_width(if tight { 24.0 } else { 34.0 }));
-                named(&r, "Season");
-                hit[2] = r.changed();
-                ui.add_enabled_ui(many == 1, |ui| {
-                    ui.colored_label(k.dim, if tight { "Ep." } else { "Episode" });
-                    let r = ui.add(edit(&mut f.episode).margin(egui::Margin::symmetric(6, 2)).desired_width(if tight { 32.0 } else { 44.0 })).on_hover_text("5, or 5-6 for two in one file");
-                    named(&r, "Episode");
-                    if number {
-                        r.request_focus();
-                    }
-                    hit[3] = r.changed();
-                });
-                ui.colored_label(k.dim, "Year");
-            }
-            let r = ui.add(edit(&mut f.year).margin(egui::Margin::symmetric(6, 2)).desired_width(44.0));
+        line(ui, "Year", k, |ui| {
+            let r = ui.add(edit(&mut f.year).desired_width(f32::INFINITY));
             named(&r, "Year");
             hit[1] = r.changed();
         });
+        if series {
+            line(ui, "Season", k, |ui| {
+                let r = ui.add(edit(&mut f.season).desired_width(f32::INFINITY));
+                named(&r, "Season");
+                hit[2] = r.changed();
+            });
+        }
         if series && many == 1 {
             line(ui, "Episode", k, |ui| {
-                let r = ui.add(edit(&mut f.name).hint_text("Its title").desired_width(f32::INFINITY));
+                let r = ui.add(edit(&mut f.episode).desired_width(f32::INFINITY)).on_hover_text("5, or 5-6 for two in one file");
+                named(&r, "Episode");
+                if number {
+                    r.request_focus();
+                }
+                hit[3] = r.changed();
+            });
+            line(ui, "Episode title", k, |ui| {
+                let r = ui.add(edit(&mut f.name).desired_width(f32::INFINITY));
                 named(&r, "Episode's title");
                 hit[4] = r.changed();
             });
@@ -398,7 +426,8 @@ impl App {
             let (title, year, season, name) = (f.title.trim().to_owned(), f.year.trim().parse().ok(), f.season.trim().parse().ok(), f.name.trim().to_owned());
             let ids = self.sel.clone();
             for r in self.rows.iter_mut().filter(|r| ids.contains(&r.id)) {
-                r.why = None;
+                // What a person typed is no guess.
+                (r.why, r.ok) = (None, true);
                 let it = r.edit();
                 it.problem.clear();
                 for n in [&mut it.info, &mut it.read] {
@@ -423,65 +452,17 @@ impl App {
             }
             self.plan();
         }
-        line(ui, "", k, |ui| {
-            if many == 1 {
-                let n = App::count_names(&self.rows[i].item);
-                let text = if n == 0 { "Names…".to_owned() } else { format!("Names… ({n})") };
-                if ui.button(text).on_hover_text("In other languages, at each service, and other names").clicked() {
-                    self.open_names(i);
-                }
-            }
-            if ui.add_enabled(!self.held_up(), egui::Button::new("Copy parts out…")).on_hover_text("Subtitles, chapters, covers, fonts, sound tracks and tags that are inside, saved as files").clicked() {
-                self.look_inside(false);
-            }
-        });
-        self.side_chars(ui, i, k);
-    }
-
-    pub fn side_doubts(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
-        let r = &self.rows[i];
-        let mut go = None;
-        callout(ui, k.warn, |ui| {
-            ui.label(RichText::new(format!("{} sent odd data", r.doubts[0].source)).font(bold(12.0)));
-            for d in r.doubts.iter().take(6) {
-                note(ui, &d.what);
-                if !d.value.is_empty() {
-                    cut(ui, RichText::new(&d.value).monospace().size(12.0).color(k.faint));
-                }
-            }
-            if r.doubts.len() > 6 {
-                note(ui, &format!("and {} more", r.doubts.len() - 6));
-            }
-            ui.horizontal(|ui| {
-                if ui.button("Use it anyway").on_hover_text("For all files of this title. Names are still made safe").clicked() {
-                    go = Some(true);
-                }
-                if ui.button("Go by the old name").clicked() {
-                    go = Some(false);
+        line(ui, "Type", k, |ui| {
+            let r = egui::ComboBox::from_id_salt("kind").width(150.0).selected_text(kind.label()).show_ui(ui, |ui| {
+                for x in Kind::ALL {
+                    ui.selectable_value(&mut kind, x, x.label());
                 }
             });
+            named(&r.response, "Type");
         });
-        if let Some(anyway) = go {
-            self.settle_odd(i, anyway);
+        if kind != was {
+            self.set_kind(kind);
         }
-    }
-
-    /// Uses what looked odd, or goes back to the old name, for all files of that title.
-    pub fn settle_odd(&mut self, i: usize, anyway: bool) {
-        let r = &self.rows[i];
-        let key = r.item.found.as_ref().map(job::show_key);
-        for r in self.rows.iter_mut().filter(|r| r.item.found.as_ref().map(job::show_key) == key && !r.doubts.is_empty()) {
-            if anyway {
-                r.allowed = true;
-            } else {
-                r.doubts = Default::default();
-                let it = r.edit();
-                it.info = it.read.clone();
-                (it.found, it.ep) = (None, None);
-            }
-        }
-        self.form.of = None;
-        self.plan();
     }
 
     fn side_chars(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
@@ -494,7 +475,7 @@ impl App {
         let mut hit = false;
         line(ui, "Symbols", k, |ui| {
             let all = [
-                (None, "As all", "What is chosen for all files"),
+                (None, "Default", "What is chosen for all files"),
                 (Some(Way::Plain), "Plain", Way::Plain.about()),
                 (Some(Way::LookAlike), "Look-alike", Way::LookAlike.about()),
                 (Some(Way::Keep), "Keep", Way::Keep.about()),
@@ -536,7 +517,7 @@ impl App {
         let Some(orders) = self.orders.get(&key).cloned().filter(|o| !o.is_empty()) else { return };
         let mut n = self.numbering.get(&key).cloned().unwrap_or_default();
         let before = n.clone();
-        head(ui, "Episode order");
+        head(ui, "Order of the episodes");
         let ep = self.rows[i].item.ep.as_ref().map(|e| e.id.clone());
         let w = ui.available_width();
         // Where there is little room the names of the orders come first.
@@ -563,10 +544,10 @@ impl App {
                 let resp = ui.interact(egui::Rect::from_center_size(at, vec2(30.0, 20.0)), ui.scope_id().with(("order", what, &o.key)), egui::Sense::click());
                 let on = o.key == *now;
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, format!("{what}: {name}")));
-                let edge = if on || resp.hovered() || resp.has_focus() { k.accent_text } else { k.faint };
+                let edge = if on || resp.hovered() || resp.has_focus() { k.accent } else { k.faint };
                 ui.painter().circle_stroke(at, 5.5, egui::Stroke::new(1.2, edge));
                 if on {
-                    ui.painter().circle_filled(at, 3.0, k.accent_text);
+                    ui.painter().circle_filled(at, 3.0, k.accent);
                 }
                 let tip = if what == "Files use" { "The order your files are numbered in now" } else { "The order the new names follow" };
                 if resp.on_hover_text(tip).clicked() {
@@ -605,12 +586,7 @@ impl App {
 
     pub fn side_found(&mut self, ui: &mut Ui, i: usize, _: &Colors) {
         self.fill_form(i);
-        // It is large in the list, unless it came without a search.
-        if !self.is_listed(i) {
-            self.chosen_card(ui, i);
-        }
-        head(ui, "Wrong title? Search again");
-        let free = !self.is_busy(Lane::Other) && !self.is_busy(Lane::Match) && !self.held_up();
+                let free = !self.is_busy(Lane::Other) && !self.is_busy(Lane::Match) && !self.held_up();
         ui.horizontal(|ui| {
             let r = ui.add(edit(&mut self.form.search).hint_text("Title").desired_width(ui.available_width() - 66.0));
             if self.splice.go.take_if(|g| *g == crate::splice::Go::Search).is_some() {
@@ -631,19 +607,25 @@ impl App {
     }
 
     /// Takes a title for a file, and for all of the same show or all that are selected.
-    pub fn choose(&mut self, i: usize, mut f: wmr_core::lookup::Found) {
+    pub fn choose(&mut self, i: usize, f: wmr_core::lookup::Found) {
+        self.choose_for(i, f, None);
+    }
+
+    /// The same, for just these files where they are named.
+    pub fn choose_for(&mut self, i: usize, mut f: wmr_core::lookup::Found, only: Option<&[crate::work::Id]>) {
         let r = &self.rows[i];
         Arc::make_mut(&mut f.names).services = wmr_core::titles::services(&r.cands, &f);
         // For every file of that show, not only the one in sight; or for just those that are selected.
         let key = job::lookup_key(&r.item.read);
         let many = self.sel.len() > 1;
-        let list: Vec<_> = self
-            .rows
-            .iter()
-            .filter(|x| if many { self.sel.contains(&x.id) } else { x.id == r.id || (f.kind.is_series() && job::lookup_key(&x.item.read) == key) })
-            .map(|x| (x.id, x.item.clone()))
-            .collect();
+        let fits = |x: &crate::app::Row| match only {
+            Some(ids) => ids.contains(&x.id),
+            None if many => self.sel.contains(&x.id),
+            None => x.id == r.id || (f.kind.is_series() && job::lookup_key(&x.item.read) == key),
+        };
+        let list: Vec<_> = self.rows.iter().filter(|x| fits(x)).map(|x| (x.id, x.item.clone())).collect();
         let n = self.numbering.get(&job::show_key(&f)).cloned().unwrap_or_default();
+        self.groups.part = None;
         self.start(Lane::Other);
         self.work.choose(list, f, self.st.clone(), n);
     }
@@ -670,7 +652,7 @@ impl App {
             };
             put(2.0, &old, mono.clone(), k.dim, 46.0);
             icon(ui.painter(), egui::Rect::from_center_size(b.left_center() + vec2(56.0, 0.0), vec2(9.0, 9.0)), Icon::To, k.faint);
-            put(68.0, &new, mono, k.accent_text, 56.0);
+            put(68.0, &new, mono, k.accent, 56.0);
             put(122.0, &name, font(12.0), k.text, w - 124.0);
         }
         ui.spacing_mut().item_spacing.y = 4.0;
@@ -685,7 +667,7 @@ impl App {
         if r.sets.is_empty() {
             note(ui, match &r.set_note {
                 Some(Err(e)) => e,
-                _ => "Press “Search first” to see what this file has, what lies beside it, and what is online.",
+                _ => "Click “Search first” to see what this file has, what lies beside it, and what is online.",
             });
             return;
         }

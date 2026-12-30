@@ -121,7 +121,7 @@ fn steps(p: &Painter, r: Rect, k: &Colors) {
             _ => {
                 let b = Rect::from_center_size(pos2(x, y), vec2(78.0, 32.0));
                 p.rect_filled(b, 7.0, k.accent);
-                p.text(b.center(), Align2::CENTER_CENTER, "Rename", bold(13.0), Color32::WHITE);
+                p.text(b.center(), Align2::CENTER_CENTER, "Rename", bold(13.0), k.on_accent);
             }
         }
         centered(p, x, r.bottom() - 18.0, &format!("{}. {t}", n + 1), k.text);
@@ -186,7 +186,7 @@ fn subtitles(p: &Painter, r: Rect, _: &Colors) {
     p.rect_filled(Rect::from_center_size(pos2(x, b.top() + 21.0), vec2(22.0, 10.0)), 2.0, c(0xc2, 0x4d, 0x3f));
     let t = Rect::from_center_size(pos2(b.center().x, b.bottom() - 22.0), vec2(230.0, 26.0));
     p.rect_filled(t, 4.0, Color32::from_black_alpha(190));
-    p.text(t.center(), Align2::CENTER_CENTER, "The tide won't wait for us.", bold(14.0), Color32::WHITE);
+    p.text(t.center(), Align2::CENTER_CENTER, "The tide won't wait for us.", bold(14.0), egui::Color32::WHITE);
 }
 
 fn chapters(p: &Painter, r: Rect, k: &Colors) {
@@ -197,7 +197,7 @@ fn chapters(p: &Painter, r: Rect, k: &Colors) {
         p.rect_filled(b, 4.0, if on { k.accent } else { k.edge });
         centered(p, b.center().x, y + 24.0, t, k.dim);
         if on {
-            p.text(pos2(b.center().x, y - 22.0), Align2::CENTER_CENTER, "skip", bold(12.0), k.accent_text);
+            p.text(pos2(b.center().x, y - 22.0), Align2::CENTER_CENTER, "skip", bold(12.0), k.accent);
         }
         at += part;
     }
@@ -298,7 +298,7 @@ impl App {
                     ui.add(egui::Label::new(RichText::new(about).size(14.5).color(k.dim)).wrap());
                 }
                 ui.add_space(30.0);
-                let b = egui::Button::new(RichText::new("Choose a folder").font(bold(16.0)).color(Color32::WHITE)).fill(k.accent).stroke(Stroke::NONE).corner_radius(8).min_size(vec2(196.0, 48.0));
+                let b = egui::Button::new(RichText::new("Choose a folder").font(bold(16.0)).color(k.on_accent)).fill(k.accent).stroke(Stroke::NONE).corner_radius(8).min_size(vec2(196.0, 48.0));
                 folder = ui.add_sized(vec2(196.0, 48.0), b).clicked();
                 }));
             });

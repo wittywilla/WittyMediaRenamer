@@ -228,7 +228,7 @@ fn write_row(ui: &Ui, r: Rect, w: &[f32], cells: &[Cell], at: f32) {
 fn head(ui: &mut Ui, w: &[f32], names: &[&str], at: f32) {
     let k = colors(ui);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
-    ui.painter().rect_filled(r, 0.0, k.tile);
+    ui.painter().rect_filled(r, 0.0, k.bg);
     let w = spread(w, r.width() - at);
     write_row(ui, r, &w, &names.iter().map(|n| cell(*n, k.dim)).collect::<Vec<_>>(), at + 8.0);
 }
@@ -242,7 +242,7 @@ fn line(ui: &mut Ui, w: &[f32], on: bool, tick: Option<bool>, name: &str, cells:
         ui.painter().rect_filled(r, 0.0, if on { k.accent.gamma_multiply(0.24) } else { k.hover });
     }
     if resp.has_focus() {
-        ui.painter().rect_stroke(r.shrink(0.5), 0.0, egui::Stroke::new(1.0, k.accent_text), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(r.shrink(0.5), 0.0, egui::Stroke::new(1.0, k.accent), egui::StrokeKind::Inside);
     }
     if let Some(d) = done {
         let mut b = r;
@@ -257,7 +257,7 @@ fn line(ui: &mut Ui, w: &[f32], on: bool, tick: Option<bool>, name: &str, cells:
         let x = ui.interact(b, resp.id.with("on"), Sense::click());
         x.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, t, format!("{name}: on")));
         if x.has_focus() {
-            ui.painter().rect_stroke(b, 3.0, egui::Stroke::new(1.0, k.accent_text), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(b, 3.0, egui::Stroke::new(1.0, k.accent), egui::StrokeKind::Inside);
         }
         icon(ui.painter(), b.shrink(2.5), Icon::Tick(t), if t { k.accent } else { k.faint });
         hit = x.on_hover_text(if t { "On" } else { "Off" }).clicked();
@@ -631,7 +631,7 @@ impl Auto {
         let k = colors(ui);
         self.open();
         let small = ui.available_width() < 800.0;
-        Panel::top("auto-top").frame(Frame::new().fill(k.tile).inner_margin(Margin::symmetric(12, 7))).resizable(false).show(ui, |ui| self.top(ui, small)).mark("auto-top");
+        Panel::top("auto-top").frame(Frame::new().fill(k.bg).inner_margin(Margin::symmetric(12, 7))).resizable(false).show(ui, |ui| self.top(ui, small)).mark("auto-top");
         if let Some(e) = &self.broken {
             CentralPanel::no_frame().frame(Frame::new().fill(k.bg).inner_margin(12)).show(ui, |ui| {
                 callout(ui, k.bad, |ui| {
@@ -643,12 +643,12 @@ impl Auto {
         }
         self.want.only = self.want.only.filter(|_| self.place == Place::Queue);
         if self.has_tools() {
-            Panel::top("auto-tools").frame(Frame::new().fill(k.tile).inner_margin(Margin::symmetric(12, 5))).resizable(false).show(ui, |ui| ui.horizontal(|ui| self.tools(ui))).mark("auto-tools");
+            Panel::top("auto-tools").frame(Frame::new().fill(k.bg).inner_margin(Margin::symmetric(12, 5))).resizable(false).show(ui, |ui| ui.horizontal(|ui| self.tools(ui))).mark("auto-tools");
         }
         if self.has_side() {
             let w = if small { 292.0 } else { 372.0 };
             Panel::right(egui::Id::unique(("auto-side", self.place)))
-                .frame(Frame::new().fill(k.tile).inner_margin(Margin::symmetric(16, 8)))
+                .frame(Frame::new().fill(k.bg).inner_margin(Margin::symmetric(16, 8)))
                 .resizable(true)
                 .default_size(w)
                 .size_range(260.0..=560.0)
@@ -1029,7 +1029,7 @@ impl Auto {
             let j = &a.seen.queue[n];
             let name = name_of(&j.path);
             let (state, done) = match j.state {
-                State::Running | State::Placing => (Cell(format!("{} {}%", j.stage.label(), (j.done * 100.0) as u32), k.accent_text, Some(Icon::Play)), Some(j.done)),
+                State::Running | State::Placing => (Cell(format!("{} {}%", j.stage.label(), (j.done * 100.0) as u32), k.accent, Some(Icon::Play)), Some(j.done)),
                 State::Failed => (Cell("Failed".into(), k.bad, Some(Icon::Cross)), None),
                 State::Waiting if !j.error.is_empty() => (Cell(j.error.clone(), k.warn, Some(Icon::Warn)), None),
                 State::Waiting => (Cell("Waiting".into(), k.dim, Some(Icon::Ring)), None),
@@ -1304,7 +1304,7 @@ impl Auto {
     fn sums(&mut self, ui: &mut Ui) {
         let k = colors(ui);
         let f = self.seen.figures.clone();
-        Frame::new().fill(k.tile).inner_margin(Margin::symmetric(8, 5)).show(ui, |ui| {
+        Frame::new().fill(k.bg).inner_margin(Margin::symmetric(8, 5)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;

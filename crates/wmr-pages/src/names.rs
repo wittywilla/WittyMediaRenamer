@@ -264,7 +264,7 @@ fn kinds(ui: &mut Ui, cx: &mut Cx<'_>) {
         // Text that can be selected would take the click.
         for t in [
             RichText::new(head).size(13.0),
-            RichText::new(name.rsplit('/').next().unwrap_or(&name)).size(12.0).color(k.accent_text),
+            RichText::new(name.rsplit('/').next().unwrap_or(&name)).size(12.0).color(k.accent),
         ] {
             ui.add(egui::Label::new(t).selectable(false).truncate());
         }
@@ -299,7 +299,7 @@ fn odd(ui: &mut Ui, cx: &mut Cx<'_>) {
                 let mut like = c.clone();
                 like.way = way;
                 let t = like.clean(TITLE);
-                let col = if c.way == way { k.accent_text } else { k.dim };
+                let col = if c.way == way { k.accent } else { k.dim };
                 cell(ui, w, |ui| cut(ui, RichText::new(t).size(12.0).color(col)));
             }
         });
@@ -316,7 +316,7 @@ fn odd(ui: &mut Ui, cx: &mut Cx<'_>) {
             let mut t = own.cloned().unwrap_or_default();
             let e = wide(edit(&mut t), 42.0)
                 .char_limit(8)
-                .text_color(k.accent_text)
+                .text_color(k.accent)
                 .hint_text(RichText::new(hint).size(12.0));
             let r = ui.add(e);
             named(&r, &format!("Instead of {o}"));

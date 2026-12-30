@@ -129,10 +129,10 @@ impl App {
                 y += if short { 23.0 } else { 26.0 };
                 let mut at = x;
                 for f in *made {
-                    let g = p.layout_no_wrap((*f).to_owned(), FontId::monospace(11.5), k.accent_text);
+                    let g = p.layout_no_wrap((*f).to_owned(), FontId::monospace(11.5), k.accent);
                     let b = Rect::from_min_size(pos2(at, y), g.size() + vec2(14.0, 6.0));
                     p.rect_filled(b, 4.0, k.accent.gamma_multiply(0.16));
-                    p.galley(b.min + vec2(7.0, 3.0), g, k.accent_text);
+                    p.galley(b.min + vec2(7.0, 3.0), g, k.accent);
                     at = b.right() + 6.0;
                 }
                 let g = p.layout_no_wrap((*more).to_owned(), FontId::proportional(12.5), k.dim);
@@ -146,7 +146,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
             let high = 48.0;
-            let b = egui::Button::new(RichText::new("Choose a folder").font(bold(16.0)).color(Color32::WHITE)).fill(k.accent).stroke(Stroke::NONE).corner_radius(8).min_size(vec2(196.0, high));
+            let b = egui::Button::new(RichText::new("Choose a folder").font(bold(16.0)).color(k.on_accent)).fill(k.accent).stroke(Stroke::NONE).corner_radius(8).min_size(vec2(196.0, high));
             if ui.add(b).on_hover_cursor(CursorIcon::PointingHand).clicked() {
                 self.ask_folder();
             }

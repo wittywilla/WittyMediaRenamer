@@ -208,7 +208,7 @@ const LEFT: f32 = 150.0;
 /// The ground of a window that opens over the page.
 pub fn sheet(ctx: &egui::Context) -> Frame {
     let s = ctx.global_style();
-    let k = if s.visuals.dark_mode { wmr_ui::theme::DARK } else { wmr_ui::theme::LIGHT };
+    let k = wmr_ui::theme::colors_of(&s.visuals);
     Frame::popup(&s).fill(k.bg).stroke(Stroke::new(1.0, k.line)).corner_radius(14).inner_margin(22)
 }
 
@@ -224,7 +224,7 @@ pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 /// A button at the foot of a window. One of them is the `strong` one.
 pub fn big(ui: &mut Ui, text: &str, strong: bool, on: bool) -> Response {
     let k = colors(ui);
-    let c = if !on { k.faint } else if strong { egui::Color32::WHITE } else { k.text };
+    let c = if !on { k.faint } else if strong { k.on_accent } else { k.text };
     let t = RichText::new(text).font(if strong { bold(15.0) } else { font(14.0) }).color(c);
     ui.scope(|ui| {
         ui.spacing_mut().button_padding.x = 16.0;
@@ -306,7 +306,7 @@ fn ends(ui: &mut Ui, label: &str, text: &mut String, now: &str, take: &mut bool,
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         *gone = icon_button(ui, Icon::Cross, &format!("Remove {label}")).clicked();
         let used = text.trim() == now && !now.is_empty();
-        let mut b = egui::Button::new(RichText::new(if used { "In use" } else { "Use" }).color(if used { k.accent_text } else { k.text })).min_size(vec2(62.0, 26.0));
+        let mut b = egui::Button::new(RichText::new(if used { "In use" } else { "Use" }).color(if used { k.accent } else { k.text })).min_size(vec2(62.0, 26.0));
         if used {
             b = b.fill(egui::Color32::TRANSPARENT).stroke(Stroke::NONE);
         }

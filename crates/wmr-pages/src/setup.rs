@@ -1,6 +1,6 @@
 //! The first run: where one watches and what is saved, then the look. The rest is there for who asks for it.
 
-use eframe::egui::{self, Button, Color32, CursorIcon, Id, RichText, ScrollArea, Stroke, Ui, UiBuilder, vec2};
+use eframe::egui::{self, Button, CursorIcon, Id, RichText, ScrollArea, Stroke, Ui, UiBuilder, vec2};
 use wmr_core::convert::Parts;
 use wmr_core::metadata::Mode;
 use wmr_core::settings::{Settings, data_dir};
@@ -162,7 +162,7 @@ fn buttons(ui: &mut Ui, cx: &mut Cx<'_>, at: &mut usize, short: bool) -> bool {
         } else {
             "Next"
         };
-        let t = RichText::new(text).font(bold(16.0)).color(Color32::WHITE);
+        let t = RichText::new(text).font(bold(16.0)).color(k.on_accent);
         let b = Button::new(t).fill(k.accent).stroke(Stroke::NONE).corner_radius(8).min_size(vec2(160.0, high));
         if ui.add(b).on_hover_cursor(CursorIcon::PointingHand).clicked() {
             if last || *at == LOOK { done = true } else { *at += 1 }

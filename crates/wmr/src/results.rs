@@ -124,7 +124,7 @@ impl Results {
     }
 
     /// Seasons and network, where the search didn't say. One question at a time: the services count them.
-    fn more(&mut self, ctx: &egui::Context, st: &Settings, f: &Found) -> Option<&Found> {
+    pub fn more(&mut self, ctx: &egui::Context, st: &Settings, f: &Found) -> Option<&Found> {
         if !lookup::has_glance(f) {
             return None;
         }
@@ -178,7 +178,7 @@ impl Results {
 }
 
 /// What there is to say, in the order in which it tells titles apart.
-fn about(f: &Found) -> Vec<String> {
+pub fn about(f: &Found) -> Vec<String> {
     let mut v: Vec<String> = f.year.map(|y| y.to_string()).into_iter().collect();
     v.extend([&f.network, &f.album].into_iter().filter(|s| !s.is_empty()).cloned());
     let s = |n: u32| if n == 1 { "" } else { "s" };
@@ -308,26 +308,6 @@ impl App {
         }
     }
 
-    /// Whether the title a file has is among its results, which show it large.
-    pub fn is_listed(&self, i: usize) -> bool {
-        let r = &self.rows[i];
-        r.item.found.as_ref().is_some_and(|x| r.cands.iter().any(|f| f.id == x.id && f.source == x.source))
-    }
-
-    /// The title a file has. False when it has none from a service, so that something else can stand there.
-    pub fn chosen_card(&mut self, ui: &mut Ui, i: usize) -> bool {
-        let item = self.rows[i].item.clone();
-        let Some(f) = item.found.as_ref() else { return false };
-        self.count(f);
-        let low = ui.clip_rect().height() < 260.0;
-        ui.add_space(4.0);
-        let r = ui.scope(|ui| if low { self.card(ui, f, 72.0, 2) } else { self.card(ui, f, 108.0, 3) }).response;
-        if !f.overview.is_empty() {
-            r.on_hover_text(f.overview.chars().take(900).collect::<String>());
-        }
-        true
-    }
-
     /// The results, service by service: the one with the best result first. Gives the one that was pressed.
     pub fn show_results(&mut self, ui: &mut Ui, i: usize, free: bool) -> Option<Found> {
         let (id, cands, item) = (self.rows[i].id, self.rows[i].cands.clone(), self.rows[i].item.clone());
@@ -382,7 +362,7 @@ impl App {
         }
         if left > 0 || (open && all.len() > FEW) {
             let t = if open { "Show fewer".to_owned() } else { format!("{left} more from {}", source.label()) };
-            if ui.add(egui::Button::new(RichText::new(t).size(12.0).color(k.accent_text)).frame(false)).clicked() && !self.results.open.remove(&(id, source)) {
+            if ui.add(egui::Button::new(RichText::new(t).size(12.0).color(k.accent)).frame(false)).clicked() && !self.results.open.remove(&(id, source)) {
                 self.results.open.insert((id, source));
             }
         }
@@ -414,12 +394,12 @@ impl App {
                 p.rect_filled(b, 3.0, if on { k.accent.gamma_multiply(0.20) } else { k.hover });
             }
             if resp.has_focus() {
-                p.rect_stroke(b, 3.0, Stroke::new(1.0, k.accent_text), StrokeKind::Inside);
+                p.rect_stroke(b, 3.0, Stroke::new(1.0, k.accent), StrokeKind::Inside);
             }
             let at = b.left_center() + vec2(9.0, 0.0);
-            p.circle_stroke(at, 5.5, Stroke::new(1.2, if on { k.accent_text } else { k.faint }));
+            p.circle_stroke(at, 5.5, Stroke::new(1.2, if on { k.accent } else { k.faint }));
             if on {
-                p.circle_filled(at, 3.0, k.accent_text);
+                p.circle_filled(at, 3.0, k.accent);
             }
             let mut x = b.left() + 20.0;
             if pic {
@@ -485,11 +465,11 @@ impl App {
             let p = ui.painter();
             p.rect_filled(b, 3.0, k.accent.gamma_multiply(if free { 0.20 } else { 0.12 }));
             if resp.has_focus() {
-                p.rect_stroke(b, 3.0, Stroke::new(1.0, k.accent_text), StrokeKind::Inside);
+                p.rect_stroke(b, 3.0, Stroke::new(1.0, k.accent), StrokeKind::Inside);
             }
             let at = pos2(b.left() + 9.0, b.top() + 12.0);
-            p.circle_stroke(at, 5.5, Stroke::new(1.2, k.accent_text));
-            p.circle_filled(at, 3.0, k.accent_text);
+            p.circle_stroke(at, 5.5, Stroke::new(1.2, k.accent));
+            p.circle_filled(at, 3.0, k.accent);
             p.galley(pos2(b.right() - 4.0 - fit.size().x, b.top() + 5.0), fit, k.dim);
             let mut y = b.top() + 4.0;
             for g in parts {

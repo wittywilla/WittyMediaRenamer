@@ -3,12 +3,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use eframe::egui::{self, Align, Color32, Layout, Margin, RichText, Ui, vec2};
+use eframe::egui::{self, Color32, RichText, Ui, vec2};
 use wmr_core::convert::{Engine, Made, Preset};
 use wmr_core::estimate::{self, Measured, Sizes};
 use wmr_core::text::size;
-use wmr_ui::theme::{Colors, Icon, bold, colors, font, icon};
-use wmr_ui::widgets::{callout, cut, named, note, segmented};
+use wmr_ui::theme::{Colors, bold, colors, font};
+use wmr_ui::widgets::{callout, named, note, segmented};
 
 use crate::app::{App, Row, Tab};
 use crate::bars::files;
@@ -62,7 +62,7 @@ fn copies(p: Option<&Preset>) -> bool {
 }
 
 /// The three that nearly everyone wants, by the name of their preset.
-const WANTS: [(&str, &str, &str); 3] = [
+pub const WANTS: [(&str, &str, &str); 3] = [
     ("HEVC, balanced", "Make smaller", "About half the size, and it looks the same. Takes a while"),
     ("H.264, 1080p", "Plays everywhere", "For any TV, phone or browser"),
     ("To MKV, nothing re-encoded", "Only change the file type", "To MKV. Takes a few seconds, looks and sounds the same"),
@@ -74,30 +74,8 @@ pub fn first() -> usize {
 }
 
 impl App {
-    /// The foot of a page: what to choose at the left, and the one button at the right. Gives whether it was pressed.
-    pub fn act_bar(&mut self, ui: &mut Ui, text: &str, on: bool, why: &str, left: impl FnOnce(&mut App, &mut Ui)) -> bool {
-        let go = std::mem::take(&mut self.go_now);
-        let k = colors(ui);
-        let mut hit = false;
-        ui.horizontal(|ui| {
-            ui.set_min_height(58.0);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let g = RichText::new(text).font(bold(16.0)).color(if on { Color32::WHITE } else { k.dim });
-                let b = egui::Button::new(g).fill(if on { k.accent } else { k.line }).stroke(egui::Stroke::NONE).corner_radius(8).min_size(vec2(180.0, 48.0));
-                let r = ui.add_enabled(on, b).on_disabled_hover_text(why).on_hover_text(crate::keys::written(ui.ctx(), egui::Modifiers::COMMAND, egui::Key::Enter));
-                hit = r.clicked() || (go && on);
-                ui.add_space(6.0);
-                ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    left(self, ui);
-                });
-            });
-        });
-        hit
-    }
-
     /// How many of the files a conversion takes haven't told yet how small they get.
-    fn unmeasured(&self) -> usize {
+    pub fn unmeasured(&self) -> usize {
         if self.saving.over { 0 } else { self.rows.iter().filter(|r| self.takes(r) && r.est.is_none() && r.conv.is_none()).count() }
     }
 
@@ -113,51 +91,8 @@ impl App {
         self.rows.iter().filter(|r| self.takes(r)).filter(fits).map(|r| (r.id, r.item.clone())).collect()
     }
 
-    pub fn convert_bar(&mut self, ui: &mut Ui) {
-        let k = colors(ui);
-        let (n, free) = (self.works().len(), !self.held_up());
-        // One that waits has to be settled first, or its file would be forgotten.
-        let waits = self.counts.held > 0 && self.rows.iter().any(|r| r.held.is_some() && self.takes(r));
-        let can = free && n > 0 && self.preset < self.presets.len() && !waits;
-        let open = if can { self.unmeasured() } else { 0 };
-        let text = if open > 0 { format!("Measuring {}…", files(open)) } else if n == 0 { "Convert files".into() } else { format!("Convert {}", files(n)) };
-        let why = if waits { "First say what becomes of the files that are held back" } else if open > 0 { "How small they get is known in a moment" } else { "Nothing to convert, or something else is running" };
-        self.saved_words(ui);
-        ui.add_space(4.0);
-        let mut anyway = false;
-        let hit = self.act_bar(ui, &text, can && open == 0, why, |a, ui| {
-            ui.horizontal(|ui| {
-                let of: Vec<(usize, &str, &str)> = WANTS.iter().filter_map(|w| Some((a.presets.iter().position(|p| p.name == w.0)?, w.1, w.2))).collect();
-                segmented(ui, &mut a.preset, &of);
-                if let Some(p) = a.presets.get(a.preset).filter(|_| of.iter().all(|w| w.0 != a.preset)) {
-                    cut(ui, RichText::new(&p.name).font(bold(13.0)).color(k.accent_text)).on_hover_text(&p.about);
-                }
-            });
-            ui.horizontal(|ui| {
-                a.folder(ui, true);
-                a.reach(ui);
-                if ui.add_enabled(free && n > 0, egui::Button::new("Copy parts out…")).on_hover_text("Subtitles, chapters, covers, fonts, sound tracks and tags, saved as files. Nothing is converted").clicked() {
-                    a.look_inside(false);
-                }
-                let m = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-                egui::containers::menu::MenuButton::new("More…").config(m).ui(ui, |ui| {
-                    ui.set_width(330.0);
-                    a.preset_pick(ui);
-                    ui.separator();
-                    a.details(ui);
-                });
-                if open > 0 {
-                    anyway = ui.button("Convert without waiting").clicked();
-                }
-            });
-        });
-        if hit || anyway {
-            self.look_inside(true);
-        }
-    }
-
     /// Every preset, and those of a file.
-    fn preset_pick(&mut self, ui: &mut Ui) {
+    pub fn preset_pick(&mut self, ui: &mut Ui) {
         let k = colors(ui);
         let engine = |e| if e == Engine::FFmpeg { "FFmpeg" } else { "HandBrake" };
         let now = self.presets.get(self.preset).map_or(String::new(), |p| format!("{}: {}", engine(p.engine), p.name));
@@ -167,7 +102,7 @@ impl App {
             for (i, p) in self.presets.iter().enumerate() {
                 let g = format!("{} · {}", engine(p.engine), p.group);
                 if g != last {
-                    ui.label(RichText::new(&g).font(bold(12.0)).color(k.accent_text));
+                    ui.label(RichText::new(&g).font(bold(12.0)).color(k.accent));
                     last = g;
                 }
                 ui.selectable_value(&mut self.preset, i, &p.name).on_hover_text(&p.about);
@@ -203,7 +138,7 @@ impl App {
         if self.saving.open > 0 || self.saving.over || self.held_up() {
             return;
         }
-        let first = if self.laid == wmr_core::settings::Layout::Covers { self.groups.first } else { (self.scrolled / crate::table::H) as usize }.min(self.view.len());
+        let first = self.groups.first.min(self.view.len());
         let seen = first..first + 40;
         let next: Vec<(Id, PathBuf, u64)> = (first..self.view.len())
             .chain(0..first)
@@ -339,8 +274,8 @@ impl App {
         (sum.into_iter().sum(), known, all, real)
     }
 
-    /// Above the button: what all of it comes to.
-    pub fn saved_words(&self, ui: &mut Ui) {
+    /// What all of it comes to, and what that means for the disk.
+    pub fn saved_words(&self, ui: &Ui) -> ((String, bool, Color32), String) {
         let k = colors(ui);
         let (s, known, all, real) = App::saved(self.rows.iter().filter(|r| self.takes(r)));
         let p = self.presets.get(self.preset);
@@ -349,35 +284,14 @@ impl App {
         let sizes = format!("{} becomes about {}, {}.", size(s.before), size(s.after), worst(s));
         let by = size(s.before.abs_diff(s.after));
         let (a, c, b) = match (known, real) {
-            _ if all == 0 => ("Tick the files to convert".into(), k.dim, String::new()),
+            _ if all == 0 => ("Check the files to convert".into(), k.dim, String::new()),
             (0, _) => ("A new video is made for each file".into(), k.text, format!("Your originals stay.{unknown}")),
             (_, true) => (done_words(s), k.good, format!("{} became {}. Your originals are still there.", size(s.before), size(s.after))),
             _ if copies(p) => ("Same size, only another file type".into(), k.text, format!("Takes a few seconds. Looks and sounds the same. Your originals stay.{unknown}")),
             _ if s.saves() < 2.5 => (if s.saves() < -2.5 { format!("The new files would be about {by} larger") } else { "The new files wouldn't be smaller".into() }, k.warn, format!("{sizes} Your originals stay.{unknown}")),
             _ => (format!("You gain about {by} once the originals are deleted"), k.text, format!("{sizes} Until then the copies take room too. Nothing is deleted for you.{unknown}")),
         };
-        ui.spacing_mut().item_spacing.y = 2.0;
-        ui.label(RichText::new(a).font(bold(15.0)).color(c)).on_hover_text("Before a conversion this is an estimate. Presets that aim at a quality can't be told exactly");
-        cut(ui, RichText::new(b).font(font(13.0)).color(k.dim));
-    }
-
-    /// Above the list while new files wait.
-    pub fn held_strip(&mut self, ui: &mut Ui) {
-        let k = colors(ui);
-        let n = self.counts.held;
-        egui::Frame::new().fill(k.warn.gamma_multiply(0.10)).inner_margin(Margin::symmetric(8, 3)).show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                ui.set_min_size(vec2(ui.available_width(), 30.0));
-                let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
-                icon(ui.painter(), r, Icon::Warn, k.warn);
-                let short = format!("{n} need{} your look", if n == 1 { "s" } else { "" });
-                let long = format!("{n} new video{} your look. Your originals are safe.", if n == 1 { " needs" } else { "s need" });
-                ui.label(if ui.available_width() < 760.0 { &short } else { &long }).on_hover_text(&long);
-                let ids = self.held_ids();
-                self.fates(ui, &ids, " all");
-            });
-        });
+        ((a, true, c), b)
     }
 
     fn fates(&mut self, ui: &mut Ui, ids: &[Id], all: &str) {
@@ -387,7 +301,7 @@ impl App {
         let bad = self.rows.iter().filter(|r| ids.contains(&r.id)).any(|r| r.held.as_ref().is_some_and(|h| h.made.doubts.iter().any(|d| graver(d) < 9)));
         let mut all = [
             (Fate::Keep, format!("Keep{all}"), "It is right as it is", true),
-            (Fate::Again, "Try again, better quality".into(), if gentler { "The new file is deleted, and a better one is made" } else { "This preset has no quality to raise" }, gentler),
+            (Fate::Again, format!("Try {} again, better quality", if all.is_empty() { "it" } else { "them" }), if gentler { "The new file is deleted, and a better one is made" } else { "This preset has no quality to raise" }, gentler),
         ];
         if bad {
             all.reverse();
@@ -400,7 +314,7 @@ impl App {
         let n = ids.len();
         let name = if n == 1 { "Delete the new file…".to_owned() } else { format!("Delete {n} new files…") };
         // A menu's button doesn't go to the next line by itself.
-        if ui.layout().main_wrap() && ui.painter().layout_no_wrap(name.clone(), font(13.0), egui::Color32::WHITE).size().x + 24.0 > ui.available_size_before_wrap().x {
+        if ui.layout().main_wrap() && ui.painter().layout_no_wrap(name.clone(), font(13.0), Color32::WHITE).size().x + 24.0 > ui.available_size_before_wrap().x {
             ui.end_row();
         }
         ui.add_enabled_ui(free, |ui| {
@@ -418,6 +332,14 @@ impl App {
 
     /// In the details: why, a look at both files, and what to do.
     pub fn side_held(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
+        // All that wait for a look, wherever the list is.
+        let waits = self.held_ids();
+        if !waits.is_empty() && self.sel.len() < 2 && (waits.len() > 1 || self.rows[i].held.is_none()) {
+            let n = waits.len();
+            note(ui, &format!("{} need{} a look before {} used.", files(n), if n == 1 { "s" } else { "" }, if n == 1 { "it is" } else { "they are" }));
+            ui.horizontal_wrapped(|ui| self.fates(ui, &waits, &format!(" {}", files(n))));
+            ui.add_space(4.0);
+        }
         let Some(h) = self.rows[i].held.clone() else { return self.side_facts(ui, i, k) };
         let id = self.rows[i].id;
         callout(ui, k.warn, |ui| {

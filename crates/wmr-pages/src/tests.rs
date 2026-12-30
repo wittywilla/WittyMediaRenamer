@@ -398,9 +398,10 @@ fn setup_goes_to_the_end() {
 fn setup_can_be_passed_over() {
     let mut h = open(app(Settings::default(), Page::General), (900.0, 560.0), true);
     click(&mut h, Role::Button, "Next");
-    click(&mut h, Role::RadioButton, "Compact");
+    click(&mut h, Role::RadioButton, "Edit in the list");
+    click(&mut h, Role::RadioButton, "Comfortable");
     click(&mut h, Role::RadioButton, "Light");
-    assert!(!h.state().done && h.state().st.light && h.state().st.layout == wmr_core::settings::Layout::Compact);
+    assert!(!h.state().done && h.state().st.light && h.state().st.layout == wmr_core::settings::Layout::Row && h.state().st.comfortable);
     click(&mut h, Role::Button, "Start");
     assert!(h.state().done && h.state().st.set_up);
 }

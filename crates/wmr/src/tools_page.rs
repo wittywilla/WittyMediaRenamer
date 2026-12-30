@@ -391,7 +391,7 @@ impl App {
     pub fn tools_page(&mut self, ui: &mut Ui) {
         let go = std::mem::take(&mut self.go_now);
         let k = colors(ui);
-        let bar = |y| Frame::new().fill(k.tile).inner_margin(Margin::symmetric(10, y));
+        let bar = |y| Frame::new().fill(k.bg).inner_margin(Margin::symmetric(10, y));
         Panel::top("tools-top").frame(bar(6)).resizable(false).show(ui, |ui| self.tools_top(ui)).mark("lib-top");
         if self.tools.report.is_some() {
             Panel::top("tools-said").frame(bar(5)).resizable(false).show(ui, |ui| self.tools_said(ui));
@@ -558,7 +558,7 @@ impl App {
 
     fn tools_files(&mut self, ui: &mut Ui, go: bool) {
         let k = colors(ui);
-        let bar = |y| Frame::new().fill(k.tile).inner_margin(Margin::symmetric(10, y));
+        let bar = |y| Frame::new().fill(k.bg).inner_margin(Margin::symmetric(10, y));
         Panel::top("tools-which").frame(bar(4)).resizable(false).show(ui, |ui| self.which_bar(ui)).mark("lib-which");
         Panel::bottom("tools-do").frame(bar(7)).resizable(false).show(ui, |ui| self.do_bar(ui, go)).mark("do");
         if self.tools.look.is_some() {
@@ -623,7 +623,7 @@ impl App {
                 let mut ui = ui.new_child(egui::UiBuilder::new().id_salt((i, n)).max_rect(r.shrink2(vec2(10.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
                 match n {
                     None => {
-                        ui.painter().rect_filled(r, 0.0, k.tile);
+                        ui.painter().rect_filled(r, 0.0, k.bg);
                         if self.owner_line(&mut ui, i, &k) {
                             open = Some(i);
                         }
@@ -847,7 +847,7 @@ impl App {
 
     fn tools_extras(&mut self, ui: &mut Ui, go: bool) {
         let k = colors(ui);
-        let bar = |x, y| Frame::new().fill(k.tile).inner_margin(Margin::symmetric(x, y));
+        let bar = |x, y| Frame::new().fill(k.bg).inner_margin(Margin::symmetric(x, y));
         let n = self.tools.sets.as_ref().map_or(0, Vec::len);
         if n == 0 {
             ui.painter().rect_filled(ui.max_rect(), 0.0, k.bg);
@@ -974,7 +974,7 @@ impl App {
 
     fn tools_missing(&mut self, ui: &mut Ui, go: bool) {
         let k = colors(ui);
-        let bar = |x, y| Frame::new().fill(k.tile).inner_margin(Margin::symmetric(x, y));
+        let bar = |x, y| Frame::new().fill(k.bg).inner_margin(Margin::symmetric(x, y));
         let shows: Vec<usize> = self.tools.sets.iter().flatten().enumerate().filter(|(_, s)| s.show).map(|(i, _)| i).collect();
         if shows.is_empty() {
             ui.painter().rect_filled(ui.max_rect(), 0.0, k.bg);
@@ -1459,7 +1459,7 @@ fn paint_tile(ui: &Ui, r: egui::Rect, text: &str, kind: Tile, k: &Colors) {
     let c = match kind {
         Tile::Had => {
             p.rect_filled(r, 6.0, k.accent);
-            egui::Color32::WHITE
+            k.on_accent
         }
         Tile::Missing => {
             line(k.warn);
@@ -1489,7 +1489,7 @@ fn tile(ui: &mut Ui, n: u32, season: u32, kind: Tile, e: Option<&wmr_core::looku
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Episode {n}: {says}")));
     paint_tile(ui, r, &n.to_string(), kind, k);
     if resp.hovered() || resp.has_focus() {
-        ui.painter().rect_stroke(r.expand(1.5), 7.0, Stroke::new(1.0, k.accent_text), egui::StrokeKind::Outside);
+        ui.painter().rect_stroke(r.expand(1.5), 7.0, Stroke::new(1.0, k.accent), egui::StrokeKind::Outside);
     }
     let mut turned = false;
     let title = e.map_or_else(|| format!("S{season:02}E{n:02} is there"), |e| format!("{}. {}", e.number, e.title));

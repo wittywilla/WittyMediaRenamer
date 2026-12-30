@@ -253,12 +253,12 @@ pub fn tiles(ui: &mut Ui, ticks: bool, rows: &[usize], all: &[Tile<'_>]) -> (Opt
                 match (ticks, t.on) {
                     (true, true) => {
                         p.rect_filled(m, 4.0, k.accent);
-                        wmr_ui::theme::icon(p, m.shrink(3.0), Icon::Check, Color32::WHITE);
+                        wmr_ui::theme::icon(p, m.shrink(3.0), Icon::Check, k.on_accent);
                     }
                     (true, false) => _ = p.rect_stroke(m, 4.0, edge, egui::StrokeKind::Inside),
                     (false, true) => {
                         p.circle_filled(m.center(), 8.0, k.accent);
-                        p.circle_filled(m.center(), 3.0, Color32::WHITE);
+                        p.circle_filled(m.center(), 3.0, k.on_accent);
                     }
                     (false, false) => _ = p.circle_stroke(m.center(), 7.25, edge),
                 }
@@ -340,7 +340,7 @@ pub fn tick(ui: &mut Ui, on: &mut bool, label: &str) -> bool {
         if *on {
             let w = &mut ui.visuals_mut().widgets;
             for w in [&mut w.inactive, &mut w.hovered, &mut w.active] {
-                (w.bg_fill, w.bg_stroke, w.fg_stroke) = (k.accent, Stroke::NONE, Stroke::new(1.5, Color32::WHITE));
+                (w.bg_fill, w.bg_stroke, w.fg_stroke) = (k.accent, Stroke::NONE, Stroke::new(1.5, k.on_accent));
             }
         }
         wmr_ui::widgets::check(ui, on, RichText::new(label).size(14.0).color(k.text)).changed()
@@ -385,7 +385,7 @@ pub fn tag(ui: &mut Ui, text: &str, color: Color32) {
 
 /// How wide a button with these words is.
 pub fn button_width(ui: &Ui, text: &str) -> f32 {
-    let g = ui.painter().layout_no_wrap(text.to_owned(), font(13.0), Color32::WHITE);
+    let g = ui.painter().layout_no_wrap(text.to_owned(), font(13.0), colors(ui).on_accent);
     g.size().x + ui.spacing().button_padding.x * 2.0
 }
 
