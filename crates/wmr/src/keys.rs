@@ -8,14 +8,14 @@ use wmr_ui::theme::{bold, colors};
 use crate::app::{App, Tab};
 use crate::work::Id;
 
-const TABS: [(Key, Tab); 7] = [
+pub const TABS: [(Key, Tab); 7] = [
     (Key::Num1, Tab::Rename),
     (Key::Num2, Tab::Subtitles),
     (Key::Num3, Tab::Chapters),
     (Key::Num4, Tab::Convert),
-    (Key::Num5, Tab::History),
+    (Key::Num5, Tab::Tools),
     (Key::Num6, Tab::Auto),
-    (Key::Num7, Tab::Tools),
+    (Key::Num7, Tab::History),
 ];
 
 const MOVES: [(Key, i64); 6] = [
@@ -151,7 +151,7 @@ impl App {
             self.focus_title = !self.sel.is_empty();
         }
         if hit(M::COMMAND, Key::I) && !self.sel.is_empty() {
-            self.preview.toggle();
+            self.play();
         }
         if !self.view.is_empty() {
             self.moves(ctx);
@@ -287,7 +287,7 @@ fn groups(ctx: &egui::Context) -> [(&'static str, Lines); 3] {
         ("Ctrl+Space".into(), "Add the current one, or take it out"),
         (c(Key::A), "Select all that are shown"),
         ("Esc".into(), "Select nothing"),
-        ("← →".into(), "In the layout By title: close and open"),
+        ("← →".into(), "In the layout Covers: close and open"),
         ("Letters".into(), "Jump to a name"),
     ];
     if !mac {

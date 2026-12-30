@@ -139,6 +139,7 @@ impl App {
         }
         let mut hit = [false; 5];
         let focus = std::mem::take(&mut self.focus_title);
+        let number = self.splice.go.take_if(|g| *g == crate::splice::Go::Number).is_some();
         let f = &mut self.form;
         line(ui, "Title", k, |ui| {
             let r = ui.add(edit(&mut f.title).desired_width(f32::INFINITY));
@@ -155,18 +156,21 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 4.0;
             }
             if series {
-                let r = ui.add(edit(&mut f.season).desired_width(if tight { 24.0 } else { 34.0 }));
+                let r = ui.add(edit(&mut f.season).margin(egui::Margin::symmetric(6, 2)).desired_width(if tight { 24.0 } else { 34.0 }));
                 named(&r, "Season");
                 hit[2] = r.changed();
                 ui.add_enabled_ui(many == 1, |ui| {
                     ui.colored_label(k.dim, if tight { "Ep." } else { "Episode" });
-                    let r = ui.add(edit(&mut f.episode).desired_width(if tight { 32.0 } else { 44.0 })).on_hover_text("5, or 5-6 for two in one file");
+                    let r = ui.add(edit(&mut f.episode).margin(egui::Margin::symmetric(6, 2)).desired_width(if tight { 32.0 } else { 44.0 })).on_hover_text("5, or 5-6 for two in one file");
                     named(&r, "Episode");
+                    if number {
+                        r.request_focus();
+                    }
                     hit[3] = r.changed();
                 });
                 ui.colored_label(k.dim, "Year");
             }
-            let r = ui.add(edit(&mut f.year).desired_width(44.0));
+            let r = ui.add(edit(&mut f.year).margin(egui::Margin::symmetric(6, 2)).desired_width(44.0));
             named(&r, "Year");
             hit[1] = r.changed();
         });
@@ -226,7 +230,7 @@ impl App {
         self.side_chars(ui, i, k);
     }
 
-    fn side_doubts(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
+    pub fn side_doubts(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
         let r = &self.rows[i];
         let mut go = None;
         callout(ui, k.warn, |ui| {
@@ -400,6 +404,9 @@ impl App {
         let free = !self.is_busy(Lane::Other) && !self.is_busy(Lane::Match) && !self.held_up();
         ui.horizontal(|ui| {
             let r = ui.add(edit(&mut self.form.search).hint_text("Title").desired_width(ui.available_width() - 66.0));
+            if self.splice.go.take_if(|g| *g == crate::splice::Go::Search).is_some() {
+                r.request_focus();
+            }
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             let on = free && !self.form.search.trim().is_empty();
             if (ui.add_enabled(on, egui::Button::new("Search")).clicked() || (enter && on)) && let Some(r) = self.rows.get(i) {

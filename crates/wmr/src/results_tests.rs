@@ -139,12 +139,23 @@ fn open(size: Vec2, light: bool, l: Option<Layout>) -> (tempfile::TempDir, H) {
     (d, h)
 }
 
+/// In the compact layout the results are one press away.
+fn edit(h: &mut H) {
+    h.get_by_label("Edit").click();
+    h.step();
+    h.step();
+}
+
 #[test]
 fn drawn_in_each_layout() {
     for (l, tag) in [(Layout::Covers, "covers"), (Layout::Compact, "compact")] {
         for (size, light, how) in [(vec2(1280.0, 800.0), false, "dark"), (vec2(1280.0, 800.0), true, "light"), (vec2(900.0, 560.0), false, "small")] {
             let (_d, mut h) = open(size, light, Some(l));
             shot(&mut h, &format!("{tag}-results-{how}"));
+            if l == Layout::Compact {
+                edit(&mut h);
+                shot(&mut h, &format!("{tag}-edit-{how}"));
+            }
             if how == "small" {
                 bring(&mut h, "from TMDB, fits 100%");
                 until(&mut h, "pictures", |a| a.results.at_rest());
@@ -222,6 +233,9 @@ fn the_panel_stays_as_wide() {
             let (_d, mut h) = open(vec2(900.0, 560.0), false, Some(l));
             if !with {
                 app(&mut h).rows.iter_mut().for_each(|r| r.cands = Arc::new(Vec::new()));
+            }
+            if l == Layout::Compact {
+                edit(&mut h);
             }
             (0..5).for_each(|_| h.step());
             let wide = |h: &H| h.get_by_label("Wrong title? Search again").rect();

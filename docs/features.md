@@ -1,0 +1,283 @@
+# Everything the app can do
+
+A checklist, so that no feature gets lost when the window changes. It was made from the code: "where it was" is commit `1c9fd99`, before the redesign, and "where it is now" is commit `8951e85`. It says that a feature is in the code and can be reached, not that each one was tried by hand.
+
+How to read it:
+
+- **Same** means the same place with the same words.
+- **Not found** means that no place in the window leads to it any more. These are gathered [at the end](#not-found).
+- "The bar at the foot" is the band at the bottom with the main button. "The details" are what is shown about the selected file: at the right in Covers, under the list in Compact.
+- Before, there were three layouts: Workbench, Wide list and By title. Now there are two: **Covers** took the place of By title, and **Compact** the place of the other two. A saved choice of an old layout leads to the new one.
+
+## Adding files
+
+| Feature | Where it was | Where it is now |
+| --- | --- | --- |
+| Drop files or folders on the window | Anywhere | Same |
+| Choose files, choose folders | "Add files" and "Add folder" in the toolbar or at the left | "Choose files" and "Choose a folder" on the start page. With files in the list: "Add files" and "Add folder", at the left in Covers, as icons above the list in Compact |
+| Files on a server or NAS | "Network" on the main window of every layout | "From a server or NAS" on the start page, an icon above the list in Compact, and Preferences, History and servers, "Servers…". In Covers with files in the list: **not found**, only through Preferences |
+| Paste copied paths | Ctrl+V or ⌘V in the list | Same |
+| Open files given on the command line | `wittymediarenamer FILES` | Same |
+| Say what kind the next files are | "Add as: Any kind" | "What are you adding?" on the start page, then "New files: detect kind" at the left in Covers and above the list in Compact. In Covers it is hidden when the window is narrow, as it was in By title |
+| Search for titles as soon as files are added | On by itself, without a switch in the window | Preferences, General, "Search online for titles as soon as files are added" |
+| Page before there are files | "Drop files or folders here" | A start page with examples for Rename, Subtitles, Chapters and Convert, and a line that says what is set |
+| The app explained with drawings, and a list of words | Not there | "Tell me more" on the start page. Only while the list is empty |
+| Earlier renames found in an added folder | A question: "Add to history" or "Leave them" | Same |
+
+## What it recognizes
+
+| Feature | Where it was | Where it is now |
+| --- | --- | --- |
+| Movies, TV episodes, anime, music, music videos, audiobooks, games, disc images, YouTube and creators, books and comics, other | Column or line "Kind" | Same: "Kind" in the details, and in the list on pages other than Rename |
+| Correct the kind | Details, "Kind", or right click, "It is a…" | Same |
+| Games by checksum or serial | By itself | Same |
+| Read the resolution from the video when the name doesn't say it | Preferences, General, "Read video quality" | Same |
+
+## The list
+
+| Feature | Where it was | Where it is now |
+| --- | --- | --- |
+| Files gathered under their show, film or album, with a picture | Layout By title | Layout Covers |
+| One line for each file, with whole names and folders | Layout Wide list | Layout Compact |
+| One list with the details beside it | Layout Workbench | The layout is gone. Covers has the details beside the list, Compact has one line for each file |
+| Open and close titles, all or one | By title: "Open all", "Close all", double click, ← → | Covers: the same |
+| Tick or untick a file, a title, or all shown | Boxes in the list | Same |
+| Select several, with Shift and Ctrl or ⌘ | In the list | Same |
+| Show only one state | "Ready", "Guesses", "Need your check", "Already correct", "Done" | "Matched", "Guesses", "Needs you", "Already correct", "Done": at the left in Covers, above the list in Compact |
+| Show only one kind | A choice in the toolbar, or in the rail or chips | At the left in Covers, above the list in Compact |
+| Show only one folder | By title: "Where from" | Covers: the same. Not in Compact, as it wasn't in Wide list |
+| Find a name in the list | "Find" in every layout, or Ctrl+F, ⌘F | Covers: the same. In Compact: **not found** |
+| Sort | By title: "Sort by". The others: press a column's head | Covers: "Sort by". Compact: press a column's head |
+| Change how wide the names are | Drag the line between the columns | Compact: the same |
+| Menu of a file | Right click: search online, extract, use odd data, go by the old name, kind, tick, copy the new name, open its folder, take off the list | Same |
+| Take files off the list | Delete, or right click | Same |
+| How many are selected, and how large they are together | A strip of keys at the foot in Workbench and Wide list | **Not found** |
+
+## Finding the right title
+
+| Feature | Where it was | Where it is now |
+| --- | --- | --- |
+| Search online for all ticked files | Button in the line above the list, or Ctrl+L, ⌘L | Same |
+| Search again for some files | Right click, "Search online" | Same |
+| Search with other words | Details, "Wrong title? Search again" | Same |
+| Results by service, with pictures, facts and how well they fit | Details | Same |
+| Answer "Which one?" in the list | By title, in the list | Covers, in the list |
+| Go by the old name instead | In the list or by right click | Same |
+| Take a title for a whole show at once, or for the selected files | By choosing a result | Same |
+| Change the title, year, season, episode and the episode's title | Details | Same |
+| Warning about odd data from a service: "Use it anyway" or "Go by the old name" | Details, and by right click | Same |
+| Logos of networks, studios and labels | Details | Same |
+| A line that says what was found and what comes next | Above the list | Same |
+
+## Episode orders
+
+| Feature | Where it was | Where it is now |
+| --- | --- | --- |
+| Choose the order the files are numbered in and the one to write | Details, "Episode order": "In files" and "Write" | Same |
+| Own order from a CSV file | Details, "Own order from a file…" | Same |
+| Old and new numbers of the selected files side by side | "What that gives": in Workbench beside the list, in Wide list under it when the window is wide | Compact, under the list, when the window is wide. Not in Covers, as it wasn't in By title |
+
+## Names
+
+| Feature | Where it was | Where it is now |
+| --- | --- | --- |
+| Names for WittyMediaServer, Plex, Jellyfin and Emby, Kodi, or file names only | Bar at the foot, "Names for", and Preferences, Names | Bar at the foot, after "named for", Preferences, Names, and by "Where do you watch?" in Preferences, General |
+| Change how names look, on the file at hand | Bar at the foot, "Format…" | Same |
+| Own patterns for each kind, own presets: save, rename, delete | Preferences, Names | Same |
+| Keep the video format as the old name writes it | A tick in the bar at the foot, and Preferences, Names | Bar at the foot, "More…", "Video format", and Preferences, Names |
+| Symbols that many systems can't store: plain, look-alike or keep | A strip above the list, Preferences, Names, and in the details for one file | Same |
+| Own replacement for a symbol | Preferences, Names, and in the details for one file | Same |
+| Titles in English, Japanese in Latin letters, or the original script | Preferences, General, "Titles in", and in the setup | Preferences, General. No longer in the setup |
+
+## The names window
+
+| Feature | Where it was | Where it is now |
+| --- | --- | --- |
+| What each service calls a title, and use one of them | Details, "Names…" | Same |
+| Titles in other languages, also of the episode | "Names…" | Same |
+| Other names | "Names…" | Same |
+| Networks, studios and labels, with what they did | "Names…" | Same |
+| Own logo from a file or from a page on Wikimedia Commons, with the notice on rights | "Names…", "Logo" | Same |
+| Save at once without renaming, or with the rename | "Names…", "Save now" or "Save with the rename" | Same |
+
+## Renaming
+
+| Feature | Where it was | Where it is now |
+| --- | --- | --- |
+| Rename or move, copy, hard link, symbolic link, only save info | Bar at the foot | Bar at the foot, the first part of the sentence |
+| Where files go | Bar at the foot, "Into", and Preferences, General | Same |
+| One button that renames | Bar at the foot, or Ctrl+Enter, ⌘Enter | Same |
+| Subtitles in the same run, where a match is sure | Bar at the foot, "Subtitles too". Off until chosen | The same tick, and Preferences, General. On until taken away |
+| Chapters in the same run, inside the `.wittyinfo` | Bar at the foot, "Chapters too" | Same |
+| Names that are only guesses wait | "Guesses too" | Same |
+| Only the selected files | "Only the … selected" | Same |
+| Say beforehand what will happen | "What will happen" above the bar | The sentence above the bar, without that heading |
+| Summary at the end, with "Undo" and "Show in folder" | Above the list | Same, larger |
+| A name that is taken stops that file | State "Name taken" | Same |
+| Save the info again when it failed | Details, "Save the info again" | Same |
+| Seek previews (`.trickplay`, `.wittyseek`) go with their video | By itself | Same |
+| How long the pauses take | Beside the button | Same |
+
+## What is saved with the names
+
+| Feature | Where it was | Where it is now |
+| --- | --- | --- |
+| For WittyMediaServer, for the others, for both, or nothing | "Save info for" on the pages, Preferences, and the setup | Same. On the Rename page it says "with info for", and is under "More…" when the window is narrow |
+| Leave out the info | Only together with everything else | "Info" under "More…", Preferences, General, "Save with each video", and the setup |
+| Leave out pictures | A tick in the bar at the foot, and Preferences | "Pictures" under "More…", Preferences, and the setup |
+| Leave out subtitles | "Subtitles too" | The same tick, Preferences, and the setup |
+| Logos, titles in every language, what each service calls it | "Logos and other names" in the bar at the foot, and Preferences | "More…", and Preferences |
+| Logos on their own, with the notice on rights | Preferences, General | Same |
+| Which languages titles are kept in | Preferences, General, "Titles in other languages" | Same |
+| Ask every service what it calls a film | Preferences, General | Same |
+| Keep the old name in the Witty file | Preferences, History and servers | Same |
+
+## Subtitles
+
+| Feature | Where it was | Where it is now |
+| --- | --- | --- |
+| Choose languages, and the types: everything said, with sounds (SDH), foreign parts only | Subtitles, "I want", Preferences and the setup | Subtitles and Preferences. The setup has only the languages |
+| Find what is missing, look at it, then save | Subtitles, bar at the foot | Same |
+| Go through those that need a check | "Show the next to check" | Same |
+| Read a found subtitle, jump to a line | Details | Same |
+| Watch the video with it before it is saved | Details, "Watch with it" | Same |
+| Show it earlier or later, or change its speed | Details | Same |
+| Try another, leave it out, or add any of all that were found | Details | Same |
+| Own look: size, letters, colors, outline, box, height, shadow | Details, "How the text looks" | Same |
+| Change subtitles that are in the `.wittyinfo` already, or show one first | Details, "Inside the .wittyinfo file" | Same |
+| Copy subtitles out of the video | "Other ways" | Same |
+| Give loose subtitle files the name of their video | "Other ways", "Match loose subtitle files" | Same |
+| OpenSubtitles and Subvault without a key, SubDL and SubSource with one | By itself | Same |
+
+## Chapters
+
+| Feature | Where it was | Where it is now |
+| --- | --- | --- |
+| Find chapters and parts to skip | Chapters, "Search first" | Same |
+| Save them inside the `.wittyinfo`, in the video, or both | Chapters, bar at the foot. A question comes before videos are replaced | Same |
+| Choose between lists, and see how well each fits | Details | Same |
+| Save for one file | Details, "Save for this file" | Same |
+| Take them from the video itself and from files beside it | By itself | Same |
+| Services: ChaptersDB (chaptersdb.com), TheIntroDB, IntroDB, AniSkip, SponsorBlock, TheDiscDB, and ChapterDB (chapterdb.net) with a key | By itself | Same |
+
+## Converting
+
+| Feature | Where it was | Where it is now |
+| --- | --- | --- |
+| Ready choices for FFmpeg and HandBrake | Convert, bar at the foot | Same |
+| Import a preset saved in HandBrake | "Import…" | Same |
+| An estimate for each file and for all | List and bar at the foot | Same |
+| Where converted files go | Convert, "Into", and Preferences | Same |
+| Results that look wrong are held back: keep, try again with better quality, or delete | A strip above the list, and in the details | Same |
+| Compare the original with the new file | Details, "Original" and "New file" | Same |
+| Copy parts out: subtitles, chapters, covers, fonts, other attachments, sound tracks, tags | "Extract parts…", also in the details and by right click | Same |
+| Copy parts out before converting | A question before it begins | Same |
+
+## Watching a video
+
+| Feature | Where it was | Where it is now |
+| --- | --- | --- |
+| A picture of the video, and playing it with VLC | Details, or Ctrl+I, ⌘I, or double click on a file | Same |
+| Go to a place, back 10 seconds, ahead 30, volume | Under the picture | Same |
+| Open it in your own player | Under the picture | Same |
+
+## History and undo
+
+| Feature | Where it was | Where it is now |
+| --- | --- | --- |
+| Undo the last run, with what it saved | "Undo" in the summary, or Ctrl+Z, ⌘Z | Same |
+| All earlier renames, with a search | History | Same |
+| Undo an earlier rename, all of it together | History, "Undo" | Same |
+| Take over what a folder's record knows | History and Preferences, "Import a folder…" | Same |
+| A record in each folder | Preferences, History and servers | Same |
+| Turn the history off, or clear it | Preferences, History and servers | Same |
+| What to do with records that are found | Preferences, History and servers | Same |
+
+## Library tools
+
+All of it is on the page Library tools, before and now.
+
+| Feature | Where it is |
+| --- | --- |
+| Pack loose files into `.wittyinfo`, unpack them, or keep both up to date | "Files around videos" |
+| Take the loose files out of the folder afterwards. They are set aside, and Undo brings them back | "Files around videos", bar at the foot |
+| Choose which one is right when both changed | "Files around videos", for one or for all |
+| Show only: with loose files, only inside, changed, missing something, no video, can't be read | "Files around videos", above the list |
+| See what is inside a `.wittyinfo` | "What's inside?", or "Look into a file…" |
+| Look at the folder again after changes | "Scan for changes" |
+| List specials, extras and trailers of a show or film, and say what each is | "Specials, extras and trailers" |
+| Say which episodes or seasons an extra belongs to, also several | The same view, in the details |
+| Mark an official special, and give it its number | The same view, in the details |
+| Look up what each service numbers a special, and use one service's numbers for the show | The same view, "Look up special numbers" |
+| Save the list into the `.wittyinfo` | "Save the list" |
+| Sort extras into folders that media servers know | "Sort into folders" |
+| Subtitles for specials and extras | The same view, in the details |
+| Missing episodes, specials and seasons, by the list of a service you choose | "What's missing" |
+| Save what is missing into the show's `show.wittyinfo` | "What's missing", "Save what's missing" |
+
+## Automatic
+
+All of it is on the page Automatic, before and now. How it works is in [Automatic conversion](automatic-conversion.md).
+
+| Feature | Where it is |
+| --- | --- |
+| Run, pause after this file, stop now | At the top |
+| The queue: running, waiting, failed. Priority, next, try again, take off | "Queue" |
+| Add files by hand | "Queue", "Add files…" |
+| Flows: new, ready-made, import, export, order, copy, remove | "Flows" |
+| Which files, what to do, when to keep the result | "Flows", in the details |
+| Watched folders: where results go, which flows, how often to look | "Watched folders" |
+| Damaged files | "Health checks" |
+| Space saved, what was done, by flow and folder, save as CSV or JSON | "Figures" |
+| Put an original back | "Figures", "Held originals" |
+| How many at once, other limits at other times, room to leave free | "Nodes" |
+
+## Servers
+
+| Feature | Where it was | Where it is now |
+| --- | --- | --- |
+| SMB, NFS, SFTP, FTP and WebDAV: add, test, change, remove | The window "Network" | The same window. For the ways to it see "Adding files" |
+| Look through folders on a server and add from them | "Network" | Same |
+| Compare a server's fingerprint at the first SFTP connection | "Network" | Same |
+
+## Preferences and help
+
+| Feature | Where it was | Where it is now |
+| --- | --- | --- |
+| Find a setting by a word | Preferences, at the top left | Same |
+| "Where do you watch?" sets names and form at once | Not there | Preferences, General, and the first page of the setup |
+| Layout | Preferences, General, and the setup | Same |
+| Dark or light | Preferences, General, and the setup | Preferences, General. No longer in the setup |
+| Text size | Not there | Preferences, General |
+| Keys for TMDB, TheTVDB, OpenSubtitles, SubDL, SubSource and ChapterDB | Preferences, Keys, and the setup | Preferences, Accounts, and the setup. OpenSubtitles is only in Preferences, as before |
+| List of services that need no key | Preferences, Keys | Preferences, Accounts |
+| Pauses between files, by kind of drive or server | Preferences, Pauses | Same |
+| FFmpeg, ffprobe and HandBrake: which is used, choose another | Preferences, Tools | Same |
+| Whether VLC was found | Only said where a video should play | Preferences, Tools as well |
+| FFmpeg with nonfree parts | Preferences, Tools, and the setup | Same |
+| Log folder and settings folder | Preferences, on the page for logs | Same |
+| License and credits | Preferences | Same |
+| Setup at the first start | Seven steps | One page is enough. The other steps are behind "More choices…" |
+| Tutorial for each page | "?" or "Tutorial" | "?" at the top |
+| Choose, start again or turn off tutorials | Preferences, Tutorials | Same |
+| List of all keys | F1, Ctrl+/ or ⌘/, and "All keys" at the foot of Workbench and Wide list | F1, Ctrl+/ or ⌘/. A way to it with the mouse: **not found** |
+| The most used keys, always in sight | At the foot of Workbench and Wide list | **Not found** |
+| The key of each page, beside its name or when pointed at | Wide list and By title | **Not found** there. The keys work, and are in the list under F1 |
+| What didn't work, with the log | "… problems" at the top or left | Same |
+| What is running, with "Stop" | At the top or left | Same |
+| A question before closing while a job runs | A small window | Same |
+
+## Without the window
+
+The command line didn't change: `rename`, `orders`, `subs`, `chapters`, `convert`, `auto`, `history`, `undo` and `import`. `--data FOLDER` keeps settings and history elsewhere. See the [README](../README.md#using-the-command-line).
+
+## Not found
+
+| Feature | What is left |
+| --- | --- |
+| **Find in Compact.** Ctrl+F or ⌘F shows nothing there | Typing the first letters jumps to a name. Covers has the field |
+| **Files from a server in Covers, once there are files in the list** | Preferences, History and servers, "Servers…" |
+| **The strip with the most used keys** | The list under F1 |
+| **"All keys", a way to the list of keys with the mouse** | F1, Ctrl+/ or ⌘/ |
+| **How many files are selected and how large they are together** | "Only the … selected" counts them, without the size |
+| **The key of each page beside its name** | The list under F1 |

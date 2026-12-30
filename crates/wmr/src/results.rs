@@ -107,11 +107,11 @@ impl Results {
     }
 
     /// Whether there is a picture to leave room for: one that is there or may still come.
-    fn has(&self, url: &str) -> bool {
+    pub fn has(&self, url: &str) -> bool {
         !url.is_empty() && !matches!(self.pics.get(url), Some(Pic::Gone))
     }
 
-    fn draw(&mut self, ui: &Ui, r: Rect, url: &str) {
+    pub fn draw(&mut self, ui: &Ui, r: Rect, url: &str) {
         self.wanted.push(url.to_owned());
         match self.pics.get(url) {
             Some(Pic::Here(t)) => {

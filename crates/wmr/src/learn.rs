@@ -64,8 +64,8 @@ const PARTS: [Part; 9] = [
     },
     Part {
         head: "What goes online",
-        text: &["To find titles, the app sends the title and the year. To find subtitles, it may also send a short code worked out from the video. Your videos never leave your computer.", "You don't need an account. Some services offer more if you make one."],
-        high: 130.0,
+        text: &["To find titles, the app sends what the name says: the title and the year, for music also the artist and album, and for a YouTube video its id. To find subtitles, it may also send a short code worked out from the video. Your videos never leave your computer.", "You don't need an account. Some services offer more if you make one."],
+        high: 150.0,
         draw: online,
     },
 ];

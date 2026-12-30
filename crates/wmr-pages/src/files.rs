@@ -6,17 +6,25 @@ use eframe::egui::{RichText, Ui};
 use wmr_core::settings::{Remember, data_dir};
 use wmr_core::{log, record};
 use wmr_ui::theme::{Icon, colors};
-use wmr_ui::widgets::{callout, icon_text, note, section};
+use wmr_ui::widgets::{callout, icon_text};
 
 use crate::Ask;
-use crate::parts::{Cx, card, flow, pick, pick_folder, spot, switch};
+use crate::parts::{Cx, card, heading, note, pick, pick_folder, section, split, spot, switch};
 
 pub fn page(ui: &mut Ui, cx: &mut Cx<'_>) {
-    flow(ui, cx, &[keeping, found], &[clear, servers]);
+    heading(ui, "History and servers", "What is remembered about your renames, and files on other computers.");
+    section(ui, "What is remembered");
+    card(ui, |ui| {
+        keeping(ui, cx);
+        split(ui);
+        found(ui, cx);
+    });
+    section(ui, "The history now");
+    clear(ui, cx);
+    servers(ui, cx);
 }
 
 pub fn keeping(ui: &mut Ui, cx: &mut Cx<'_>) {
-    section(ui, "What is remembered");
     let a = switch(
         ui,
         &mut cx.st.keep_history,
@@ -24,6 +32,7 @@ pub fn keeping(ui: &mut Ui, cx: &mut Cx<'_>) {
         "A list on this computer of every rename, with old and new names. It lets you search and undo them later. When off, \
          earlier renames aren't listed here.",
     );
+    split(ui);
     let b = switch(
         ui,
         &mut cx.st.record_files,
@@ -34,6 +43,7 @@ pub fn keeping(ui: &mut Ui, cx: &mut Cx<'_>) {
             record::FILE
         ),
     );
+    split(ui);
     let c = switch(
         ui,
         &mut cx.st.keep_name,
@@ -60,7 +70,6 @@ pub fn found(ui: &mut Ui, cx: &mut Cx<'_>) {
 }
 
 fn clear(ui: &mut Ui, cx: &mut Cx<'_>) {
-    section(ui, "The history now");
     ui.horizontal(|ui| {
         spot(ui, "Import a folder", |ui| {
             let b = ui.add_enabled_ui(cx.st.keep_history, |ui| icon_text(ui, Icon::Folder, "Import a folder…")).inner;
@@ -115,7 +124,10 @@ fn path_card(ui: &mut Ui, p: &Path) {
 }
 
 pub fn logs(ui: &mut Ui, cx: &mut Cx<'_>) {
-    flow(ui, cx, &[log_folder, data], &[log_about]);
+    heading(ui, "Logs", "What happened, for when something goes wrong.");
+    log_folder(ui, cx);
+    data(ui, cx);
+    log_about(ui);
 }
 
 fn log_folder(ui: &mut Ui, cx: &mut Cx<'_>) {
@@ -159,7 +171,7 @@ fn log_folder(ui: &mut Ui, cx: &mut Cx<'_>) {
     });
 }
 
-fn log_about(ui: &mut Ui, _: &mut Cx<'_>) {
+fn log_about(ui: &mut Ui) {
     section(ui, "What the logs hold");
     for t in [
         "WittyMediaRenamer.log says what was done and what went wrong: first in plain words with what to do, then the technical part.",

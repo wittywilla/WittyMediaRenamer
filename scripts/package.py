@@ -426,6 +426,7 @@ def fill(args, folder, program, system, version, without, runs):
     notes.append(check_alone(exe, system))
     for n in ("README.md", "LICENSE", "THIRD-PARTY.md"):
         shutil.copyfile(ROOT / n, folder / n)
+    copy_tree(ROOT / "docs", folder / "docs")
     copy_tree(ROOT / "licenses", folder / "licenses")
     cmd = [sys.executable, ROOT / "scripts" / "crates.py", "--output", folder / "licenses" / "RUST-CRATES.txt"]
     code, text = run(cmd + (["--offline"] if args.offline else []))

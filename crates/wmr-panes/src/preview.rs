@@ -113,6 +113,11 @@ impl Preview {
         self.player.is_some()
     }
 
+    /// The player has a file open, playing or paused.
+    pub fn is_open(&self) -> bool {
+        self.playing
+    }
+
     /// Lets go of the file, so that it can be renamed.
     pub fn stop(&mut self) {
         if self.playing && let Some(p) = &mut self.player {
@@ -178,9 +183,8 @@ impl Preview {
         }
     }
 
-    pub fn show(&mut self, ui: &mut Ui, path: &Path, video: bool) -> Vec<Ask> {
-        let k = colors(ui);
-        let mut out = Vec::new();
+    /// Turns to a file without drawing it. What played before stops.
+    pub fn aim(&mut self, path: &Path, video: bool) {
         if self.path != path {
             self.stop();
             self.show_words(None);
@@ -189,6 +193,12 @@ impl Preview {
             self.drag = None;
             self.asked = video.then(Instant::now);
         }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, path: &Path, video: bool) -> Vec<Ask> {
+        let k = colors(ui);
+        let mut out = Vec::new();
+        self.aim(path, video);
         // Not for every row someone runs past with the arrow keys.
         if let Some(t) = self.asked {
             let wait = Duration::from_millis(180);

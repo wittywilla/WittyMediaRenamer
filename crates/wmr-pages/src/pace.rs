@@ -5,9 +5,9 @@ use std::time::Duration;
 use eframe::egui::{Color32, ComboBox, DragValue, Frame, RichText, Ui};
 use wmr_core::pace::{Choice, Pace, Place};
 use wmr_ui::theme::{Icon, colors};
-use wmr_ui::widgets::{icon_button, named, note, section};
+use wmr_ui::widgets::{icon_button, named};
 
-use crate::parts::{Cx, cell, pick_and, spot};
+use crate::parts::{Cx, card, cell, heading, note, pick_and, section, spot};
 
 /// `about 1 min 20 s`
 pub fn say(d: Duration) -> String {
@@ -23,17 +23,17 @@ pub fn say(d: Duration) -> String {
 }
 
 pub fn page(ui: &mut Ui, cx: &mut Cx<'_>) {
-    spot(ui, "Pauses between files", |ui| choice(ui, cx));
-    spot(ui, "Pauses by place", |ui| table(ui, cx));
+    heading(
+        ui,
+        "Pauses between files",
+        "A short wait after each file, and a rest now and then, keep a slow disk or a small server from falling behind.",
+    );
+    spot(ui, "Pauses between files", |ui| card(ui, |ui| choice(ui, cx)));
+    section(ui, "By place");
+    spot(ui, "Pauses by place", |ui| card(ui, |ui| table(ui, cx)));
 }
 
 fn choice(ui: &mut Ui, cx: &mut Cx<'_>) {
-    section(ui, "Pauses between files");
-    note(
-        ui,
-        "A short wait after each file, and a longer rest now and then, keep a slow disk or a small server from falling behind.",
-    );
-    ui.add_space(2.0);
     let mut kind = match cx.st.pace {
         Choice::Auto => 0,
         Choice::Off => 1,
@@ -70,7 +70,6 @@ fn choice(ui: &mut Ui, cx: &mut Cx<'_>) {
 }
 
 fn table(ui: &mut Ui, cx: &mut Cx<'_>) {
-    ui.add_space(4.0);
     let k = colors(ui);
     // Wide enough to fill the page, but not so wide that a row is hard to follow.
     let all = ui.available_width().min(1100.0) - 16.0;
@@ -95,7 +94,7 @@ fn table(ui: &mut Ui, cx: &mut Cx<'_>) {
         let fill = if used {
             k.accent.gamma_multiply(0.16)
         } else if i % 2 == 0 {
-            k.bg
+            k.line.gamma_multiply(0.45)
         } else {
             Color32::TRANSPARENT
         };
