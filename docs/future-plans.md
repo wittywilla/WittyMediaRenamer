@@ -4,7 +4,7 @@ What is wanted but not built yet. Nothing here is in the app today, and nothing 
 
 ## Finding extras and trailers online
 
-**Built already**, in Library tools, "Specials, extras and trailers": the extras that are on the disk are listed for each show or film. You say what each one is and which episodes or seasons it belongs to, and mark official specials. The app looks up what each service numbers a special, warns when they differ, and lets you choose whose numbers to use. Each extra can be played, and its subtitles found. The list is saved in the `.wittyinfo`, and the videos can be sorted into folders that Plex, Jellyfin and Emby recognize. An extra whose kind isn't known goes to `Featurettes`, which all three read.
+**Built already**, in Library tools, "Trailers and extras": the extras that are on the disk are listed for each show or film. You say what each one is and which episodes or seasons it belongs to, and mark official specials. The app looks up what each service numbers a special, warns when they differ, and lets you choose whose numbers to use. Each extra can be played, and its subtitles found. The list is saved in the `.wittyinfo`, and the videos can be sorted into folders that Plex, Jellyfin and Emby recognize. An extra whose kind isn't known goes to `Featurettes`, which all three read.
 
 **Not built**: finding extras that you don't have.
 

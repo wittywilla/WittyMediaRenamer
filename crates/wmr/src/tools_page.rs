@@ -83,6 +83,9 @@ pub enum Came {
     Sorted { set: Box<Set>, n: usize, bad: Vec<String>, batch: Option<Box<Batch>> },
 }
 
+/// What a .wittyinfo file holds, or why it can't be read.
+type Looked = Result<Vec<(&'static str, String)>, String>;
+
 #[derive(Default)]
 pub struct Tools {
     pub root: Option<PathBuf>,
@@ -98,7 +101,7 @@ pub struct Tools {
     /// The files stay in the folder after packing.
     pub keep: bool,
     /// The one looked into, and what it holds.
-    look: Option<(PathBuf, Result<Vec<(&'static str, String)>, String>)>,
+    look: Option<(PathBuf, Looked)>,
     shut: HashSet<usize>,
     pub at: usize,
     pub part: Part,

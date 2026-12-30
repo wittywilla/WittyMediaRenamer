@@ -493,7 +493,7 @@ impl Auto {
         let (done, left) = (self.seen.named.len(), self.seen.left.len());
         let mut show = self.show_named;
         let mut over = false;
-        let hit = Self::card(ui, "Name new files", "New files get proper names when it is sure what they are. The others are left for you.", on, |ui| {
+        let hit = Self::card(ui, "Name new files", "Looks new files up online, and names those it is sure of. The others are left for you.", on, |ui| {
             if done + left == 0 {
                 return;
             }

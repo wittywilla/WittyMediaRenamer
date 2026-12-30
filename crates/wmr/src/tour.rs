@@ -37,9 +37,9 @@ const RENAME: &[Step] = &[
 const SUBTITLES: &[Step] = &[
     s(&["do"], "Say what you want", "Choose languages after “I want”. Then press “Find subtitles”: only what a video doesn't have yet is looked for."),
     s(&["list"], "See what was found", "Each video shows the subtitles it has and the ones that were found. Nothing is saved yet."),
-    s(&["details"], "Check one", "Select a video to read what was found, or press “Watch with it”. If it comes too early or too late, move it here."),
+    s(&["details"], "Check one", "Select a video to read what was found, or press “Play from the first words”. Then say if the words come too early, too late, or fit."),
     s(&["do"], "Save them", "Save puts them inside the .wittyinfo file, or beside the video for other players. This line says which."),
-    s(&["do"], "Specials and trailers", "“Other ways” opens them in Library tools. It knows the number of a special, so more is found there."),
+    s(&["do"], "Specials and trailers", "“More…” opens them in Library tools. It knows the number of a special, so more is found there."),
 ];
 
 const CHAPTERS: &[Step] = &[
@@ -49,29 +49,29 @@ const CHAPTERS: &[Step] = &[
 ];
 
 const CONVERT: &[Step] = &[
-    s(&["do"], "Pick what you want", "A preset is a ready-made choice, such as smaller files or files that play everywhere. Point at one to read what it does."),
+    s(&["do"], "Pick what you want", "Smaller files, files that play everywhere, or only another file type. “More…” has every other preset, HandBrake’s too."),
     s(&["list"], "How much space it saves", "Each file shows a careful guess of what is saved. The real saving is usually larger."),
     s(&["details"], "Your originals are safe", "Converting makes a new file. If the result looks damaged or far too small, it is held back and you are asked."),
-    s(&["do"], "Take parts out", "“Extract parts…” saves the subtitles, covers, sound tracks and chapters inside a video as files. Nothing is converted."),
+    s(&["do"], "Take parts out", "“Copy parts out…” saves the subtitles, covers, sound tracks and chapters inside a video as files. Nothing is converted."),
 ];
 
 const HISTORY: &[Step] = &[
-    s(&["past"], "Everything that was renamed", "The newest is at the top. Files that were renamed together belong together."),
-    s(&["past-top"], "Get old names back", "Select a line and press the Undo button. All files renamed with it get their old names again."),
+    s(&["past"], "Everything that was done", "Day by day, with the newest at the top. Files that were done together belong together."),
+    s(&["past-top"], "Get old names back", "Press Undo on an entry. All files renamed with it get their old names again."),
 ];
 
 const AUTO: &[Step] = &[
-    s(&["auto-top"], "Let it work by itself", "This page converts new files in folders you choose. It is off until you turn on a flow."),
-    s(&["auto-top"], "Flows: what to do", "A flow says which files it takes and what happens to them. Start with a ready-made one."),
-    s(&["auto-top"], "Watched folders: where to look", "Add a folder to watch. Whatever arrives there goes through the first flow that fits."),
+    s(&["auto-top"], "Let it work by itself", "This page looks after folders you choose. Nothing happens until you turn on a switch and press “Start”."),
+    s(&["auto-top"], "Recipes: what to do", "Each switch says what it does, such as making huge videos smaller. “Edit” changes one, and “Advanced” lets you make your own."),
+    s(&["auto-top"], "Watched folders: where to look", "Add a folder to watch. Whatever arrives there goes through the first recipe that fits."),
     s(&["auto-tools"], "What is going on", "This line says if something runs, and if not, why. You can pause at any time."),
-    s(&["auto-top"], "Damage and figures", "Health checks finds files that don't play properly. Figures shows the space saved, and originals that can still be put back."),
+    s(&["auto-top"], "Damage and savings", "Health checks finds files that don't play properly. “Details” in the queue shows the space saved, and originals that can still be put back."),
 ];
 
 const FILES: &[Step] = &[
     s(&["lib-top"], "Choose a folder", "A show, a film, or your whole library. It is only looked at: you see every change before it is made."),
     s(&["lib-list"], "What lies around your videos", "Posters, subtitles and info files are listed under the video they belong to, with what will happen to each."),
-    s(&["do"], "Pack, unpack, or both", "“Pack” puts them inside one .wittyinfo file for each video. “Unpack” takes them out for another media server. “Keep both” does the two and keeps them the same."),
+    s(&["do"], "Pack, unpack, or both", "“Pack into one file” puts them inside a .wittyinfo file for each video. “Take out as files” is for other media servers. “Keep both” does the two and keeps them the same."),
     s(&["lib-which"], "Find what needs care", "Show only videos without a picture or subtitles, or files that are damaged. After you change files yourself, press Scan for changes."),
 ];
 
@@ -80,13 +80,13 @@ const EXTRAS: &[Step] = &[
     s(&["lib-list"], "Say what each one is", "Select one or more. Then say if it is a trailer, an interview or something else, and which season or episode it belongs to."),
     s(&["lib-parts", "lib-top"], "Specials have numbers", "An official special has a number such as S00E03. Services don't always agree on it, so you can choose whose numbers to use, for all or one by one."),
     s(&["details"], "Subtitles for extras", "With something selected, its subtitles are found here. For specials and extras this is the best place."),
-    s(&["do"], "Save or sort", "“Save the list” is for WittyMediaServer. “Sort into folders” moves the videos to where other media servers look for them."),
+    s(&["do"], "Save or sort", "“Save this list” is for WittyMediaServer. “Sort into folders” moves the videos to where other media servers look for them."),
 ];
 
 const MISSING: &[Step] = &[
     s(&["do", "lib-top"], "What don't you have?", "Choose a folder with shows, then press the Check button. Your files are compared with the episode lists online."),
     s(&["lib-gaps"], "Read the result", "Missing episodes are listed by season. A whole season that isn't there is said as such. What hasn't aired yet doesn't count."),
-    s(&["do"], "Keep it", "“Save what's missing” writes the result into the show's .wittyinfo file, so that WittyMediaServer can show it."),
+    s(&["do"], "Keep it", "“Save this list” writes the result into the show's .wittyinfo file, so that WittyMediaServer can show it."),
 ];
 
 const PREFS: &[Step] = &[
