@@ -122,7 +122,7 @@ How to read it:
 
 | Feature | Where it was | Where it is now |
 | --- | --- | --- |
-| For WittyMediaServer, for the others, for both, or nothing | "Save info for" on the pages, Preferences, and the setup | Same. On the Rename page it says "with info for", and is under "More…" when the window is narrow |
+| For WittyMediaServer, for the others, for both, or nothing | "Info saved as" on the pages, Preferences, and the setup | Same. On the Rename page it says "with info for", and is under "More…" when the window is narrow |
 | Leave out the info | Only together with everything else | "Info" under "More…", Preferences, General, "Save with each video", and the setup |
 | Leave out pictures | A tick in the bar at the foot, and Preferences | "Pictures" under "More…", Preferences, and the setup |
 | Leave out subtitles | "Subtitles too" | The same tick, Preferences, and the setup |
