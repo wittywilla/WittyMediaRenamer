@@ -8,6 +8,7 @@ mod calm;
 mod covers;
 mod cli;
 mod foot;
+mod gaps_page;
 mod groups;
 mod guide;
 #[cfg(test)]

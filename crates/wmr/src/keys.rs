@@ -356,7 +356,7 @@ fn groups(ctx: &egui::Context) -> [(&'static str, Lines); 4] {
         (c(Key::A), "Select all that are shown"),
         (of(&["Esc"]), "Select nothing"),
         (of(&["← →"]), "Close and open a title"),
-        (of(&["Letters"]), "Jump to a name. Shift+R and Shift+D for those two"),
+        (of(&["Letters"]), "Jump to a name (Shift+R, Shift+D)"),
     ];
     if !mac {
         selecting.insert(5, (of(&["Ctrl+↑ ↓"]), "Move, and keep what is selected"));
@@ -377,10 +377,10 @@ fn group(ui: &mut Ui, (name, list): &(&'static str, Lines)) {
     card(ui, |ui| {
         ui.label(RichText::new(*name).font(bold(15.0)));
         ui.add_space(4.0);
+        ui.spacing_mut().interact_size.y = 22.0;
         for (keys, what) in list {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                ui.spacing_mut().interact_size.y = 24.0;
                 let x = ui.cursor().left();
                 keys.iter().for_each(|s| cap(ui, s));
                 // The words stand in one line below each other, unless the keys need more.
@@ -405,7 +405,7 @@ fn keys_list(ctx: &egui::Context) -> bool {
         ui.add_space(8.0);
         ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
         let push = egui::Id::unique("keys on");
-        let mut area = ScrollArea::vertical().max_height((room.y - 190.0).max(120.0)).auto_shrink([false, true]);
+        let mut area = ScrollArea::vertical().max_height((room.y - 150.0).max(120.0)).min_scrolled_height((room.y - 150.0).max(120.0)).auto_shrink([false, true]);
         if let Some(to) = ui.data_mut(|d| d.remove_temp::<f32>(push)) {
             area = area.vertical_scroll_offset(to);
         }

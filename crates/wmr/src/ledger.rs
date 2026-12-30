@@ -184,7 +184,11 @@ impl App {
             let ids: BTreeSet<Id> = self.view.iter().map(|i| self.rows[*i].id).collect();
             self.tick_rows(&ids, picked < of);
         }
-        let cols = self.cols(w);
+        let mut cols = self.cols(w);
+        if self.listed() == Tab::Rename && self.st.comfortable {
+            // Both names stand one over the other.
+            cols = vec![col(LEFT..w * 0.6, "Current and new name", Some(Sort::New), false)];
+        }
         for c in &cols {
             let b = Rect::from_min_max(pos2(r.left() + c.at.start, r.top()), pos2(r.left() + c.at.end - 4.0, r.bottom()));
             let on = c.by.is_some_and(|b| b == self.sort.0);

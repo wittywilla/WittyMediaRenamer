@@ -387,11 +387,15 @@ fn savings_and_held_files() {
             shot(&mut h, &format!("{tag}-held-{end}"));
 
             // One is kept: it gets its name. The others go. The originals are never touched.
+            h.get_by_label("Keep").scroll_to_me();
+            (0..40).for_each(|_| h.step());
             h.get_by_label("Keep").click();
             until(&mut h, "kept", |a| a.settled() && a.counts.held == 2);
             assert!(d.path().join("0 new.mkv").exists() && !d.path().join("0 (check this).mkv").exists());
             assert_eq!(app(&mut h).rows[0].conv, Some(Ok(1.0)));
             (0..8).for_each(|_| h.step());
+            h.get_by_label("Delete 2 new files…").scroll_to_me();
+            (0..40).for_each(|_| h.step());
             h.get_by_label("Delete 2 new files…").click();
             h.step();
             h.step();
@@ -573,5 +577,43 @@ fn names_are_changed_from_the_format_menu() {
         assert_eq!(a.st.naming(), "WittyMediaServer - Custom");
         until(&mut h, "planned", |a| a.settled() && a.rows[i].shown.ends_with("Harbour Lights - S01E02 - The Second - Part 1.mkv"));
         assert!(h.query_by_label("Or write your own").is_some(), "it stays open");
+    }
+}
+
+/// The five sets of colors, roomy rows, a few files, and what is said after a rename.
+#[test]
+fn every_look_is_drawn() {
+    use wmr_core::settings::Tint;
+    for (n, tint) in [Tint::Mint, Tint::Graphite, Tint::Teal, Tint::Indigo, Tint::Paper].into_iter().enumerate() {
+        let (_d, mut h) = open(vec2(1280.0, 800.0), n % 2 == 1, Layout::ALL[n % 3], 12);
+        let a = app(&mut h);
+        (a.st.tint, a.st.comfortable) = (tint, true);
+        a.show_details(n % 3 != 1);
+        a.follow = true;
+        (0..8).for_each(|_| h.step());
+        shot(&mut h, &format!("look-{tint:?}"));
+    }
+    for (size, tag) in [(vec2(1280.0, 800.0), "large"), (vec2(900.0, 560.0), "small")] {
+        let (_d, mut h) = open(size, false, Layout::Side, 0);
+        app(&mut h).st.comfortable = true;
+        app(&mut h).st.metadata = wmr_core::metadata::Mode::Witty;
+        app(&mut h).sel.clear();
+        app(&mut h).dirty = true;
+        (0..6).for_each(|_| h.step());
+        shot(&mut h, &format!("few-{tag}"));
+        app(&mut h).rename();
+        until(&mut h, "renamed", |a| a.counts.done > 0 && a.settled());
+        (0..4).for_each(|_| h.step());
+        shot(&mut h, &format!("few-done-{tag}"));
+        h.get_by_label("Show in folder");
+        app(&mut h).sheet = true;
+        (0..8).for_each(|_| h.step());
+        shot(&mut h, &format!("sheet-rename-{tag}"));
+        app(&mut h).tab = Tab::Subtitles;
+        (0..8).for_each(|_| h.step());
+        shot(&mut h, &format!("sheet-subs-{tag}"));
+        app(&mut h).tab = Tab::Convert;
+        (0..8).for_each(|_| h.step());
+        shot(&mut h, &format!("sheet-convert-{tag}"));
     }
 }

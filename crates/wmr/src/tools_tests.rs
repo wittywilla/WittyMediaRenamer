@@ -72,7 +72,7 @@ fn packed_and_put_back() {
     assert!(!now.iter().any(|n| n.ends_with(".srt") || n.ends_with("poster.png")), "{now:?}");
     assert_eq!(now.iter().filter(|n| n.ends_with(".wittyinfo")).count(), 4);
     // The loose files come back with one press.
-    h.get_by_label("Undo").click();
+    h.query_all_by_label("Undo").last().unwrap().click();
     h.step();
     until(&mut h, "put back", |a| a.settled() && a.tools.report.is_none() && a.tools.sets.is_some());
     assert!(before.iter().all(|n| walk(d.path()).contains(n)));
@@ -163,7 +163,7 @@ fn missing_episodes_are_listed_and_kept() {
     (0..3).for_each(|_| h.step());
     let _ = h.get_by_label("4 episodes are missing.");
     shot(&mut h, "tools-missing");
-    h.get_by_label("I don't want S01E03").click();
+    h.get_by_label("Ignore S01E03").click();
     h.step();
     until(&mut h, "remembered", |a| a.settled());
     assert_eq!(wmr_core::gaps::unwanted(&s.witty), [(1, 3)].into());

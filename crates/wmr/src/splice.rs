@@ -1,7 +1,6 @@
 //! A file's old name taken apart and joined to its new one.
 
 use eframe::egui::{self, Color32, FontId, Rect, Sense, Stroke, Ui, epaint::CubicBezierShape, pos2, vec2};
-use wmr_core::job;
 use wmr_core::model::{Info};
 use wmr_ui::theme::{Colors, Icon, bold, font, icon};
 use wmr_ui::widgets::{Piece, pieces};
@@ -331,6 +330,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use wmr_core::job;
     use super::*;
 
     fn row(old: &str, new: &str, f: impl Fn(&mut Info)) -> Row {

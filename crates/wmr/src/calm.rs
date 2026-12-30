@@ -1,4 +1,4 @@
-//! How a page speaks: one large heading, room around it, and buttons that are filled, not outlined.
+//! How a page without a list speaks: one large heading and room around it.
 
 use eframe::egui::{self, Color32, CursorIcon, Margin, Response, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 use wmr_ui::theme::{Icon, bold, colors, icon};
@@ -29,10 +29,10 @@ pub fn page(ui: &mut Ui, salt: &str, add: impl FnOnce(&mut Ui)) {
 
 pub fn heading(ui: &mut Ui, title: &str, about: &str) {
     let k = colors(ui);
-    ui.add(egui::Label::new(RichText::new(title).font(bold(if short(ui) { 24.0 } else { 30.0 })).color(k.text)).wrap());
+    ui.add(egui::Label::new(RichText::new(title).font(bold(if short(ui) { 20.0 } else { 24.0 })).color(k.text)).wrap());
     if !about.is_empty() {
         ui.add_space(6.0);
-        ui.add(egui::Label::new(RichText::new(about).size(15.0).color(k.dim)).wrap());
+        ui.add(egui::Label::new(RichText::new(about).size(13.5).color(k.dim)).wrap());
     }
     ui.add_space(if short(ui) { 12.0 } else { 20.0 });
 }
@@ -40,10 +40,10 @@ pub fn heading(ui: &mut Ui, title: &str, about: &str) {
 /// The one thing to press on a page.
 pub fn big(ui: &mut Ui, text: &str) -> Response {
     let k = colors(ui);
-    let b = egui::Button::new(RichText::new(text).font(bold(15.0)).color(k.on_accent)).fill(k.accent).stroke(Stroke::NONE).corner_radius(8);
+    let b = egui::Button::new(RichText::new(text).font(bold(15.0)).color(k.on_accent)).fill(k.accent).stroke(Stroke::NONE).corner_radius(6);
     let w = ui.painter().layout_no_wrap(text.to_owned(), bold(15.0), k.text).size().x;
     // Sized from without, so that the words stand in the middle in every kind of row.
-    ui.add_sized(vec2((w + 40.0).max(170.0), 42.0), b).on_hover_cursor(CursorIcon::PointingHand)
+    ui.add_sized(vec2((w + 40.0).max(150.0), 36.0), b).on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// What else can be pressed beside it.
@@ -51,16 +51,14 @@ pub fn quiet_big(ui: &mut Ui, text: &str) -> Response {
     let k = colors(ui);
     ui.scope(|ui| {
         ui.spacing_mut().button_padding.x = 16.0;
-        ui.add(egui::Button::new(RichText::new(text).size(15.0).color(k.text)).fill(k.raised).stroke(Stroke::NONE).corner_radius(8).min_size(vec2(0.0, 42.0)))
+        ui.add(egui::Button::new(RichText::new(text).size(15.0).color(k.text)).corner_radius(6).min_size(vec2(0.0, 36.0)))
     })
     .inner
 }
 
-/// Any other button: filled, with no line around it.
+/// Any other button.
 pub fn quiet(ui: &mut Ui, on: bool, text: &str) -> Response {
-    let k = colors(ui);
-    let fill = if ui.visuals().dark_mode { k.line } else { k.raised };
-    ui.add_enabled(on, egui::Button::new(text).fill(fill).stroke(Stroke::NONE).corner_radius(6).min_size(vec2(0.0, 28.0)))
+    ui.add_enabled(on, egui::Button::new(text))
 }
 
 /// A sheet that rows lie on, with a line between them.

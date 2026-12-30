@@ -22,46 +22,47 @@ const fn s(at: &'static [&'static str], head: &'static str, text: &'static str) 
 
 /// The first page before there are files. The rest follows once there are some.
 const START: &[Step] = &[
-    s(&["tools"], "Choose your files", "Press “Choose a folder”, or drop files into this window. They are only looked at: nothing is renamed yet."),
+    s(&["tools"], "Choose your files", "Click “Choose a folder”, or drop files into this window. They are only looked at: nothing is renamed yet."),
     s(&["tools"], "Check, then press", "Each new name is shown beside the old one. You press the button when you like them, and Undo brings the old names back."),
     s(&["pages"], "More for the same files", "Subtitles, chapters and smaller files have pages of their own up here. Once you have added files, you are shown the rest."),
 ];
 
 const RENAME: &[Step] = &[
-    s(&["guide"], "What to do next", "This line says what was found and if anything needs you. When there is something to press, the button is at its end."),
-    s(&["list"], "Old name, new name", "The old name comes first, the new one after it. A mark in yellow means that you have to choose. Untick a file to leave it out."),
-    s(&["do"], "One button for all of it", "The first line says what will happen. Below it you can change each part. Tick “Subtitles too” to get them in the same go. Guesses are left alone until you tick “Guesses too”."),
-    s(&["pages"], "You can always undo", "Press Undo when it is done, or open History later. Every old name is kept."),
+    s(&["list"], "Old name, new name", "The current name is on the left, the new one on the right. Every show or film has a line of its own above its files."),
+    s(&["list"], "Orange means a question", "Some files need your answer, such as which of two films it is. Click an answer in the orange line, or press its number. One answer can be for many files."),
+    s(&["tools"], "See only some of them", "Click “Ready” or “Needs your answer” to see just those. You can also search, sort, and choose between Compact and Comfortable."),
+    s(&["do"], "One button for all of it", "The first line says what will happen. “Change settings” has the name style, the folder, and what is saved with each file, such as subtitles."),
+    s(&["pages"], "You can always undo", "Click Undo when it is done, or open the Undo page later. Every old name is kept."),
 ];
 
 const SUBTITLES: &[Step] = &[
-    s(&["do"], "Say what you want", "Choose languages after “I want”. Then press “Find subtitles”: only what a video doesn't have yet is looked for."),
-    s(&["list"], "See what was found", "Each video shows the subtitles it has and the ones that were found. Nothing is saved yet."),
-    s(&["details"], "Check one", "Select a video to read what was found, or press “Play from the first words”. Then say if the words come too early, too late, or fit."),
-    s(&["do"], "Save them", "Save puts them inside the .wittyinfo file, or beside the video for other players. This line says which."),
-    s(&["do"], "Specials and trailers", "“More…” opens them in Library tools. It knows the number of a special, so more is found there."),
+    s(&["tools"], "Choose your languages", "Click “Languages” in this line. Only what a video doesn't have yet is searched for."),
+    s(&["do"], "Find them", "Click “Find subtitles”. Nothing is saved until you have seen what was found."),
+    s(&["list"], "See what was found", "Each language has its own column. An orange line asks about a subtitle that may not fit: is it in sync, too early or too late?"),
+    s(&["details"], "Watch before you decide", "Click “Play from the first words” to see a subtitle with the video. You can shift it until it fits."),
+    s(&["do"], "Save them", "They are saved inside the .wittyinfo file, or beside the video for other players. This line says which. Subtitles for specials and trailers are found under “Tidy up”."),
 ];
 
 const CHAPTERS: &[Step] = &[
     s(&["list"], "What chapters are for", "Chapters let you jump to a scene. This page also finds where an intro or the credits are, so a player can skip them."),
-    s(&["details"], "Check the times", "A list is made for one copy of a film. One that may not fit yours waits here: tick it if it is right, then press “Save for this file”."),
+    s(&["details"], "Check the times", "A list is made for one copy of a film. One that may not fit yours waits here: check it if it is right, then click “Save for this file”."),
     s(&["do"], "Save them", "Into the .wittyinfo file for WittyMediaServer, or into the video for every other player. “Search first” only looks, and saves nothing."),
 ];
 
 const CONVERT: &[Step] = &[
-    s(&["do"], "Pick what you want", "Smaller files, files that play everywhere, or only another file type. “More…” has every other preset, HandBrake’s too."),
-    s(&["list"], "How much space it saves", "Each file shows a careful guess of what is saved. The real saving is usually larger."),
-    s(&["details"], "Your originals are safe", "Converting makes a new file. If the result looks damaged or far too small, it is held back and you are asked."),
-    s(&["do"], "Take parts out", "“Copy parts out…” saves the subtitles, covers, sound tracks and chapters inside a video as files. Nothing is converted."),
+    s(&["wants"], "Pick what you want", "Smaller files, files that play everywhere, or only another file type. “More options” has every other preset, HandBrake’s too."),
+    s(&["list"], "How much space you save", "The green bar is the new size compared with the old one. It is a careful guess: you usually save more."),
+    s(&["list"], "Your originals are safe", "Converting makes a new file. If the result looks damaged or far too small, it is held back and you are asked."),
+    s(&["do"], "Take parts out", "“Extract tracks” saves the subtitles, covers, sound tracks and chapters inside a video as files. Nothing is converted."),
 ];
 
 const HISTORY: &[Step] = &[
     s(&["past"], "Everything that was done", "Day by day, with the newest at the top. Files that were done together belong together."),
-    s(&["past-top"], "Get old names back", "Press Undo on an entry. All files renamed with it get their old names again."),
+    s(&["past-top"], "Get old names back", "Click Undo on an entry. All files renamed with it get their old names again."),
 ];
 
 const AUTO: &[Step] = &[
-    s(&["auto-top"], "Let it work by itself", "This page looks after folders you choose. Nothing happens until you turn on a switch and press “Start”."),
+    s(&["auto-top"], "Let it work by itself", "This page looks after folders you choose. Nothing happens until you turn on a switch and click “Start”."),
     s(&["auto-top"], "Recipes: what to do", "Each switch says what it does, such as making huge videos smaller. “Edit” changes one, and “Advanced” lets you make your own."),
     s(&["auto-top"], "Watched folders: where to look", "Add a folder to watch. Whatever arrives there goes through the first recipe that fits."),
     s(&["auto-tools"], "What is going on", "This line says if something runs, and if not, why. You can pause at any time."),
@@ -72,7 +73,7 @@ const FILES: &[Step] = &[
     s(&["lib-top"], "Choose a folder", "A show, a film, or your whole library. It is only looked at: you see every change before it is made."),
     s(&["lib-list"], "What lies around your videos", "Posters, subtitles and info files are listed under the video they belong to, with what will happen to each."),
     s(&["do"], "Pack, unpack, or both", "“Pack into one file” puts them inside a .wittyinfo file for each video. “Take out as files” is for other media servers. “Keep both” does the two and keeps them the same."),
-    s(&["lib-which"], "Find what needs care", "Show only videos without a picture or subtitles, or files that are damaged. After you change files yourself, press Scan for changes."),
+    s(&["lib-which"], "Find what needs care", "Show only videos without a picture or subtitles, or files that are damaged. After you change files yourself, click “Scan for changes”."),
 ];
 
 const EXTRAS: &[Step] = &[
@@ -84,9 +85,9 @@ const EXTRAS: &[Step] = &[
 ];
 
 const MISSING: &[Step] = &[
-    s(&["do", "lib-top"], "What don't you have?", "Choose a folder with shows, then press the Check button. Your files are compared with the episode lists online."),
-    s(&["lib-gaps"], "Read the result", "Missing episodes are listed by season. A whole season that isn't there is said as such. What hasn't aired yet doesn't count."),
-    s(&["do"], "Keep it", "“Save this list” writes the result into the show's .wittyinfo file, so that WittyMediaServer can show it."),
+    s(&["do", "lib-top"], "What don't you have?", "Choose a folder with shows, then click the Check button. Your files are compared with the episode lists online."),
+    s(&["lib-gaps"], "Read the result", "Each small bar is one episode, and orange means missing. The missing ones are listed below. Click “Ignore” for those you don't want."),
+    s(&["do"], "Keep it", "“Save this list” writes the result into the show's .wittyinfo file, so that WittyMediaServer can show it. You can also copy it or save it as a text file."),
 ];
 
 const PREFS: &[Step] = &[
@@ -96,13 +97,13 @@ const PREFS: &[Step] = &[
 ];
 
 const NETWORK: &[Step] = &[
-    s(&["network"], "Files on another computer", "Type the address of your NAS or server, and your user name and password there. Then press “Connect”."),
-    s(&["network"], "Its folders open here", "Tick what you want and add it to the list. You work on it as if it were on this computer."),
+    s(&["network"], "Files on another computer", "Type the address of your NAS or server, and your user name and password there. Then click “Connect”."),
+    s(&["network"], "Its folders open here", "Check what you want and add it to the list. You work on it as if it were on this computer."),
     s(&["network"], "Something else?", "“More” has the other kinds of servers. A folder that your computer shows already needs none of this: add it like any folder."),
 ];
 
 const NAMES: &[Step] = &[
-    s(&["names"], "The name in your files", "It stands at the top, and you can write your own. Services don't always agree: press “Use” beside the one you like."),
+    s(&["names"], "The name in your files", "It stands at the top, and you can write your own. Services don't always agree: click “Use” beside the one you like."),
     s(&["names"], "Everything else it is called", "Other languages, studios and their logos are below. Press a line to open it. They are kept in the .wittyinfo file."),
 ];
 

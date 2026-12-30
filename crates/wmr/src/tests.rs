@@ -445,6 +445,10 @@ fn keyboard_and_mouse() {
     until(&mut h, "nothing done", |a| a.settled());
     assert!(d.path().join("Amber (2001).mkv").exists());
     app(&mut h).guesses_too = true;
+    // They were looked up, and not found.
+    app(&mut h).rows.iter_mut().for_each(|r| (r.why, r.ok) = (None, true));
+    app(&mut h).plan();
+    until(&mut h, "planned", |a| a.settled());
     press(&mut h, M::COMMAND, Key::Enter);
     until(&mut h, "renamed", |a| a.settled() && a.counts.done > 0);
     assert!(d.path().join("Amber (2001)/Amber (2001).mkv").exists());
@@ -553,7 +557,8 @@ fn history_is_a_diary() {
     for n in ["Renamed 6 files", "2 subtitles saved", "Renamed 2 files"] {
         let _ = h.get_by_label(n);
     }
-    assert_eq!(h.query_all_by_label("Undo").count(), 1, "nothing to undo twice");
+    // The page is called that too.
+    assert_eq!(h.query_all_by_label("Undo").count(), 2, "nothing to undo twice");
     shot(&mut h, "history-diary");
     h.get_by_label("Show all files").click();
     h.step();

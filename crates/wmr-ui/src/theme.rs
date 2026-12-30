@@ -360,8 +360,7 @@ fn paint(ctx: &egui::Context) {
             v.hyperlink_color = k.accent;
             v.warn_fg_color = k.warn;
             v.error_fg_color = k.bad;
-            v.selection.bg_fill =
-                if theme == egui::Theme::Dark { k.accent.gamma_multiply(0.35) } else { k.accent.gamma_multiply(0.22) };
+            v.selection.bg_fill = k.sel;
             v.selection.stroke = Stroke::new(1.0, k.text);
             v.window_corner_radius = CornerRadius::same(8);
             v.menu_corner_radius = CornerRadius::same(6);

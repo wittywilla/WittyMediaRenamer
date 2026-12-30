@@ -258,11 +258,11 @@ impl App {
                 }
             });
         }
-        egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 12)).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 10)).show(ui, |ui| {
             let small = crate::calm::short(ui);
-            ui.label(RichText::new("What was done").font(bold(if small { 22.0 } else { 28.0 })));
+            ui.label(RichText::new("What was done").font(bold(if small { 17.0 } else { 20.0 })));
             let off = if self.st.keep_history { "" } else { " The history is turned off, so new renames aren't added." };
-            ui.label(RichText::new(format!("{} renamed so far.{off}", files(self.past_all.max(0) as usize))).size(14.0).color(k.dim));
+            ui.label(RichText::new(format!("{} renamed so far.{off}", files(self.past_all.max(0) as usize))).size(12.5).color(k.dim));
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 let r = ui.add(edit(&mut self.past_find).hint_text("Find an old or new name").desired_width(260.0));
@@ -290,7 +290,7 @@ impl App {
         area.show_rows(ui, PAST, lines.len(), |ui, range| {
             for l in &lines[range] {
                 let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), PAST), Sense::click());
-                let r = r.shrink2(vec2(24.0, 0.0));
+                let r = r.shrink2(vec2(16.0, 0.0));
                 let put = |x: f32, w: f32, s: &str, f, c| {
                     let mut j = egui::text::LayoutJob::simple_singleline(s.to_owned(), f, c);
                     j.wrap = egui::text::TextWrapping::truncate_at_width(w.max(10.0));
@@ -299,21 +299,25 @@ impl App {
                 };
                 let name = |s: &str| s.rsplit(['/', '\\']).next().unwrap_or(s).to_owned();
                 match l {
-                    Past::Day(d) => put(0.0, r.width(), d, bold(16.0), k.text),
+                    Past::Day(d) => put(0.0, r.width(), d, bold(13.0), k.dim),
                     Past::Batch(at, n) => {
                         let p = &self.past[*at];
                         let on = self.past_sel.as_ref() == Some(&p.batch);
-                        ui.painter().rect_filled(r.shrink2(vec2(0.0, 1.0)), 7.0, if on { k.accent.gamma_multiply(0.25) } else if resp.hovered() { k.line } else { k.raised });
-                        put(12.0, 60.0, &hour(&p.when), font(13.0), k.dim);
+                        ui.painter().rect_filled(r.shrink2(vec2(0.0, 1.0)), 4.0, if on { k.sel } else if resp.hovered() { k.raised } else { k.hover });
+                        put(12.0, 60.0, &hour(&p.when), font(12.5), k.dim);
                         let what = did(p, *n);
-                        put(70.0, r.width() - 190.0, &what, bold(14.0), if p.undone { k.dim } else { k.text });
+                        put(70.0, r.width() - 190.0, &what, bold(13.0), if p.undone { k.dim } else { k.text });
                         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, on, &what));
-                        let b = egui::Rect::from_min_size(egui::pos2(r.right() - 88.0, r.top() + 4.0), vec2(80.0, PAST - 8.0));
+                        let b = egui::Rect::from_min_size(egui::pos2(r.right() - 88.0, r.top() + 3.0), vec2(80.0, PAST - 6.0));
                         if p.undone {
                             icon(ui.painter(), egui::Rect::from_center_size(b.left_center() + vec2(12.0, 0.0), vec2(11.0, 11.0)), Icon::Back, k.dim);
-                            put(b.left() - r.left() + 24.0, 60.0, "Undone", font(13.0), k.dim);
+                            put(b.left() - r.left() + 24.0, 60.0, "Undone", font(12.5), k.dim);
                         } else {
-                            let u = ui.new_child(egui::UiBuilder::new().id_salt(("undo", &p.batch)).max_rect(b)).add_enabled_ui(free, |ui| ui.add_sized(b.size(), egui::Button::new("Undo").fill(k.line))).inner;
+                            let u = ui.new_child(egui::UiBuilder::new().id_salt(("undo", &p.batch)).max_rect(b)).add_enabled_ui(free, |ui| {
+                                ui.spacing_mut().interact_size.y = 18.0;
+                                ui.spacing_mut().button_padding.y = 0.0;
+                                ui.add_sized(b.size(), egui::Button::new(RichText::new("Undo").size(12.0)))
+                            }).inner;
                             if u.on_hover_text(format!("The old names come back for {}", files(*n))).clicked() {
                                 undo = Some(p.batch.clone());
                             }
@@ -325,13 +329,13 @@ impl App {
                     Past::File(at) => {
                         let p = &self.past[*at];
                         let half = (r.width() - 70.0) / 2.0;
-                        put(70.0, half - 12.0, &name(&p.from), font(13.0), k.dim);
-                        put(70.0 + half, half, &name(&p.to), font(13.0), if p.undone { k.dim } else { k.text });
+                        put(70.0, half - 12.0, &name(&p.from), font(12.5), k.dim);
+                        put(70.0 + half, half, &name(&p.to), font(12.5), if p.undone { k.dim } else { k.text });
                         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListItem, true, format!("{} became {}", p.from, p.to)));
                         resp.on_hover_text(format!("Was: {}\nNow: {}", p.from, p.to));
                     }
                     Past::More(at, n) => {
-                        put(70.0, r.width() - 70.0, &format!("{} more: show them", files(*n)), font(13.0), k.accent);
+                        put(70.0, r.width() - 70.0, &format!("{} more: show them", files(*n)), font(12.5), k.accent);
                         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Show all files"));
                         if resp.clicked() {
                             self.past_sel = Some(self.past[*at].batch.clone());
@@ -339,12 +343,12 @@ impl App {
                     }
                     Past::Deed(at) => {
                         let d = &self.deeds[*at];
-                        ui.painter().rect_filled(r.shrink2(vec2(0.0, 1.0)), 7.0, k.raised);
-                        put(12.0, 60.0, &hour(&d.when), font(13.0), k.dim);
-                        let head = ui.painter().layout_no_wrap(d.what.clone(), bold(14.0), k.text);
+                        ui.painter().rect_filled(r.shrink2(vec2(0.0, 1.0)), 4.0, k.hover);
+                        put(12.0, 60.0, &hour(&d.when), font(12.5), k.dim);
+                        let head = ui.painter().layout_no_wrap(d.what.clone(), bold(13.0), k.text);
                         let w = head.size().x;
                         ui.painter().galley(egui::pos2(r.left() + 70.0, r.center().y - head.size().y / 2.0), head, k.text);
-                        put(82.0 + w, r.width() - w - 94.0, &crate::guide::several(&d.files), font(13.0), k.dim);
+                        put(82.0 + w, r.width() - w - 94.0, &crate::guide::several(&d.files), font(12.5), k.dim);
                         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListItem, true, &d.what));
                         resp.on_hover_text(d.files.iter().take(20).cloned().collect::<Vec<_>>().join("\n"));
                     }
@@ -398,7 +402,7 @@ impl App {
     }
 }
 
-const PAST: f32 = 34.0;
+const PAST: f32 = 26.0;
 
 /// A line of the history. The numbers are places in the list of renames or of other deeds.
 enum Past {

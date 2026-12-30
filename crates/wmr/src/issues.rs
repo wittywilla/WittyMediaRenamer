@@ -3,7 +3,7 @@
 
 use eframe::egui::{self, Color32, CursorIcon, Rect, Response, Role, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 use wmr_core::chars::Way;
-use wmr_core::job::{self, Numbering};
+use wmr_core::job;
 use wmr_core::lookup::Found;
 use wmr_core::model::Kind;
 use wmr_ui::theme::{Colors, bold, colors, font};
@@ -313,7 +313,7 @@ impl App {
             }
             Act::Order(o) => {
                 let Some(key) = self.rows[i].item.found.as_ref().map(job::show_key) else { return };
-                let n = self.numbering.entry(key.clone()).or_insert_with(Numbering::default);
+                let n = self.numbering.entry(key.clone()).or_default();
                 n.from.clone_from(o);
                 self.renumber(&key);
             }

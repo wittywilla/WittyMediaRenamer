@@ -1,4 +1,4 @@
-//! Library tools: what lies around videos goes into their `.wittyinfo` or out of it, and a show's specials, extras and
+//! Tidy up: what lies around videos goes into their `.wittyinfo` or out of it, and a show's specials, extras and
 //! trailers are kept in order, with their subtitles.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -18,6 +18,8 @@ use wmr_ui::widgets::{badge, callout, cut, edit, named, note, primary, segmented
 use crate::app::{App, Row, Tab};
 use crate::bars::files;
 use crate::calm;
+use crate::foot::main_button;
+use crate::layout::{Spot, filter};
 use crate::guide::Report;
 use crate::work::{Id, Lane, Msg};
 
@@ -108,13 +110,14 @@ pub struct Tools {
     pub ticked: BTreeSet<usize>,
     /// Shows with changes that aren't saved.
     changed: BTreeSet<PathBuf>,
-    find: String,
+    pub find: String,
     pub checked: HashMap<PathBuf, Result<Checked, String>>,
-    no_specials: bool,
-    /// Shows with nothing missing aren't listed.
-    only_missing: bool,
+    pub no_specials: bool,
+    /// Which shows are listed on the page of missing episodes, and those without their lines.
+    pub shows: crate::gaps_page::Shows,
+    pub folded: HashSet<usize>,
     /// Seasons whose missing episodes are all listed by name.
-    long: HashSet<(usize, u32)>,
+    pub long: HashSet<(usize, u32)>,
     /// The titles in the list were opened here once: after that a person chooses.
     opened: bool,
     pub report: Option<Report>,
@@ -392,7 +395,7 @@ impl App {
         let go = std::mem::take(&mut self.go_now);
         let k = colors(ui);
         let bar = |y| Frame::new().fill(k.bg).inner_margin(Margin::symmetric(10, y));
-        Panel::top("tools-top").frame(bar(6)).resizable(false).show(ui, |ui| self.tools_top(ui)).mark("lib-top");
+        Panel::top("tools-top").frame(bar(0)).resizable(false).exact_size(34.0).show(ui, |ui| self.tools_top(ui)).mark("lib-top");
         if self.tools.report.is_some() {
             Panel::top("tools-said").frame(bar(5)).resizable(false).show(ui, |ui| self.tools_said(ui));
         }
@@ -440,11 +443,12 @@ impl App {
     fn tools_top(&mut self, ui: &mut Ui) {
         let k = colors(ui);
         let free = !self.held_up() && !self.is_busy(Lane::Tools);
-        ui.horizontal(|ui| {
-            let views = [(View::Files, "Posters and subtitles", "The files around your videos"), (View::Extras, "Trailers and extras", "Specials, extras and trailers: what they are, what they belong to, and their subtitles"), (View::Missing, "Missing episodes", "Episodes, specials and seasons you don't have")];
+        ui.horizontal_centered(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            let views = [(View::Missing, "Missing episodes", "Episodes, specials and seasons you don't have"), (View::Files, "Artwork and subtitles", "The files around your videos"), (View::Extras, "Trailers and extras", "Specials, extras and trailers: what they are, what they belong to, and their subtitles")];
             segmented(ui, &mut self.tools.view, &views);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button("Look into a file…").on_hover_text("Shows what is inside any .wittyinfo file").clicked()
+                if crate::ledger::quiet_link(ui, "Look into a file…").on_hover_text("Shows what is inside any .wittyinfo file").clicked()
                     && let Some(f) = rfd::FileDialog::new().add_filter("Witty info", &["wittyinfo"]).pick_file()
                 {
                     let r = folder::inside(&f);
@@ -453,17 +457,16 @@ impl App {
                     self.tools.root.get_or_insert_with(PathBuf::new);
                     self.tools.owners.get_or_insert_with(Vec::new);
                 }
-                if self.tools.root.is_some() && ui.add_enabled(free, egui::Button::new("Scan for changes")).on_hover_text("Looks at the folder again, for files that were added or changed").clicked() {
+                let Some(r) = self.tools.root.clone() else { return };
+                if crate::ledger::quiet_link(ui, "Scan for changes").on_hover_text("Looks at the folder again, for files that were added or changed").clicked() && free {
                     self.tools_read();
                 }
-                if self.tools.root.is_some() && ui.add_enabled(free, egui::Button::new("Choose a folder…")).clicked() {
+                if crate::ledger::quiet_link(ui, "Change folder").clicked() && free {
                     self.tools_ask();
                 }
-                if let Some(r) = &self.tools.root {
-                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        cut(ui, RichText::new(r.to_string_lossy()).color(k.dim)).on_hover_text(r.to_string_lossy());
-                    });
-                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    cut(ui, RichText::new(r.to_string_lossy()).font(egui::FontId::monospace(11.0)).color(k.dim)).on_hover_text(r.to_string_lossy());
+                });
             });
         });
     }
@@ -559,8 +562,8 @@ impl App {
     fn tools_files(&mut self, ui: &mut Ui, go: bool) {
         let k = colors(ui);
         let bar = |y| Frame::new().fill(k.bg).inner_margin(Margin::symmetric(10, y));
-        Panel::top("tools-which").frame(bar(4)).resizable(false).show(ui, |ui| self.which_bar(ui)).mark("lib-which");
-        Panel::bottom("tools-do").frame(bar(7)).resizable(false).show(ui, |ui| self.do_bar(ui, go)).mark("do");
+        Panel::top("tools-which").frame(Frame::new().fill(k.hover).inner_margin(Margin::symmetric(5, 0))).resizable(false).exact_size(28.0).show(ui, |ui| self.which_bar(ui)).mark("lib-which");
+        Panel::bottom("tools-do").frame(Frame::new().fill(k.hover).inner_margin(Margin::symmetric(12, 7))).resizable(false).show(ui, |ui| self.do_bar(ui, go)).mark("do");
         if self.tools.look.is_some() {
             Panel::right("tools-look").frame(bar(8)).resizable(true).default_size(290.0).size_range(230.0..=480.0).show(ui, |ui| self.look_in(ui)).mark("details");
         }
@@ -583,16 +586,21 @@ impl App {
             (Which::Alone, "No video", "A .wittyinfo file whose video was renamed or deleted"),
             (Which::Broken, "Can't be read", "Damaged, or not a .wittyinfo file at all"),
         ];
-        ui.horizontal_wrapped(|ui| {
-            for (w, name, about) in all {
+        ui.horizontal_centered(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for (w, name, _) in all {
                 let n = l.iter().filter(|o| Tools::takes(w, o)).count();
                 if n == 0 && w != Which::All && t.which != w {
                     continue;
                 }
-                let bad = matches!(w, Which::Changed | Which::Broken | Which::Alone);
-                let text = RichText::new(format!("{name} {n}")).color(if bad { k.warn } else { k.text });
-                let r = ui.selectable_label(t.which == w, text);
-                if (if about.is_empty() { r } else { r.on_hover_text(about) }).clicked() {
+                let spot = match w {
+                    Which::All => Spot::None,
+                    Which::Broken => Spot::Full(k.bad),
+                    Which::Changed | Which::Alone => Spot::Full(k.warn),
+                    Which::Lacks => Spot::Ring(k.dim),
+                    _ => Spot::Full(k.good),
+                };
+                if filter(ui, name, n, spot, t.which == w, false) {
                     t.which = w;
                 }
             }
@@ -617,13 +625,15 @@ impl App {
             return calm::page(ui, "tools-none", |ui| calm::heading(ui, head, more));
         }
         ui.spacing_mut().item_spacing.y = 0.0;
-        ScrollArea::vertical().id_salt("things").auto_shrink([false, false]).show_rows(ui, 30.0, lines.len(), |ui, range| {
+        ui.spacing_mut().scroll.fade.strength = 0.0;
+        ScrollArea::vertical().id_salt("things").auto_shrink([false, false]).show_rows(ui, 24.0, lines.len(), |ui, range| {
             for (i, n) in lines[range].iter().copied() {
-                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
                 let mut ui = ui.new_child(egui::UiBuilder::new().id_salt((i, n)).max_rect(r.shrink2(vec2(10.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
                 match n {
                     None => {
-                        ui.painter().rect_filled(r, 0.0, k.bg);
+                        ui.painter().rect_filled(r, 0.0, k.hover);
+                        ui.painter().hline(r.x_range(), r.top() + 0.5, Stroke::new(1.0, k.line));
                         if self.owner_line(&mut ui, i, &k) {
                             open = Some(i);
                         }
@@ -651,7 +661,7 @@ impl App {
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if o.things.iter().any(|x| x.state != State::Loose) {
-                look = ui.add(egui::Button::new("What's inside?").min_size(vec2(0.0, 24.0))).clicked();
+                look = crate::ledger::quiet_link(ui, "What's inside?").clicked();
             }
             let lacks = o.lacks();
             if let Some(p) = &o.problem {
@@ -759,7 +769,7 @@ impl App {
             if self.tools.way == Way::Pack {
                 ui.add_space(8.0);
                 let mut away = !self.tools.keep;
-                if wmr_ui::widgets::check(ui, &mut away, "Then move the leftover files away").on_hover_text("Into this app's own folder. Undo or the History page brings them back").changed() {
+                if wmr_ui::widgets::check(ui, &mut away, "Then move the leftover files away").on_hover_text("Into this app's own folder. Undo brings them back").changed() {
                     self.tools.keep = !away;
                 }
             }
@@ -767,7 +777,7 @@ impl App {
         let (n, about) = (pack + out, WAYS.iter().find(|w| w.0 == self.tools.way).map_or("", |w| w.2));
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.set_min_height(44.0);
+            ui.set_min_height(34.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if n > 0 {
                     let text = match self.tools.way {
@@ -775,7 +785,7 @@ impl App {
                         Way::Unpack => format!("Take out {}", items(out)),
                         Way::Both => format!("Update {}", items(n)),
                     };
-                    if primary(ui, &text, free).clicked() || (go && free) {
+                    if main_button(ui, &text, "", free, true).clicked() || (go && free) {
                         self.tools_run();
                     }
                 }
@@ -817,8 +827,8 @@ impl App {
                         Way::Unpack => (format!("{} will come out as files", items(out)), k.text),
                         Way::Both => (format!("{} will be brought up to date", items(n)), k.text),
                     };
-                    cut(ui, RichText::new(s).font(bold(15.0)).color(c));
-                    cut(ui, RichText::new(about).size(13.0).color(k.dim)).on_hover_text(format!("{about} Your videos aren't changed."));
+                    cut(ui, RichText::new(s).font(bold(12.5)).color(c));
+                    cut(ui, RichText::new(about).size(11.5).color(k.dim)).on_hover_text(format!("{about} Your videos aren't changed."));
                 });
             });
         });
@@ -857,7 +867,7 @@ impl App {
         if n > 1 {
             Panel::left("tools-shows").frame(bar(6, 6)).resizable(true).default_size(if small { 150.0 } else { 210.0 }).size_range(130.0..=340.0).show(ui, |ui| self.shows(ui)).mark("lib-shows");
         }
-        Panel::bottom("tools-save").frame(bar(10, 7)).resizable(false).show(ui, |ui| self.save_bar(ui, go)).mark("do");
+        Panel::bottom("tools-save").frame(Frame::new().fill(k.hover).inner_margin(Margin::symmetric(12, 6))).resizable(false).show(ui, |ui| self.save_bar(ui, go)).mark("do");
         Panel::top("tools-parts").frame(bar(10, 5)).resizable(false).show(ui, |ui| self.parts(ui)).mark("lib-parts");
         if !self.tools.hand().is_empty() {
             Panel::right("tools-edit").frame(bar(8, 8)).resizable(true).default_size(if small { 270.0 } else { 340.0 }).size_range(250.0..=520.0).show(ui, |ui| self.edit_extras(ui)).mark("details");
@@ -874,27 +884,12 @@ impl App {
         ui.add(edit(&mut t.find).hint_text("Find a show or film").desired_width(f32::INFINITY));
         let find = wmr_core::text::key(&t.find);
         let mut to = None;
-        let missing = t.view == View::Missing;
-        if missing {
-            wmr_ui::widgets::check(ui, &mut t.only_missing, "Only with something missing");
-        }
-        let (no_specials, only) = (t.no_specials, t.only_missing && missing);
-        let lacks = |s: &Set| t.checked.get(&s.dir).and_then(|c| c.as_ref().ok()).map(|c| c.count(no_specials));
         ScrollArea::vertical().id_salt("shows").auto_shrink([false, false]).show(ui, |ui| {
-            for (i, s) in t.sets.iter().flatten().enumerate().filter(|(_, s)| !missing || (s.show && (!only || lacks(s).is_some_and(|n| n > 0)))).filter(|(_, s)| find.is_empty() || wmr_core::text::key(&s.title).contains(&find)) {
+            for (i, s) in t.sets.iter().flatten().enumerate().filter(|(_, s)| find.is_empty() || wmr_core::text::key(&s.title).contains(&find)) {
                 ui.horizontal(|ui| {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let new = s.extras.iter().any(|x| !x.listed);
-                        if missing {
-                            match (t.checked.get(&s.dir), lacks(s)) {
-                                (_, Some(0)) => drop(ui.label(RichText::new("Complete").size(12.0).color(k.good))),
-                                (_, Some(n)) => drop(ui.label(RichText::new(n.to_string()).size(12.0).color(k.warn)).on_hover_text("Missing")),
-                                (Some(Err(_)), _) => drop(ui.label(RichText::new("?").size(12.0).color(k.warn)).on_hover_text("Couldn't be checked")),
-                                _ => {}
-                            }
-                        } else {
                         ui.label(RichText::new(s.extras.len().to_string()).size(12.0).color(if new { k.warn } else { k.faint })).on_hover_text(if new { "Some aren't listed in the .wittyinfo yet" } else { "Extras and specials" });
-                        }
                         ui.with_layout(Layout::left_to_right(Align::Center).with_main_justify(true).with_main_align(Align::Min), |ui| {
                             if ui.add(egui::Button::selectable(t.at == i, &s.title).truncate()).clicked() {
                                 to = Some(i);
@@ -970,210 +965,12 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ What's missing
-
-    fn tools_missing(&mut self, ui: &mut Ui, go: bool) {
-        let k = colors(ui);
-        let bar = |x, y| Frame::new().fill(k.bg).inner_margin(Margin::symmetric(x, y));
-        let shows: Vec<usize> = self.tools.sets.iter().flatten().enumerate().filter(|(_, s)| s.show).map(|(i, _)| i).collect();
-        if shows.is_empty() {
-            ui.painter().rect_filled(ui.max_rect(), 0.0, k.bg);
-            return calm::page(ui, "tools-none", |ui| calm::heading(ui, "No show here", "Choose the folder of a show, or one with shows in it."));
-        }
-        if !shows.contains(&self.tools.at) {
-            self.tools.at = shows[0];
-            self.tools.ticked.clear();
-        }
-        let free = !self.held_up() && !self.is_busy(Lane::Tools);
-        if shows.len() > 1 {
-            Panel::left("tools-shows").frame(bar(6, 6)).resizable(true).default_size(210.0).size_range(130.0..=340.0).show(ui, |ui| self.shows(ui)).mark("lib-shows");
-        }
-        Panel::bottom("tools-gaps").frame(bar(10, 7)).resizable(false).show(ui, |ui| {
-            let sum = self.tools.checked.values().filter(|c| c.as_ref().is_ok_and(|c| !c.saved)).count();
-            ui.horizontal(|ui| {
-                ui.set_min_height(30.0);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let all = if shows.len() == 1 { "Check this show".to_owned() } else { format!("Check all {} shows", shows.len()) };
-                    if sum > 0 {
-                        if primary(ui, "Save this list", free).on_hover_text("Into each show's show.wittyinfo file, with today's date, so that WittyMediaServer can show what is missing").clicked() || (go && free) {
-                            self.gaps_keep();
-                        }
-                        if ui.add_enabled(free, egui::Button::new("Check again").min_size(vec2(0.0, 26.0))).clicked() {
-                            self.gaps_ask(&shows);
-                        }
-                    } else if primary(ui, &all, free).clicked() || (go && free) {
-                        self.gaps_ask(&shows);
-                    }
-                    if shows.len() > 1 && ui.add_enabled(free, egui::Button::new("Check only this one").min_size(vec2(0.0, 26.0))).clicked() {
-                        self.gaps_ask(&[self.tools.at]);
-                    }
-                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        wmr_ui::widgets::check(ui, &mut self.tools.no_specials, "Leave out specials");
-                        
-                    });
-                });
-            });
-        }).mark("do");
-        CentralPanel::no_frame().frame(Frame::new().fill(k.bg).inner_margin(Margin::symmetric(24, 16))).show(ui, |ui| self.gaps_of(ui, free)).mark("lib-gaps");
-    }
-
-    fn gaps_ask(&mut self, which: &[usize]) {
-        let list: Vec<Set> = which.iter().filter_map(|i| self.tools.sets.as_ref()?.get(*i)).cloned().collect();
-        self.tools.report = None;
-        self.start(Lane::Tools);
-        self.work.gaps_ask(list, self.st.clone());
-    }
-
-    fn gaps_keep(&mut self) {
-        let t = &self.tools;
-        let mut jobs = Vec::new();
-        for s in t.sets.iter().flatten() {
-            if let Some(Ok(c)) = t.checked.get(&s.dir)
-                && !c.saved
-                && let Some((key, all)) = c.lists.get(c.by)
-            {
-                jobs.push((s.clone(), (*key).to_owned(), all.clone()));
-            }
-        }
-        self.tools.report = None;
-        self.start(Lane::Rename);
-        self.work.gaps_keep(jobs);
-    }
-
-    fn gaps_of(&mut self, ui: &mut Ui, free: bool) {
-        let k = colors(ui);
-        let t = &mut self.tools;
-        let Some(s) = t.sets.as_ref().and_then(|l| l.get(t.at)).cloned() else { return };
-        let c = match t.checked.get_mut(&s.dir) {
-            None => {
-                let ask = if self.is_busy(Lane::Tools) { "Being looked up now." } else { "Compares your folder with the episode lists online. Nothing is downloaded." };
-                calm::heading(ui, &s.title, ask);
-                return;
-            }
-            Some(Err(e)) => {
-                calm::heading(ui, &s.title, "");
-                callout(ui, k.warn, |ui| {
-                    ui.label("This show couldn't be checked.");
-                    note(ui, e);
-                });
-                return;
-            }
-            Some(Ok(c)) => c,
-        };
-        let n = c.count(t.no_specials);
-        let (text, col) = match n {
-            0 => ("Nothing is missing.".to_owned(), k.good),
-            1 => ("1 episode is missing.".into(), k.text),
-            n => (format!("{n} episodes are missing."), k.text),
-        };
-        cut(ui, RichText::new(&s.title).size(15.0).color(k.dim));
-        ui.label(RichText::new(text).font(bold(if calm::short(ui) { 22.0 } else { 26.0 })).color(col));
-        ui.add_space(4.0);
-        let name = |i: usize| wmr_core::titles::service_name(c.lists[i].0);
-        let mut by = c.by;
-        ui.horizontal_wrapped(|ui| {
-            if c.lists.len() > 1 {
-                ui.label("Checked against the episode list of");
-                let r = ComboBox::from_id_salt("gaps-by").selected_text(name(by)).show_ui(ui, |ui| {
-                    for i in 0..c.lists.len() {
-                        ui.selectable_value(&mut by, i, name(i));
-                    }
-                });
-                named(&r.response, "Whose episode list");
-                r.response.on_hover_text("Websites count some shows differently. Use the one your files are numbered by");
-            } else if !c.lists.is_empty() {
-                ui.label(format!("Checked against {}'s episode list.", name(0)));
-            }
-            if n > 0 && ui.button("Copy list").on_hover_text("The missing episodes as text").clicked() {
-                let all: Vec<String> = c.lists[c.by].1.iter().filter(|x| x.season > 0 || !t.no_specials).flat_map(|x| x.missing.iter().map(|e| line_of(&s.title, x.season, e))).collect();
-                ui.ctx().copy_text(all.join("\n"));
-            }
-        });
-        if by != c.by {
-            (c.by, c.saved) = (by, false);
-        }
-        ui.add_space(6.0);
-        let (at, no_specials, long) = (t.at, t.no_specials, &mut t.long);
-        let Some((_, all)) = c.lists.get(c.by) else { return };
-        let mut turn = None;
-        ScrollArea::vertical().id_salt("gaps").auto_shrink([false, false]).show(ui, |ui| {
-            legend(ui, &k);
-            for x in all.iter().filter(|x| x.season > 0 || !no_specials) {
-                ui.add_space(18.0);
-                ui.horizontal(|ui| {
-                    let name = if x.season == 0 { "Specials".to_owned() } else { format!("Season {}", x.season) };
-                    ui.label(RichText::new(name).font(bold(16.0)));
-                    let (says, c) = match x {
-                        _ if x.listed == 0 => ("not aired yet".to_owned(), k.dim),
-                        _ if x.missing.is_empty() && x.unwanted.is_empty() => (format!("all {} there", x.listed), k.good),
-                        _ if x.missing.is_empty() => (format!("{} there, and you don't want the others", x.have), k.good),
-                        _ if x.whole() && x.season > 0 => ("the whole season is missing".into(), k.dim),
-                        _ => (format!("{} of {} there", x.have, x.listed), k.dim),
-                    };
-                    ui.colored_label(c, says);
-                });
-                ui.add_space(6.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                    let mut all: Vec<(u32, Tile, Option<&wmr_core::lookup::Ep>)> = x.had.iter().map(|n| (*n, Tile::Had, None)).collect();
-                    all.extend(x.missing.iter().map(|e| (e.number, Tile::Missing, Some(e))));
-                    all.extend(x.unwanted.iter().map(|e| (e.number, Tile::Unwanted, Some(e))));
-                    all.extend(x.coming.iter().map(|e| (e.number, Tile::Coming, Some(e))));
-                    all.sort_by_key(|a| a.0);
-                    for (n, kind, e) in all {
-                        if tile(ui, n, x.season, kind, e, free, &k) {
-                            turn = Some((x.season, n));
-                        }
-                    }
-                });
-                ui.add_space(4.0);
-                let most = if long.contains(&(at, x.season)) { usize::MAX } else { 6 };
-                for e in x.missing.iter().take(most) {
-                    ui.horizontal(|ui| {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let r = ui.add_enabled(free, egui::Button::new("I don't want this one"));
-                            named(&r, &format!("I don't want S{:02}E{:02}", x.season, e.number));
-                            if r.clicked() {
-                                turn = Some((x.season, e.number));
-                            }
-                            ui.label(RichText::new(&e.aired).size(13.0).color(k.dim));
-                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| cut(ui, format!("{}. {}", e.number, e.title)));
-                        });
-                    });
-                }
-                if x.missing.len() > most && ui.button(format!("Show {} more", x.missing.len() - most)).clicked() {
-                    long.insert((at, x.season));
-                }
-                if !x.coming.is_empty() {
-                    let next = x.coming.iter().map(|e| e.aired.as_str()).filter(|d| !d.is_empty()).min().map_or_else(String::new, |d| format!(", the next on {d}"));
-                    note(ui, &format!("{} still to come{next}. They don't count as missing.", episodes(x.coming.len())));
-                }
-            }
-        });
-        if let Some(at) = turn {
-            self.unwanted(&s, at);
-        }
-    }
-
-    /// Not wanted, or wanted after all. It is kept in the show's file at once.
-    fn unwanted(&mut self, s: &Set, at: (u32, u32)) {
-        let Some(Ok(c)) = self.tools.checked.get_mut(&s.dir) else { return };
-        let mut un: BTreeSet<(u32, u32)> = c.lists[c.by].1.iter().flat_map(|x| x.unwanted.iter().map(|e| (x.season, e.number))).collect();
-        if !un.remove(&at) {
-            un.insert(at);
-        }
-        c.lists.iter_mut().for_each(|l| gaps::sort_out(&mut l.1, &un));
-        c.saved = false;
-        self.start(Lane::Rename);
-        self.work.gaps_unwanted(s.clone(), un);
-    }
-
     fn extras_list(&mut self, ui: &mut Ui) {
         let k = colors(ui);
         let shown = self.tools.shown();
         if shown.is_empty() {
             calm::page(ui, "extras-none", |ui| {
-                calm::heading(ui, "No trailers or extras here", "Put them in a folder such as Trailers, Featurettes, Deleted Scenes or Season 00 in the folder of the show or film, then press “Scan for changes”.");
+                calm::heading(ui, "No trailers or extras here", "Put them in a folder such as Trailers, Featurettes, Deleted Scenes or Season 00 in the folder of the show or film, then click “Scan for changes”.");
             });
             return;
         }
@@ -1191,17 +988,16 @@ impl App {
         });
         let Some(s) = t.sets.as_ref().and_then(|l| l.get(t.at)) else { return };
         ui.spacing_mut().item_spacing.y = 0.0;
-        ScrollArea::vertical().id_salt("extras").auto_shrink([false, false]).show_rows(ui, 38.0, shown.len(), |ui, range| {
+        ScrollArea::vertical().id_salt("extras").auto_shrink([false, false]).show_rows(ui, 24.0, shown.len(), |ui, range| {
             for i in shown[range].iter().copied() {
                 let x = &s.extras[i];
-                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
+                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
                 let on = t.ticked.contains(&i);
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, on, &x.title));
                 if on || resp.hovered() {
-                    ui.painter().rect_filled(r, 0.0, if on { k.accent.gamma_multiply(0.2) } else { k.hover });
+                    ui.painter().rect_filled(r, 0.0, if on { k.sel } else { k.hover });
                 }
-                ui.painter().line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, k.line));
-                let mut ui = ui.new_child(egui::UiBuilder::new().id_salt(i).max_rect(r.shrink2(vec2(10.0, 3.0))).layout(Layout::left_to_right(Align::Center)));
+                                let mut ui = ui.new_child(egui::UiBuilder::new().id_salt(i).max_rect(r.shrink2(vec2(10.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
                 let mut tick = on;
                 let c = wmr_ui::widgets::edged(&mut ui, |ui| ui.add(egui::Checkbox::without_text(&mut tick)));
                 named(&c, &format!("Select {}", x.title));
@@ -1236,11 +1032,13 @@ impl App {
                     if x.disputed() {
                         badge(ui, "Numbers differ", k.warn);
                     }
-                    ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        cut(ui, RichText::new(&x.title).size(13.0));
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         let place = x.file.strip_prefix(&s.dir).unwrap_or(&x.file).to_string_lossy();
-                        cut(ui, RichText::new(format!("{} · {} · {place}", x.sort.label(), belongs(x, s.show))).size(12.0).color(k.faint)).on_hover_text(place);
+                        let mut j = egui::text::LayoutJob::default();
+                        j.append(&x.title, 0.0, egui::TextFormat::simple(font(12.5), k.text));
+                        j.append(&format!("{} · {}", x.sort.label(), belongs(x, s.show)), 10.0, egui::TextFormat::simple(font(12.0), k.dim));
+                        j.append(&place, 10.0, egui::TextFormat::simple(egui::FontId::monospace(11.0), k.faint));
+                        ui.add(egui::Label::new(j).truncate().selectable(false)).on_hover_text(place);
                     });
                 });
             }
@@ -1394,7 +1192,7 @@ impl App {
             ui.set_min_height(30.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let can = free && dirty;
-                list = primary(ui, if dirty { "Save this list" } else { "Saved" }, can).on_hover_text(format!("Writes what each one is and where it belongs into {file}. No video is moved")).clicked() || (go && can);
+                list = main_button(ui, if dirty { "Save this list" } else { "Saved" }, "", can, true).on_hover_text(format!("Writes what each one is and where it belongs into {file}. No video is moved")).clicked() || (go && can);
                 let text = if moves == 0 { "Sort into folders".to_owned() } else { format!("Sort {} into folders", files(moves)) };
                 let r = ui.add_enabled(free && moves > 0, egui::Button::new(text).min_size(vec2(0.0, 26.0)));
                 let why = match &plan {
@@ -1417,7 +1215,7 @@ impl App {
                         (_, 0) => ("All sorted and saved. Nothing left to do.".into(), k.good),
                         _ => ("Saved. Using Plex or Jellyfin? Sort them into folders, so they show up there too.".into(), k.text),
                     };
-                    ui.add(egui::Label::new(RichText::new(text).size(14.0).color(c)).wrap());
+                    ui.add(egui::Label::new(RichText::new(text).size(12.5).color(c)).wrap());
                 });
             });
         });
@@ -1432,93 +1230,6 @@ impl App {
             }
         }
     }
-}
-
-impl Checked {
-    pub fn count(&self, no_specials: bool) -> usize {
-        self.lists.get(self.by).map_or(0, |(_, l)| l.iter().filter(|s| s.season > 0 || !no_specials).map(|s| s.missing.len()).sum())
-    }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Tile {
-    Had,
-    Missing,
-    Unwanted,
-    Coming,
-}
-
-fn line_of(show: &str, season: u32, e: &wmr_core::lookup::Ep) -> String {
-    let day = if e.aired.is_empty() { String::new() } else { format!(" ({})", e.aired) };
-    format!("{show} S{season:02}E{:02} {}{day}", e.number, e.title)
-}
-
-fn paint_tile(ui: &Ui, r: egui::Rect, text: &str, kind: Tile, k: &Colors) {
-    let p = ui.painter();
-    let line = |c| p.rect_stroke(r.shrink(0.75), 6.0, Stroke::new(1.5, c), egui::StrokeKind::Inside);
-    let c = match kind {
-        Tile::Had => {
-            p.rect_filled(r, 6.0, k.accent);
-            k.on_accent
-        }
-        Tile::Missing => {
-            line(k.warn);
-            k.text
-        }
-        Tile::Unwanted | Tile::Coming => {
-            p.rect_filled(r, 6.0, k.raised);
-            k.faint
-        }
-    };
-    let g = p.layout_no_wrap(text.to_owned(), if kind == Tile::Had { bold(13.0) } else { font(13.0) }, c);
-    p.galley(r.center() - g.size() / 2.0, g, c);
-    if kind == Tile::Unwanted {
-        p.line_segment([r.left_bottom() + vec2(8.0, -8.0), r.right_top() + vec2(-8.0, 8.0)], Stroke::new(1.5, k.faint));
-    }
-}
-
-/// An episode's number: filled when it is there, hollow when it is missing. Gives whether it was turned to wanted or not.
-fn tile(ui: &mut Ui, n: u32, season: u32, kind: Tile, e: Option<&wmr_core::lookup::Ep>, free: bool, k: &Colors) -> bool {
-    let (r, resp) = ui.allocate_exact_size(vec2(38.0, 30.0), Sense::click());
-    let says = match kind {
-        Tile::Had => "there",
-        Tile::Missing => "missing",
-        Tile::Unwanted => "not wanted",
-        Tile::Coming => "not aired yet",
-    };
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Episode {n}: {says}")));
-    paint_tile(ui, r, &n.to_string(), kind, k);
-    if resp.hovered() || resp.has_focus() {
-        ui.painter().rect_stroke(r.expand(1.5), 7.0, Stroke::new(1.0, k.accent), egui::StrokeKind::Outside);
-    }
-    let mut turned = false;
-    let title = e.map_or_else(|| format!("S{season:02}E{n:02} is there"), |e| format!("{}. {}", e.number, e.title));
-    let resp = resp.on_hover_text(e.map_or_else(|| title.clone(), |e| if e.aired.is_empty() { format!("{title}: {says}") } else { format!("{title}, {}: {says}", e.aired) }));
-    if matches!(kind, Tile::Missing | Tile::Unwanted) {
-        egui::Popup::menu(&resp).show(|ui| {
-            ui.label(RichText::new(&title).font(bold(13.0)));
-            if ui.add_enabled(free, egui::Button::new(if kind == Tile::Missing { "I don't want this one" } else { "I want it after all" })).clicked() {
-                turned = true;
-                ui.close();
-            }
-        });
-    }
-    turned
-}
-
-fn legend(ui: &mut Ui, k: &Colors) {
-    ui.horizontal_wrapped(|ui| {
-        for (kind, name) in [(Tile::Had, "You have it"), (Tile::Missing, "Missing"), (Tile::Unwanted, "You don't want it"), (Tile::Coming, "Not aired yet")] {
-            let (r, _) = ui.allocate_exact_size(vec2(18.0, 16.0), Sense::hover());
-            paint_tile(ui, r, "", kind, k);
-            ui.label(RichText::new(name).size(13.0).color(k.dim));
-            ui.add_space(8.0);
-        }
-    });
-}
-
-fn episodes(n: usize) -> String {
-    if n == 1 { "1 episode".into() } else { format!("{n} episodes") }
 }
 
 /// Asks what each show should have, and compares.

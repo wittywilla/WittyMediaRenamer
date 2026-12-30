@@ -58,7 +58,7 @@ const PARTS: [Part; 9] = [
     },
     Part {
         head: "Nothing is lost",
-        text: &["Undo gives files their old names back, also days later: open History and choose what to undo.", "One exception: putting chapters inside a video replaces that video. The app says so before it does it."],
+        text: &["Undo gives files their old names back, also days later: open the Undo page and choose what to undo.", "One exception: putting chapters inside a video replaces that video. The app says so before it does it."],
         high: 130.0,
         draw: undone,
     },
@@ -150,7 +150,7 @@ fn reading(p: &Painter, r: Rect, k: &Colors) {
 }
 
 fn marks(p: &Painter, r: Rect, k: &Colors) {
-    let all = [(Icon::Matched, "Matched", "found online, ready to go", k.good), (Icon::Guess, "Guess", "only read from the old name", k.dim), (Icon::Need, "Needs you", "pick the right title", k.warn), (Icon::Same, "Already correct", "nothing to do", k.dim)];
+    let all = [(Icon::Matched, "Ready", "found online, ready to rename", k.good), (Icon::Guess, "Guessed", "only read from the old name", k.dim), (Icon::Need, "Needs your answer", "pick the right title", k.warn), (Icon::Same, "Already correct", "nothing to do", k.dim)];
     for (n, (i, t, about, c)) in all.into_iter().enumerate() {
         let y = r.top() + 28.0 + n as f32 * 38.0;
         icon(p, Rect::from_center_size(pos2(r.left() + 26.0, y), vec2(20.0, 20.0)), i, c);
@@ -281,7 +281,7 @@ impl App {
                 ui.add_space(34.0);
                 ui.label(RichText::new("More it can do").font(bold(20.0)));
                 for (t, about) in [
-                    ("Library tools", "Tidy up a folder you already have: pack loose files together, take them out again, sort bonus material, and see which episodes are missing."),
+                    ("Tidy up", "Tidy up a folder you already have: pack loose files together, take them out again, sort bonus material, and see which episodes are missing."),
                     ("Automatic", "Looks after folders you choose: new files get proper names, huge or old videos become smaller, and damage is found. It is off until you turn it on."),
                     ("From a server or NAS", "Works on files on another computer as if they were on this one."),
                     ("The ? button", "Shows you around the page you are on, in a few short steps."),

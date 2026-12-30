@@ -26,7 +26,7 @@ use crate::app::{App, Tab};
 use crate::bars::{files, thousands};
 use crate::calm;
 
-pub const ROW: f32 = 34.0;
+pub const ROW: f32 = 24.0;
 /// Kept free at the right of a list, so that its columns stay under their names when a scroll bar comes.
 const BAR: f32 = 10.0;
 /// How many lines of a long list are read at once.
@@ -217,7 +217,7 @@ fn write_row(ui: &Ui, r: Rect, w: &[f32], cells: &[Cell], at: f32) {
             icon(ui.painter(), Rect::from_center_size(pos2(x + 6.0, r.center().y), vec2(11.0, 11.0)), *i, *c);
             gap = 17.0;
         }
-        let mut j = egui::text::LayoutJob::simple_singleline(s.clone(), font(13.5), *c);
+        let mut j = egui::text::LayoutJob::simple_singleline(s.clone(), font(if r.height() < ROW { 10.5 } else { 12.5 }), *c);
         j.wrap = egui::text::TextWrapping::truncate_at_width((w - gap - 10.0).max(0.0));
         let g = ui.painter().layout_job(j);
         ui.painter().galley(pos2(x + gap, r.center().y - g.size().y / 2.0), g, *c);
@@ -227,10 +227,10 @@ fn write_row(ui: &Ui, r: Rect, w: &[f32], cells: &[Cell], at: f32) {
 
 fn head(ui: &mut Ui, w: &[f32], names: &[&str], at: f32) {
     let k = colors(ui);
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
     ui.painter().rect_filled(r, 0.0, k.bg);
     let w = spread(w, r.width() - at);
-    write_row(ui, r, &w, &names.iter().map(|n| cell(*n, k.dim)).collect::<Vec<_>>(), at + 8.0);
+    write_row(ui, r, &w, &names.iter().map(|n| cell(n.to_uppercase(), k.faint)).collect::<Vec<_>>(), at + 8.0);
 }
 
 /// One line. `tick`: it can be on or off. Gives what was pressed: the line, and its tick.
@@ -239,7 +239,7 @@ fn line(ui: &mut Ui, w: &[f32], on: bool, tick: Option<bool>, name: &str, cells:
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, on, name));
     if on || resp.hovered() {
-        ui.painter().rect_filled(r, 0.0, if on { k.accent.gamma_multiply(0.24) } else { k.hover });
+        ui.painter().rect_filled(r, 0.0, if on { k.sel } else { k.hover });
     }
     if resp.has_focus() {
         ui.painter().rect_stroke(r.shrink(0.5), 0.0, egui::Stroke::new(1.0, k.accent), egui::StrokeKind::Inside);
@@ -253,7 +253,7 @@ fn line(ui: &mut Ui, w: &[f32], on: bool, tick: Option<bool>, name: &str, cells:
     let mut hit = false;
     let at = tick.map_or(0.0, |_| 22.0);
     if let Some(t) = tick {
-        let b = Rect::from_center_size(pos2(r.left() + 15.0, r.center().y), vec2(18.0, 18.0));
+        let b = Rect::from_center_size(pos2(r.left() + 15.0, r.center().y), vec2(17.0, 17.0));
         let x = ui.interact(b, resp.id.with("on"), Sense::click());
         x.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, t, format!("{name}: on")));
         if x.has_focus() {
@@ -631,7 +631,7 @@ impl Auto {
         let k = colors(ui);
         self.open();
         let small = ui.available_width() < 800.0;
-        Panel::top("auto-top").frame(Frame::new().fill(k.bg).inner_margin(Margin::symmetric(12, 7))).resizable(false).show(ui, |ui| self.top(ui, small)).mark("auto-top");
+        Panel::top("auto-top").frame(Frame::new().fill(k.bg).inner_margin(Margin::symmetric(12, 5))).resizable(false).show(ui, |ui| self.top(ui, small)).mark("auto-top");
         if let Some(e) = &self.broken {
             CentralPanel::no_frame().frame(Frame::new().fill(k.bg).inner_margin(12)).show(ui, |ui| {
                 callout(ui, k.bad, |ui| {
@@ -643,12 +643,12 @@ impl Auto {
         }
         self.want.only = self.want.only.filter(|_| self.place == Place::Queue);
         if self.has_tools() {
-            Panel::top("auto-tools").frame(Frame::new().fill(k.bg).inner_margin(Margin::symmetric(12, 5))).resizable(false).show(ui, |ui| ui.horizontal(|ui| self.tools(ui))).mark("auto-tools");
+            Panel::top("auto-tools").frame(Frame::new().fill(k.hover).inner_margin(Margin::symmetric(12, 3))).resizable(false).show(ui, |ui| ui.horizontal(|ui| self.tools(ui))).mark("auto-tools");
         }
         if self.has_side() {
             let w = if small { 292.0 } else { 372.0 };
             Panel::right(egui::Id::unique(("auto-side", self.place)))
-                .frame(Frame::new().fill(k.bg).inner_margin(Margin::symmetric(16, 8)))
+                .frame(Frame::new().fill(k.hover).inner_margin(Margin::symmetric(14, 8)))
                 .resizable(true)
                 .default_size(w)
                 .size_range(260.0..=560.0)
@@ -996,10 +996,10 @@ impl Auto {
         if held > 0 {
             more += &format!(". Old copies we kept, just in case: {}", size(held));
         }
-        Frame::new().inner_margin(Margin::symmetric(16, 12)).show(ui, |ui| {
+        Frame::new().inner_margin(Margin::symmetric(12, 6)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new(big).font(bold(20.0)));
+                ui.label(RichText::new(big).font(bold(15.0)));
                 ui.add_space(6.0);
                 ui.label(RichText::new(more).color(k.dim));
                 if button(ui, true, "Details").on_hover_text("What was done, by recipe and folder, and the old copies").clicked() {

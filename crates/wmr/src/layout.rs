@@ -54,7 +54,7 @@ impl Only {
 
 /// What stands before the words of a filter.
 #[derive(Clone, Copy)]
-enum Spot {
+pub enum Spot {
     None,
     Full(Color32),
     Ring(Color32),
@@ -65,7 +65,7 @@ fn bar(fill: Color32, x: i8, y: i8) -> Frame {
 }
 
 /// A filter: its words, a bold number, and a line under the one that is on.
-fn filter(ui: &mut Ui, name: &str, n: usize, spot: Spot, on: bool, tight: bool) -> bool {
+pub fn filter(ui: &mut Ui, name: &str, n: usize, spot: Spot, on: bool, tight: bool) -> bool {
     let k = colors(ui);
     let c = if on { k.text } else { k.dim };
     let a = ui.painter().layout_no_wrap(name.to_owned(), font(12.0), c);

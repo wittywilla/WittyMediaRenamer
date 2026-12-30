@@ -332,15 +332,10 @@ impl App {
 
     /// In the details: why, a look at both files, and what to do.
     pub fn side_held(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
-        // All that wait for a look, wherever the list is.
-        let waits = self.held_ids();
-        if !waits.is_empty() && self.sel.len() < 2 && (waits.len() > 1 || self.rows[i].held.is_none()) {
-            let n = waits.len();
-            note(ui, &format!("{} need{} a look before {} used.", files(n), if n == 1 { "s" } else { "" }, if n == 1 { "it is" } else { "they are" }));
-            ui.horizontal_wrapped(|ui| self.fates(ui, &waits, &format!(" {}", files(n))));
-            ui.add_space(4.0);
-        }
-        let Some(h) = self.rows[i].held.clone() else { return self.side_facts(ui, i, k) };
+        let Some(h) = self.rows[i].held.clone() else {
+            self.side_waits(ui, i);
+            return self.side_facts(ui, i, k);
+        };
         let id = self.rows[i].id;
         callout(ui, k.warn, |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -375,6 +370,18 @@ impl App {
             });
         });
         ui.add_space(4.0);
+        self.side_waits(ui, i);
+    }
+
+    /// All that wait for a look, wherever the list is.
+    fn side_waits(&mut self, ui: &mut Ui, i: usize) {
+        let waits = self.held_ids();
+        if !waits.is_empty() && self.sel.len() < 2 && (waits.len() > 1 || self.rows[i].held.is_none()) {
+            let n = waits.len();
+            note(ui, &format!("{} need{} a look before {} used.", files(n), if n == 1 { "s" } else { "" }, if n == 1 { "it is" } else { "they are" }));
+            ui.horizontal_wrapped(|ui| self.fates(ui, &waits, &format!(" {}", files(n))));
+            ui.add_space(4.0);
+        }
     }
 
     /// What a conversion makes of this file.

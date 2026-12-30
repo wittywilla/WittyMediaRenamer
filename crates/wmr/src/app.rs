@@ -1051,7 +1051,7 @@ impl App {
         self.rows = stay.into_iter().map(|x| x.1).collect();
         self.gone = gone;
         self.toasts.retain(|t| t.undo.as_deref() != Some(LIST));
-        self.toast_undo(format!("{} taken off the list. The files themselves stay", crate::bars::files(self.gone.len())), true, Some(LIST.into()));
+        self.toast_undo(format!("{} removed from the list, not from your disk", crate::bars::files(self.gone.len())), true, Some(LIST.into()));
         self.sel = next.into_iter().collect();
         (self.cursor, self.anchor) = (next, next);
         self.preview.stop();
