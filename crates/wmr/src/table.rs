@@ -381,9 +381,9 @@ impl App {
     fn ends(&self, w: f32) -> (Option<Range<f32>>, Option<Range<f32>>, Range<f32>) {
         let rename = self.listed() == Tab::Rename;
         let state = w - if rename { 122.0 } else { 0.0 }..w;
-        let size = (self.lines.size.unwrap_or(!rename || w >= 1000.0)).then(|| state.start - 74.0..state.start);
+        let size = (self.lines.size.unwrap_or(!rename || w >= 1000.0)).then_some(state.start - 74.0..state.start);
         let x = size.as_ref().map_or(state.start, |s| s.start);
-        ((self.lines.kind || !rename).then(|| x - 98.0..x), size, state)
+        ((self.lines.kind || !rename).then_some(x - 98.0..x), size, state)
     }
 
     /// Title, year, number, episode and what was cut.
@@ -570,7 +570,7 @@ impl App {
             Sort::New => match tab {
                 Tab::Rename => view.sort_by_cached_key(|i| natural(&rows[*i].shown)),
                 Tab::Convert => {
-                    let saves = |i: &usize| rows[*i].real.as_ref().or(rows[*i].est.as_ref().and_then(|e| e.as_ref().ok())).map_or(f64::MIN, |s| f64::from(s.saves()));
+                    let saves = |i: &usize| rows[*i].real.as_ref().or(rows[*i].est.as_ref().and_then(|e| e.as_ref().ok())).map_or(f64::MIN, |s| s.saves());
                     view.sort_by(|a, b| saves(b).total_cmp(&saves(a)));
                 }
                 _ => view.sort_by_cached_key(|i| (!crate::subs_page::is_video(&rows[*i]), self.tells(&rows[*i], &wmr_ui::theme::DARK, Color32::GRAY).0)),

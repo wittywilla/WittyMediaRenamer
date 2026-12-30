@@ -137,9 +137,12 @@ fn words(s: &str) -> Vec<&str> {
     out
 }
 
+/// The parts of a name, in order.
+pub type Pieces = Vec<(String, Piece)>;
+
 /// What of the old name was kept and cut, and what of the new one was kept and added: the longest run of words both have,
 /// in order. Only words count: what is between them goes with the word before it.
-pub fn pieces(old: &str, new: &str) -> (Vec<(String, Piece)>, Vec<(String, Piece)>) {
+pub fn pieces(old: &str, new: &str) -> (Pieces, Pieces) {
     let (a, b) = (words(old), words(new));
     let word = |s: &str| s.chars().next().is_some_and(char::is_alphanumeric);
     // "1x04" and "S01E04" say the same in other letters: only the same letters count as kept.

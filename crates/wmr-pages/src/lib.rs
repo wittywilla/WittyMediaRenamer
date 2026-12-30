@@ -298,10 +298,9 @@ impl Prefs {
 }
 
 fn body(ui: &mut Ui, cx: &mut Cx<'_>, page: Page) {
-    match page {
-        // This one scrolls by itself.
-        Page::Credits => return credits::page(ui, cx),
-        _ => {}
+    // This one scrolls by itself.
+    if page == Page::Credits {
+        return credits::page(ui, cx);
     }
     ScrollArea::vertical().id_salt(page.label()).auto_shrink(false).show(ui, |ui| {
         egui::Frame::new().inner_margin(egui::Margin { right: 12, ..Default::default() }).show(ui, |ui| match page {

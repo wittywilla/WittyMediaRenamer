@@ -263,9 +263,7 @@ pub fn retimed(text: &str, t: Timing) -> String {
     crate::text::rx!(TIME, r"(?:(\d{1,3}):)?(\d{2}):(\d{2})([.,])(\d{2,3})");
     let mut out = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
-        let times = if line.contains("-->") {
-            2
-        } else if line.starts_with("Dialogue:") || line.starts_with("Comment:") {
+        let times = if line.contains("-->") || line.starts_with("Dialogue:") || line.starts_with("Comment:") {
             2
         } else {
             out.push_str(line);

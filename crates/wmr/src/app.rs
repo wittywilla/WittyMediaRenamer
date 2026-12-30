@@ -1140,10 +1140,6 @@ impl App {
         self.lanes(ui, 190.0);
     }
 
-    pub fn has_problems(&self) -> bool {
-        !self.problems.is_empty()
-    }
-
     pub fn problem_button(&mut self, ui: &mut Ui, words: bool) {
         let n = self.problems.len();
         if n == 0 {

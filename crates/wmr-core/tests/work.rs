@@ -111,6 +111,7 @@ fn never_replaces() {
     rename::settle(&b);
 }
 
+#[allow(clippy::type_complexity)]
 fn episode_job(root: &Path) -> (Vec<(Item, PathBuf)>, HashMap<String, Vec<Order>>, Settings) {
     put(&root.join("in/Show.Name.S01E01.720p.mkv"), "one");
     put(&root.join("in/Show.Name.S01E01.720p.en.srt"), "sub");
