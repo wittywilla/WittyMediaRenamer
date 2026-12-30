@@ -2,14 +2,13 @@
 
 use eframe::egui::{self, Align, Button, Layout, RichText, ScrollArea, Ui, vec2};
 use wmr_ui::theme::{bold, colors};
-use wmr_ui::widgets::note;
 
-use crate::parts::{Cx, card, spot, strong};
+use crate::parts::{Cx, card, heading, note, spot, strong};
 
 include!(concat!(env!("OUT_DIR"), "/texts.rs"));
 
 pub fn page(ui: &mut Ui, cx: &mut Cx<'_>) {
-    ui.add_space(6.0);
+    heading(ui, "Credits", "");
     spot(ui, "License", |ui| {
         ui.horizontal(|ui| {
             strong(ui, concat!("WittyMediaRenamer ", env!("CARGO_PKG_VERSION")));
@@ -24,7 +23,7 @@ pub fn page(ui: &mut Ui, cx: &mut Cx<'_>) {
         note(
             ui,
             "This product uses the TMDB API but is not endorsed or certified by TMDB. Show details also come from TheTVDB \
-             and TVmaze. The other sources are on the Keys page.",
+             and TVmaze. The other sources are on the Accounts page.",
         );
     });
     ui.add_space(4.0);
@@ -40,7 +39,10 @@ pub fn page(ui: &mut Ui, cx: &mut Cx<'_>) {
                     ui.spacing_mut().item_spacing.y = 1.0;
                     for (i, (name, _)) in TEXTS.iter().enumerate() {
                         let b = Button::selectable(cx.held.text == i, (*name, egui::Atom::grow()));
-                        if ui.add(b.min_size(vec2(0.0, 24.0)).truncate()).clicked() {
+                        if ui
+                            .add(b.stroke(egui::Stroke::NONE).corner_radius(8).min_size(vec2(0.0, 28.0)).truncate())
+                            .clicked()
+                        {
                             open(cx, i);
                         }
                     }
@@ -49,7 +51,7 @@ pub fn page(ui: &mut Ui, cx: &mut Cx<'_>) {
         });
         ui.vertical(|ui| {
             card(ui, |ui| {
-                let h = size.y - 14.0;
+                let h = size.y - 30.0;
                 ui.set_height(h);
                 let Some((name, text)) = TEXTS.get(cx.held.text) else { return };
                 if *name == "Credits" {

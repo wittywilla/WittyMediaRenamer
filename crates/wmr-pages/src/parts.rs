@@ -8,7 +8,7 @@ use wmr_core::convert::Parts;
 use wmr_core::model::Kind;
 use wmr_core::settings::{self, Settings};
 use wmr_ui::theme::{Icon, bold, colors, font};
-use wmr_ui::widgets::{badge, edit, field, icon_button, named, secret, segmented};
+use wmr_ui::widgets::{badge, edit, icon_button, named, segmented};
 
 use crate::{Ask, Versions};
 
@@ -114,11 +114,15 @@ impl Cx<'_> {
 
 /// A hidden key, named to screen readers.
 pub fn key_edit(ui: &mut Ui, name: &str, text: &mut String, width: f32) -> bool {
-    // The shared control gives no response back, but its text box takes the next id.
-    let id = ui.next_auto_id();
-    let changed = secret(ui, name, text, "", width);
-    ui.ctx().accesskit_node_builder(id, |n| n.set_label(name));
-    changed
+    let at = ui.make_persistent_id(name);
+    let mut show = ui.data(|d| d.get_temp::<bool>(at)).unwrap_or(false);
+    let r = ui.add(wide(edit(text).password(!show), width - 64.0));
+    named(&r, name);
+    if ui.add(egui::Button::new(if show { "Hide" } else { "Show" }).min_size(vec2(56.0, 26.0))).clicked() {
+        show = !show;
+        ui.data_mut(|d| d.insert_temp(at, show));
+    }
+    r.changed()
 }
 
 #[derive(Clone, Copy)]
@@ -157,43 +161,138 @@ pub fn spot<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     r.inner
 }
 
-/// A framed block for one thing.
-pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+/// What a page is about.
+pub fn heading(ui: &mut Ui, title: &str, about: &str) {
     let k = colors(ui);
-    egui::Frame::new()
-        .stroke(Stroke::new(1.0, k.line))
-        .corner_radius(6)
-        .inner_margin(egui::Margin::symmetric(9, 6))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            add(ui)
-        })
-        .inner
+    ui.label(RichText::new(title).font(bold(26.0)).color(k.text));
+    if !about.is_empty() {
+        ui.add(egui::Label::new(RichText::new(about).size(14.0).color(k.dim)).wrap());
+    }
+    ui.add_space(8.0);
 }
 
-type Group = fn(&mut Ui, &mut Cx<'_>);
+/// A heading over what belongs together.
+pub fn section(ui: &mut Ui, title: &str) {
+    ui.add_space(16.0);
+    ui.label(RichText::new(title).font(bold(16.0)).color(colors(ui).text));
+    ui.add_space(3.0);
+}
 
-/// Groups in one column, or in two where there is room.
-pub fn flow(ui: &mut Ui, cx: &mut Cx<'_>, left: &[Group], right: &[Group]) {
-    if ui.available_width() < 780.0 {
-        for g in left.iter().chain(right) {
-            g(ui, cx);
-        }
-        return;
-    }
-    let w = (ui.available_width() - 20.0) / 2.0;
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 20.0;
-        for all in [left, right] {
-            ui.allocate_ui_with_layout(vec2(w, 0.0), Layout::top_down(Align::Min), |ui| {
-                ui.set_width(w);
-                ui.spacing_mut().item_spacing.x = 6.0;
-                for g in all {
-                    g(ui, cx);
+/// Explaining text that wraps.
+pub fn note(ui: &mut Ui, text: &str) -> Response {
+    ui.add(egui::Label::new(RichText::new(text).size(12.5).color(colors(ui).dim)).wrap())
+}
+
+/// A calm block for what belongs together: raised, without an outline.
+pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let fill = colors(ui).raised;
+    let r =
+        egui::Frame::new().fill(fill).corner_radius(10).inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 6.0;
+            add(ui)
+        });
+    ui.add_space(4.0);
+    r.inner
+}
+
+/// Between two rows of a [`card`].
+pub fn split(ui: &mut Ui) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 7.0), egui::Sense::hover());
+    ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0, colors(ui).line));
+}
+
+/// One of a few large things to choose.
+pub struct Tile<'a> {
+    pub title: &'a str,
+    pub about: &'a str,
+    pub on: bool,
+    /// How many shares of its row it takes.
+    pub wide: f32,
+}
+
+/// Large choices, so many in each row: rings, of which one is on, or boxes to tick. Gives what was pressed, and where
+/// each is.
+pub fn tiles(ui: &mut Ui, ticks: bool, rows: &[usize], all: &[Tile<'_>]) -> (Option<usize>, Vec<egui::Rect>) {
+    const EDGE: f32 = 12.0;
+    let k = colors(ui);
+    let gap = 8.0;
+    let full = ui.available_width();
+    let (mut hit, mut at, mut n) = (None, Vec::new(), 0);
+    ui.spacing_mut().item_spacing = vec2(gap, gap);
+    for count in rows {
+        let row = &all[n..n + count];
+        let shares: f32 = row.iter().map(|t| t.wide).sum();
+        // What takes two shares also takes the gap between them, so that rows line up.
+        let share = (full - gap * (shares - 1.0)) / shares;
+        let laid: Vec<_> = row
+            .iter()
+            .map(|t| {
+                let w = share * t.wide + gap * (t.wide - 1.0);
+                let fits = |size| {
+                    let g = ui.painter().layout_no_wrap(t.title.to_owned(), bold(size), k.text);
+                    (g.size().x <= w - EDGE * 2.0 - 20.0).then_some(g)
+                };
+                let small = || ui.painter().layout_no_wrap(t.title.to_owned(), bold(12.0), k.text);
+                let title = fits(14.0).or_else(|| fits(13.0)).unwrap_or_else(small);
+                (w, title, ui.painter().layout(t.about.to_owned(), font(12.5), k.dim, w - EDGE * 2.0))
+            })
+            .collect();
+        let high = laid.iter().map(|l| l.2.size().y).fold(0.0, f32::max) + 20.0 + 4.0 + EDGE * 1.7;
+        ui.horizontal(|ui| {
+            for (t, (w, title, about)) in row.iter().zip(laid) {
+                let (r, resp) = ui.allocate_exact_size(vec2(w, high), egui::Sense::click());
+                let role = if ticks { egui::Role::CheckBox } else { egui::Role::RadioButton };
+                resp.widget_info(|| egui::WidgetInfo::selected(role, ui.is_enabled(), t.on, t.title));
+                let p = ui.painter();
+                let fill = if t.on { k.raised.lerp_to_gamma(k.accent, 0.2) } else { k.raised };
+                p.rect_filled(r, 10.0, if resp.hovered() { fill.lerp_to_gamma(k.edge, 0.2) } else { fill });
+                let y = r.top() + EDGE * 0.85 + 10.0;
+                let m = egui::Rect::from_center_size(egui::pos2(r.right() - EDGE - 7.0, y), vec2(16.0, 16.0));
+                let edge = Stroke::new(1.5, k.edge);
+                match (ticks, t.on) {
+                    (true, true) => {
+                        p.rect_filled(m, 4.0, k.accent);
+                        wmr_ui::theme::icon(p, m.shrink(3.0), Icon::Check, Color32::WHITE);
+                    }
+                    (true, false) => _ = p.rect_stroke(m, 4.0, edge, egui::StrokeKind::Inside),
+                    (false, true) => {
+                        p.circle_filled(m.center(), 8.0, k.accent);
+                        p.circle_filled(m.center(), 3.0, Color32::WHITE);
+                    }
+                    (false, false) => _ = p.circle_stroke(m.center(), 7.25, edge),
                 }
-            });
-        }
-    });
+                p.galley(egui::pos2(r.left() + EDGE, y - title.size().y / 2.0), title, k.text);
+                p.galley(egui::pos2(r.left() + EDGE, y + 14.0), about, k.dim);
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    hit = Some(at.len());
+                }
+                at.push(r);
+            }
+        });
+        n += count;
+    }
+    (hit, at)
+}
+
+/// A setting on a line of its own: its name, and its control at the same place as in the others.
+pub fn row<R>(ui: &mut Ui, title: &str, about: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let k = colors(ui);
+    ui.horizontal(|ui| {
+        ui.set_min_height(28.0);
+        let w = (ui.available_width() * 0.45).min(300.0);
+        ui.allocate_ui_with_layout(vec2(w, 28.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(w);
+            ui.spacing_mut().item_spacing.y = 1.0;
+            ui.add_space(if about.is_empty() { 5.0 } else { 0.0 });
+            ui.label(RichText::new(title).size(14.0).color(k.text));
+            if !about.is_empty() {
+                note(ui, about);
+            }
+        });
+        add(ui)
+    })
+    .inner
 }
 
 /// A label and one of a few, on one line.
@@ -212,7 +311,7 @@ pub fn pick_and<T: PartialEq + Copy>(
     ui.scope(|ui| {
         // The frame around the choices is a little higher than a row: both are given its height.
         ui.spacing_mut().interact_size.y = 26.0;
-        field(ui, label, |ui| {
+        row(ui, label, "", |ui| {
             ui.spacing_mut().interact_size.y = 20.0;
             let hit = segmented(ui, now, all);
             ui.spacing_mut().interact_size.y = 24.0;
@@ -236,7 +335,16 @@ pub fn edged<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 pub fn tick(ui: &mut Ui, on: &mut bool, label: &str) -> bool {
-    edged(ui, |ui| ui.checkbox(on, label).changed())
+    let k = colors(ui);
+    edged(ui, |ui| {
+        if *on {
+            let w = &mut ui.visuals_mut().widgets;
+            for w in [&mut w.inactive, &mut w.hovered, &mut w.active] {
+                (w.bg_fill, w.bg_stroke, w.fg_stroke) = (k.accent, Stroke::NONE, Stroke::new(1.5, Color32::WHITE));
+            }
+        }
+        ui.checkbox(on, RichText::new(label).size(14.0).color(k.text)).changed()
+    })
 }
 
 /// Rows of small text, closer together than rows of controls.
@@ -255,7 +363,7 @@ pub fn at_right<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 pub fn strong(ui: &mut Ui, text: &str) -> Response {
-    ui.label(RichText::new(text).font(bold(13.0)).color(colors(ui).text))
+    ui.label(RichText::new(text).font(bold(14.0)).color(colors(ui).text))
 }
 
 /// Something that is as wide as it is told, whatever is in it.
@@ -283,14 +391,14 @@ pub fn button_width(ui: &Ui, text: &str) -> f32 {
 
 /// A line to type in that is exactly this wide.
 pub fn wide(e: egui::TextEdit<'_>, width: f32) -> egui::TextEdit<'_> {
-    e.min_size(vec2(width, 24.0)).desired_width(width - 8.0).align(egui::Align2::LEFT_CENTER)
+    e.min_size(vec2(width, 26.0)).desired_width(width - 8.0).align(egui::Align2::LEFT_CENTER)
 }
 
 /// A folder to type or choose. True when changed.
 pub fn folder(ui: &mut Ui, label: &str, path: &mut String, hint: &str) -> bool {
     let mut changed = false;
     spot(ui, label, |ui| {
-        field(ui, label, |ui| {
+        row(ui, label, "", |ui| {
             let gap = ui.spacing().item_spacing.x;
             let clear = if path.is_empty() { 0.0 } else { 24.0 + gap };
             let w = ui.available_width() - button_width(ui, "Choose…") - gap - clear;
@@ -321,12 +429,21 @@ pub fn pick_folder(from: &str) -> Option<PathBuf> {
 
 /// A switch with what it does under it. True when changed.
 pub fn switch(ui: &mut Ui, on: &mut bool, label: &str, about: &str) -> bool {
-    spot(ui, label, |ui| {
+    spot(ui, label, |ui| described(ui, on, label, about))
+}
+
+/// The same, for what the search has another name for.
+pub fn described(ui: &mut Ui, on: &mut bool, label: &str, about: &str) -> bool {
+    ui.scope(|ui| {
+        // The words belong to the box: closer to it than to the next one.
+        ui.spacing_mut().interact_size.y = 20.0;
+        ui.spacing_mut().item_spacing.y = 1.0;
         let c = tick(ui, on, label);
         ui.horizontal_top(|ui| {
             ui.add_space(21.0);
-            wmr_ui::widgets::note(ui, about);
+            note(ui, about);
         });
         c
     })
+    .inner
 }

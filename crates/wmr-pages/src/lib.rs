@@ -20,12 +20,12 @@ use eframe::egui::{self, Align, Button, Key, Layout, Modifiers, RichText, Scroll
 use wmr_core::convert::Parts;
 use wmr_core::settings::Settings;
 use wmr_ui::theme::colors;
-use wmr_ui::widgets::{edit, named, note};
+use wmr_ui::widgets::{edit, named};
 
 pub use names::full as every_value;
 pub use setup::Setup;
 
-use parts::{Cx, Held, seek};
+use parts::{Cx, Held, note, seek};
 
 /// The programs in use, by name (`ffmpeg`, `ffprobe`, `HandBrakeCLI`), each with its path and version.
 pub type Versions = BTreeMap<&'static str, Option<(PathBuf, String)>>;
@@ -34,25 +34,27 @@ pub type Versions = BTreeMap<&'static str, Option<(PathBuf, String)>>;
 pub enum Page {
     #[default]
     General,
+    Names,
     Keys,
     Files,
+    Tutorials,
+    Details,
     Pace,
     Tools,
-    Names,
-    Tutorials,
     Logs,
     Credits,
 }
 
 impl Page {
-    pub const ALL: [Page; 9] = [
+    pub const ALL: [Page; 10] = [
         Page::General,
+        Page::Names,
         Page::Keys,
         Page::Files,
+        Page::Tutorials,
+        Page::Details,
         Page::Pace,
         Page::Tools,
-        Page::Names,
-        Page::Tutorials,
         Page::Logs,
         Page::Credits,
     ];
@@ -62,6 +64,7 @@ impl Page {
             Page::General => "General",
             Page::Keys => "Accounts",
             Page::Files => "History and servers",
+            Page::Details => "Details",
             Page::Pace => "Pauses",
             Page::Tools => "Tools",
             Page::Names => "Names",
@@ -123,16 +126,24 @@ const INDEX: &[(Page, &str, &str)] = &[
     (Page::General, "Text size", "larger bigger font zoom scale accessibility"),
     (Page::General, "Theme", "light dark look color appearance"),
     (Page::General, "Titles in", "language english romaji japanese original"),
-    (Page::General, "Titles in other languages", "translation alternative names localized"),
-    (Page::General, "Names at every service", "tmdb tvdb wikidata alternative scraper"),
-    (Page::General, "Details files", "metadata wittyinfo nfo standard kodi jellyfin plex both none"),
-    (Page::General, "Save with each video", "info pictures subtitles opt out story cast poster nothing"),
-    (Page::General, "Everything found", "all metadata scrape studio network logo titles complete"),
-    (Page::General, "Pictures", "artwork poster fanart cover logo network studio label distributor publisher channel"),
-    (Page::General, "Subtitle languages", "subs translation types hearing impaired sdh deaf forced"),
+    (Page::Details, "Titles in other languages", "translation alternative names localized"),
+    (Page::Details, "Names at every service", "tmdb tvdb wikidata alternative scraper"),
+    (
+        Page::General,
+        "How it is saved",
+        "details files metadata wittyinfo nfo standard kodi jellyfin plex both together none one separate form",
+    ),
+    (
+        Page::General,
+        "Save with each video",
+        "info pictures subtitles languages opt out story cast ratings poster artwork fanart cover nothing",
+    ),
+    (Page::Details, "Everything found", "all metadata scrape studio network logo titles complete"),
+    (Page::Details, "Logos", "pictures artwork network studio label distributor publisher channel wikimedia"),
+    (Page::Details, "Subtitle languages", "subs translation types hearing impaired sdh deaf forced"),
     (Page::General, "Renamed files go to", "output folder destination"),
-    (Page::General, "Converted files go to", "output folder destination convert"),
-    (Page::General, "Read video quality", "resolution codec ffprobe streams"),
+    (Page::Details, "Converted files go to", "output folder destination convert"),
+    (Page::Details, "Read video quality", "resolution codec ffprobe streams"),
     (Page::Keys, "TMDB", "api key movies the movie database"),
     (Page::Keys, "TheTVDB", "api key pin tv shows subscriber"),
     (Page::Keys, "OpenSubtitles", "api key sign in password account login subtitles"),
@@ -206,17 +217,16 @@ impl Prefs {
         self.held.take_token(st, &mut asks);
         let size = ui.available_size();
         ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
+            ui.spacing_mut().item_spacing.x = 24.0;
             ui.allocate_ui_with_layout(vec2(164.0, size.y), Layout::top_down_justified(Align::Min), |ui| {
                 ui.set_width(164.0);
                 self.list(ui, page);
             });
-            let k = colors(ui);
-            let (line, _) = ui.allocate_exact_size(vec2(1.0, size.y), egui::Sense::hover());
-            ui.painter().rect_filled(line, 0.0, k.line);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 ui.set_height(size.y);
+                // Not so wide that a line is hard to follow.
+                ui.set_max_width(ui.available_width().min(880.0));
                 let mut cx = Cx { st, asks: &mut asks, held: &mut self.held };
                 body(ui, &mut cx, *page);
             });
@@ -225,17 +235,29 @@ impl Prefs {
     }
 
     fn list(&mut self, ui: &mut Ui, page: &mut Page) {
-        let r = ui.add(edit(&mut self.find).align(egui::Align2::LEFT_CENTER).hint_text("Find a setting"));
+        let size = ui.available_size();
+        let r = ui.add(
+            edit(&mut self.find).min_size(vec2(0.0, 32.0)).align(egui::Align2::LEFT_CENTER).hint_text("Find a setting"),
+        );
         named(&r, "Find a setting");
         if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
             r.request_focus();
         }
-        ui.add_space(4.0);
-        ui.spacing_mut().item_spacing.y = 1.0;
-        let row = vec2(0.0, 26.0);
+        ui.add_space(8.0);
+        ui.spacing_mut().item_spacing.y = 2.0;
+        let row = vec2(0.0, if size.y < 520.0 { 28.0 } else { 32.0 });
+        let small = |ui: &mut Ui, t: &str| {
+            let c = colors(ui).faint;
+            ui.add_space(8.0);
+            ui.label(RichText::new(t).size(12.0).color(c));
+        };
         if self.find.trim().is_empty() {
             for p in Page::ALL {
-                if ui.add(Button::selectable(*page == p, (p.label(), egui::Atom::grow())).min_size(row)).clicked() {
+                if p == Page::Details {
+                    small(ui, "Advanced");
+                }
+                let b = Button::selectable(*page == p, (RichText::new(p.label()).size(14.0), egui::Atom::grow()));
+                if ui.add(b.stroke(egui::Stroke::NONE).corner_radius(8).min_size(row)).clicked() {
                     *page = p;
                 }
             }
@@ -252,10 +274,18 @@ impl Prefs {
             for (p, l) in all {
                 if last != Some(p) {
                     last = Some(p);
-                    let c = colors(ui).faint;
-                    ui.label(RichText::new(p.label()).size(12.0).color(c));
+                    small(ui, p.label());
                 }
-                if ui.add(Button::selectable(false, (l, egui::Atom::grow())).min_size(row).truncate()).clicked() {
+                if ui
+                    .add(
+                        Button::selectable(false, (l, egui::Atom::grow()))
+                            .stroke(egui::Stroke::NONE)
+                            .corner_radius(8)
+                            .min_size(row)
+                            .truncate(),
+                    )
+                    .clicked()
+                {
                     go = Some((p, l));
                 }
             }
@@ -269,21 +299,22 @@ impl Prefs {
 
 fn body(ui: &mut Ui, cx: &mut Cx<'_>, page: Page) {
     match page {
-        // These two scroll by themselves.
-        Page::Names => return names::page(ui, cx),
+        // This one scrolls by itself.
         Page::Credits => return credits::page(ui, cx),
         _ => {}
     }
     ScrollArea::vertical().id_salt(page.label()).auto_shrink(false).show(ui, |ui| {
         egui::Frame::new().inner_margin(egui::Margin { right: 12, ..Default::default() }).show(ui, |ui| match page {
             Page::General => general::page(ui, cx),
+            Page::Details => general::details_page(ui, cx),
             Page::Keys => keys::page(ui, cx),
             Page::Files => files::page(ui, cx),
             Page::Pace => pace::page(ui, cx),
             Page::Tools => tools::page(ui, cx),
             Page::Tutorials => tutorials::page(ui, cx),
             Page::Logs => files::logs(ui, cx),
-            Page::Names | Page::Credits => {}
+            Page::Names => names::page(ui, cx),
+            Page::Credits => {}
         });
     });
 }
