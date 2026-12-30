@@ -289,7 +289,7 @@ impl App {
         }
         let head = format!("Subtitles: {}", parts.join(", "));
         if t.check > 0 {
-            return Said { icon: Icon::Warn, warn: true, head, more: "The app isn't sure about some. Read a few lines, compare the times with the video, then tick “Save this one”.".into(), next: Next::ShowSub, button: "Show the next to check".into() };
+            return Said { icon: Icon::Warn, warn: true, head, more: "The app isn't sure about some. Play each from the first words. Do they come at the right time? Then press “They fit”.".into(), next: Next::ShowSub, button: "Show the next to check".into() };
         }
         let more = if t.ready > 0 { "Select a file to read its subtitles first, or save them all now." } else { "Select a file to see its subtitles and change when they show." };
         said(Icon::Check, head, more)

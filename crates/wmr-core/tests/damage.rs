@@ -56,7 +56,7 @@ fn a_ruined_file_is_held_back() {
     for (args, word) in [
         (format!("{X} -t 4"), "long"),
         (X.replace("-map 0:a?", ""), "no sound"),
-        (format!("{X} -vf drawbox=t=fill:c=black"), "expected"),
+        (format!("{X} -vf drawbox=t=fill:c=black"), "too small"),
     ] {
         let (made, out) = go(&args);
         assert!(made.doubts.iter().any(|d| d.contains(word)), "{args}: {:?}", made.doubts);
