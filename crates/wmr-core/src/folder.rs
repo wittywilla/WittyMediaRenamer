@@ -83,12 +83,36 @@ pub struct Owner {
     pub things: Vec<Thing>,
     /// Why it can't be read.
     pub problem: Option<String>,
+    /// There is no video of its name: it was renamed or deleted without it.
+    pub alone: bool,
 }
 
 impl Owner {
     pub fn name(&self) -> String {
+        if self.alone {
+            return name_of(&self.witty);
+        }
         let p = self.video.as_deref().unwrap_or_else(|| self.witty.parent().unwrap_or(&self.witty));
         p.file_name().unwrap_or_default().to_string_lossy().into_owned()
+    }
+
+    /// What it has neither inside nor beside it.
+    pub fn lacks(&self) -> Vec<&'static str> {
+        if self.problem.is_some() || self.alone {
+            return Vec::new();
+        }
+        let has = |f: fn(&What) -> bool| self.things.iter().any(|t| f(&t.what));
+        let mut out = Vec::new();
+        if !has(|w| *w == What::Info) {
+            out.push("info");
+        }
+        if !has(|w| matches!(w, What::Picture("poster" | "thumb", _))) {
+            out.push("picture");
+        }
+        if self.video.is_some() && !has(|w| matches!(w, What::Subtitle(_))) {
+            out.push("subtitles");
+        }
+        out
     }
 }
 
@@ -242,10 +266,19 @@ fn look(dir: &Path, files: &[PathBuf], below: &[PathBuf], out: &mut Vec<Owner>) 
     for ((p, _), l) in all {
         out.extend(owner(p.with_extension("wittyinfo"), Some((*p).clone()), l));
     }
+    for f in files.iter().filter(|f| ext(f) == "wittyinfo") {
+        let own = f.file_stem().unwrap_or_default().to_string_lossy();
+        // `show` and `season` are for the folder. A disc or a game has one too.
+        let folder = ["show", "season"].contains(&own.to_lowercase().as_str());
+        let other = files.iter().chain(below).any(|o| o != f && (name_of(o) == own || (o.with_extension("") == f.with_extension("") && after(&name_of(o)[own.len()..]).is_none())));
+        if !folder && !other {
+            out.extend(owner(f.clone(), Some(f.with_extension("")), Vec::new()).map(|o| Owner { alone: true, ..o }));
+        }
+    }
 }
 
 fn owner(witty: PathBuf, video: Option<PathBuf>, loose: Vec<(What, PathBuf)>) -> Option<Owner> {
-    let mut o = Owner { witty, video, things: Vec::new(), problem: None };
+    let mut o = Owner { witty, video, things: Vec::new(), problem: None, alone: false };
     let p = match open(&o.witty, &witty_format::WITTYINFO) {
         Ok((p, _)) => p,
         Err(e) => {
@@ -262,6 +295,11 @@ fn owner(witty: PathBuf, video: Option<PathBuf>, loose: Vec<(What, PathBuf)>) ->
         let there = inside.iter().find(|(w, _)| *w == what || same_subtitle(w, &what));
         let (state, member) = match there {
             None => (State::Loose, String::new()),
+            // Info that was never a file: an `.nfo` is only the same when it was made from it.
+            Some((_, m)) if m.is_empty() => {
+                let made = nfo(&p, o.video.is_none());
+                (if disk::read(&file).is_ok_and(|b| b == made.as_bytes()) { State::Same } else { State::Loose }, String::new())
+            }
             Some((_, m)) => {
                 let alike = disk::read(&file).is_ok_and(|b| same(&p, &what, m, &b));
                 (if alike { State::Same } else { State::Differs }, m.clone())
@@ -276,7 +314,7 @@ fn owner(witty: PathBuf, video: Option<PathBuf>, loose: Vec<(What, PathBuf)>) ->
         }
     }
     o.things.sort_by(|a, b| a.what.cmp(&b.what));
-    (!o.things.is_empty()).then_some(o)
+    (!o.things.is_empty() || o.video.is_some()).then_some(o)
 }
 
 /// `en` and `eng` are the same language.
@@ -337,7 +375,7 @@ fn same(p: &Package, what: &What, member: &str, loose: &[u8]) -> bool {
     }
     let What::Subtitle(_) = what else { return false };
     let (a, b) = (crate::subs::to_utf8(b), crate::subs::to_utf8(loose));
-    let o = Owner { witty: PathBuf::new(), video: Some(PathBuf::new()), things: Vec::new(), problem: None };
+    let o = Owner { witty: PathBuf::new(), video: Some(PathBuf::new()), things: Vec::new(), problem: None, alone: false };
     a == b || as_file(p, &o, what, member).is_some_and(|t| t == b.as_bytes())
 }
 
@@ -559,4 +597,35 @@ fn put(p: &mut Package, t: &Thing, b: &[u8]) -> Result<(), String> {
             p.put_subtitle(&member, crate::subs::to_utf8(b).into_bytes(), e).map_err(err)
         }
     }
+}
+
+/// What a `.wittyinfo` holds, for a person: a name and what it says.
+pub fn inside(witty: &Path) -> Result<Vec<(&'static str, String)>, String> {
+    let size = disk::metadata(witty).map_err(|e| e.to_string())?.len();
+    let (p, _) = open(witty, &witty_format::WITTYINFO)?;
+    let text = |k: &str| match p.doc.get(k) {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "),
+        _ => String::new(),
+    };
+    let first = |a: &str, b: &str| Some(text(a)).filter(|t| !t.is_empty()).unwrap_or_else(|| text(b));
+    let count = |k: &str| p.doc.get(k).and_then(Value::as_array).map_or(0, Vec::len);
+    let number = |n: usize| if n > 0 { n.to_string() } else { String::new() };
+    let mut out = vec![("Title", first("/details/title", "/work/title")), ("Show", text("/work/partOf/title"))];
+    if p.doc.get("/work/episode").is_some() {
+        out.push(("Episode", format!("S{:0>2}E{:0>2}", text("/work/season"), text("/work/episode"))));
+    }
+    out.extend([("Year", first("/details/year", "/work/year")), ("Genres", text("/details/genres")), ("Studios", text("/details/studios")), ("About", text("/details/overview"))]);
+    let all = held(&p);
+    let names = |f: fn(&What) -> bool| all.iter().filter(|(w, _)| f(w)).map(|(w, _)| w.label()).collect::<Vec<_>>().join(", ");
+    out.push(("Pictures", names(|w| matches!(w, What::Picture(..)))));
+    out.push(("Subtitles", names(|w| matches!(w, What::Subtitle(_))).replace("Subtitle: ", "")));
+    out.push(("Chapters", number(count("/chapters"))));
+    out.push(("Parts to skip", number(count("/segments"))));
+    out.push(("People", number(count("/people"))));
+    out.push(("Extras listed", number(count("/extras"))));
+    out.push(("Size", if size < 1_000_000 { format!("{} KB", size.div_ceil(1000)) } else { format!("{:.1} MB", size as f64 / 1e6) }));
+    out.retain(|(_, v)| !v.is_empty());
+    Ok(out)
 }

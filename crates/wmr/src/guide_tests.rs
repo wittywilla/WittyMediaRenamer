@@ -87,7 +87,7 @@ fn subtitles_are_looked_at_and_then_saved_inside() {
     assert_eq!(loose(d.path()), NAMES[..4].iter().filter(|n| n.ends_with(".srt")).count());
 }
 
-fn walk(d: &std::path::Path) -> Vec<String> {
+pub fn walk(d: &std::path::Path) -> Vec<String> {
     std::fs::read_dir(d).unwrap().flatten().flat_map(|e| if e.path().is_dir() { walk(&e.path()) } else { vec![e.path().display().to_string()] }).collect()
 }
 

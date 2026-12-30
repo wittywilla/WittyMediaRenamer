@@ -338,6 +338,13 @@ impl App {
                     }
                     note(ui, about);
                 }
+                ui.separator();
+                if ui.button("Specials, extras and trailers…").clicked() {
+                    self.tab = crate::app::Tab::Tools;
+                    self.tools.view = crate::tools_page::View::Extras;
+                    ui.close();
+                }
+                note(ui, "Library tools is the best place for their subtitles");
             });
             m.response.on_hover_text("Subtitles you have already");
         });
@@ -362,7 +369,7 @@ impl App {
     }
 
     /// The languages and types that every video should have.
-    fn wants_pick(&mut self, ui: &mut Ui) {
+    pub fn wants_pick(&mut self, ui: &mut Ui) {
         let mut s: Vec<String> = self.st.subtitle_languages.iter().map(|l| wmr_core::lang::name(l)).collect();
         if s.is_empty() {
             s.push("Choose languages".into());
@@ -387,6 +394,26 @@ impl App {
         if !is_video(&self.rows[i]) {
             note(ui, "This isn't a video, so it needs no subtitles.");
             return;
+        }
+        let it = &self.rows[i].item;
+        let extra = it.info.season == Some(0) || it.path.parent().and_then(|d| d.file_name()).is_some_and(|d| wmr_core::extras::Sort::of_folder(&d.to_string_lossy()).is_some());
+        if extra && self.tab != crate::app::Tab::Tools {
+            let dir = it.path.ancestors().skip(1).find(|d| {
+                let n = d.file_name().unwrap_or_default().to_string_lossy();
+                wmr_core::extras::Sort::of_folder(&n).is_none() && wmr_core::detect::season_of_dir(&n).is_none()
+            });
+            let dir = dir.map(std::path::Path::to_path_buf);
+            let mut go = false;
+            wmr_ui::widgets::callout(ui, k.info, |ui| {
+                note(ui, "This is a special or an extra. Library tools is the best place to find its subtitles: it knows the special's number and what it belongs to.");
+                go = ui.button("Open it in Library tools").clicked();
+            });
+            if go && let Some(d) = dir {
+                self.tab = crate::app::Tab::Tools;
+                self.tools.view = crate::tools_page::View::Extras;
+                self.tools_open(d);
+                return;
+            }
         }
         let mut asked = None;
         let id = self.rows[i].id;

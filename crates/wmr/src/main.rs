@@ -24,7 +24,10 @@ mod subs_page;
 mod layout_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, debug_assertions))]
+mod tools_tests;
 mod table;
+mod tools_page;
 mod work;
 
 use clap::Parser;

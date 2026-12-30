@@ -8,13 +8,14 @@ use wmr_ui::theme::{bold, colors};
 use crate::app::{App, Tab};
 use crate::work::Id;
 
-const TABS: [(Key, Tab); 6] = [
+const TABS: [(Key, Tab); 7] = [
     (Key::Num1, Tab::Rename),
     (Key::Num2, Tab::Subtitles),
     (Key::Num3, Tab::Chapters),
     (Key::Num4, Tab::Convert),
     (Key::Num5, Tab::History),
     (Key::Num6, Tab::Auto),
+    (Key::Num7, Tab::Tools),
 ];
 
 const MOVES: [(Key, i64); 6] = [
@@ -100,7 +101,7 @@ impl App {
             self.undo(id);
         }
         match self.tab {
-            Tab::Prefs | Tab::Auto => {}
+            Tab::Prefs | Tab::Auto | Tab::Tools => {}
             Tab::History => self.history_keys(ctx),
             _ => self.list_keys(ctx),
         }

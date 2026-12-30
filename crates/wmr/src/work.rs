@@ -1,5 +1,6 @@
 //! Everything slow runs here, off the window's own thread, and tells the window what it found.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,8 +23,9 @@ use wmr_core::submatch::{self, Want};
 use wmr_core::subs::{self, Sub};
 
 use crate::subs_page::{Got, Slot, State};
+use crate::tools_page::{Came, Way};
 use wmr_core::titles::{self, Names};
-use wmr_core::{log, probe, vet};
+use wmr_core::{extras, folder, log, probe, vet};
 
 pub type Id = u32;
 
@@ -40,6 +42,8 @@ pub enum Lane {
     Plan,
     History,
     Other,
+    /// Looks at a folder for the library tools.
+    Tools,
 }
 
 #[derive(Default)]
@@ -69,6 +73,7 @@ pub enum Msg {
     SubSaved(Id, usize, Result<subs::Kept, String>),
     SubsDone { saved: usize, failed: usize, place: Option<subs::Kept>, folder: Option<PathBuf> },
     SavedSubs(Id, Vec<submatch::Saved>),
+    Tools(Box<Came>),
     /// The lines of one inside the `.wittyinfo`, for watching the video with it.
     SubLines(Id, String, Result<Vec<submatch::Line>, String>),
     SubNote(Id, Result<String, String>),
@@ -512,6 +517,130 @@ impl Work {
         });
     }
 
+    pub fn tools_read(&mut self, root: PathBuf) {
+        self.run(Lane::Tools, move |t| {
+            log::doing("looking at a folder for the library tools");
+            let tell = |c: Came| t.say(Msg::Tools(Box::new(c)));
+            let say = |n: usize| {
+                if n % 20 == 1 {
+                    t.say(Msg::Progress(Lane::Tools, format!("{n} folders looked at"), 0.0));
+                }
+                !t.stopped()
+            };
+            let r = folder::scan(&root, say);
+            let bad = r.is_err();
+            tell(Came::Owners(r));
+            if !bad {
+                let mut sets = Vec::new();
+                for d in extras::titles_in(&root) {
+                    if t.stopped() {
+                        break;
+                    }
+                    match extras::find(&d) {
+                        Ok(s) => sets.push(s),
+                        Err(e) => log::failure(&format!("The extras in {} weren't read", d.display()), &e),
+                    }
+                }
+                tell(Came::Sets(Ok(sets)));
+            }
+            log::doing("");
+        });
+    }
+
+    pub fn tools_numbers(&mut self, dir: PathBuf, title: String, year: Option<i32>, st: Settings) {
+        self.run(Lane::Tools, move |t| t.say(Msg::Tools(Box::new(Came::Numbers(dir, extras::ask(&st, &title, year))))));
+    }
+
+    /// Files that are replaced or not needed any more go into the app's own folder, as a batch that can be put back.
+    pub fn tools_run(&mut self, jobs: Vec<(folder::Owner, Vec<folder::Go>)>, way: Way, clear: bool, st: Settings) {
+        self.run(Lane::Rename, move |t| {
+            log::doing("packing or unpacking files");
+            let aside = RefCell::new(Batch { action: Action::Move, ..Batch::default() });
+            let home = wmr_core::settings::data_dir().join("set-aside");
+            let pacer = Pacer::new(&st);
+            let bin = |p: &std::path::Path| {
+                let n = aside.borrow().steps.len();
+                let id = aside.borrow().id.clone();
+                let day = if id.is_empty() { jiff::Timestamp::now().strftime("%Y-%m-%d-%H%M%S").to_string() } else { id };
+                // Many videos have a file of the same name: each has a folder of its own.
+                let to = home.join(&day).join(n.to_string()).join(p.file_name().unwrap_or_default());
+                let (b, bad) = rename::apply(&[Step { from: p.to_path_buf(), to, info: None }], Action::Move, &pacer, |_, _| true)?;
+                if let Some((_, e)) = bad.into_iter().next() {
+                    rename::settle(&b);
+                    return Err(e);
+                }
+                rename::settle(&b);
+                let mut a = aside.borrow_mut();
+                if a.id.is_empty() {
+                    (a.id, a.when) = (day, b.when);
+                }
+                a.steps.extend(b.steps);
+                Ok(())
+            };
+            let (mut items, mut bad) = (0, Vec::new());
+            for (n, (o, go)) in jobs.iter().enumerate() {
+                if t.stopped() {
+                    break;
+                }
+                t.say(Msg::Progress(Lane::Rename, o.name(), n as f32 / jobs.len() as f32));
+                let out = || o.things.iter().zip(go).filter(|(_, g)| **g == folder::Go::Unpack).map(|(x, _)| &x.file);
+                let (did, b) = folder::carry_out(o, go, clear, &bin);
+                items += did;
+                if b.is_empty() {
+                    aside.borrow_mut().made.extend(out().filter_map(|p| rename::Made::of(p)));
+                }
+                b.iter().for_each(|e| log::failure("Not packed or unpacked", e));
+                bad.extend(b);
+            }
+            let mut batch = aside.into_inner();
+            if batch.id.is_empty() && !batch.made.is_empty() {
+                let now = jiff::Timestamp::now();
+                (batch.id, batch.when) = (now.strftime("%Y-%m-%d-%H%M%S").to_string(), now.to_string());
+            }
+            let kept = (!batch.id.is_empty()).then(|| Box::new(batch));
+            remember(&st, kept.as_deref(), &mut bad);
+            t.say(Msg::Tools(Box::new(Came::Done { way, items, bad, batch: kept })));
+            log::doing("");
+        });
+    }
+
+    pub fn tools_list(&mut self, s: extras::Set) {
+        self.run(Lane::Rename, move |t| {
+            let r = extras::list(&s).map(drop);
+            let s = extras::find(&s.dir).unwrap_or(s);
+            t.say(Msg::Tools(Box::new(Came::Listed(Box::new(s), r))));
+        });
+    }
+
+    pub fn tools_sort(&mut self, mut s: extras::Set, steps: Vec<Step>, st: Settings) {
+        self.run(Lane::Rename, move |t| {
+            log::doing("sorting extras into folders");
+            let on = |i: usize, n: usize| {
+                t.say(Msg::Progress(Lane::Rename, format!("{i} of {n}"), i as f32 / n.max(1) as f32));
+                !t.stopped()
+            };
+            let (n, mut bad, batch) = match rename::apply(&steps, Action::Move, &Pacer::new(&st), on) {
+                Ok((b, bad)) => {
+                    let bad: Vec<String> = bad.iter().map(|(s, e)| format!("{}: {e}", s.from.display())).collect();
+                    extras::moved(&mut s, &b.steps);
+                    (b.steps.len(), bad, Some(Box::new(b)))
+                }
+                Err(e) => (0, vec![e], None),
+            };
+            remember(&st, batch.as_deref(), &mut bad);
+            if let Some(b) = &batch {
+                rename::settle(b);
+            }
+            if let Err(e) = extras::list(&s) {
+                bad.push(e);
+            }
+            bad.iter().for_each(|e| log::failure("An extra wasn't sorted", e));
+            let s = extras::find(&s.dir).unwrap_or(s);
+            t.say(Msg::Tools(Box::new(Came::Sorted { set: Box::new(s), n, bad, batch })));
+            log::doing("");
+        });
+    }
+
     pub fn saved_subs(&mut self, id: Id, path: PathBuf) {
         self.run(Lane::Names, move |t| t.say(Msg::SavedSubs(id, submatch::saved(&path))));
     }
@@ -877,6 +1006,17 @@ pub struct SaveSub {
     pub sub: Sub,
     pub data: Arc<Vec<u8>>,
     pub set: subs::Set,
+}
+
+/// So that the history can put it back.
+fn remember(st: &Settings, b: Option<&Batch>, bad: &mut Vec<String>) {
+    if let Some(b) = b.filter(|b| !b.steps.is_empty())
+        && st.keep_history
+        && let Some(mut db) = crate::cli::history(st)
+        && let Err(e) = db.save(b)
+    {
+        bad.push(e);
+    }
 }
 
 fn details(it: &Item, mode: Mode, st: &Settings, orders: &[Order]) {

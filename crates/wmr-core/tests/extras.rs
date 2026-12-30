@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use wmr_core::extras::{self, Sort, With, find, list, moved, number_by, numbers_from, sorted};
+use wmr_core::extras::{self, Sort, With, adopt, find, list, moved, number_by, numbers_from, sorted};
 use wmr_core::lookup::{Ep, Order};
 use wmr_core::pace::Pacer;
 use wmr_core::rename::{Action, apply, undo};
@@ -51,6 +51,10 @@ fn a_show_from_folders_to_the_list_and_back() {
     assert_eq!(numbers_from(&mut s, "tmdb", &order(&[(2, "The Winter Boat")])), 1);
     let boat = at(&s, "The Winter Boat");
     assert!(s.extras[boat].disputed());
+    // The other one lay among the specials without a number.
+    assert_eq!(adopt(&mut s), 0, "S00E01 is taken");
+    s.extras[boat].special.as_mut().unwrap().episode = 9;
+    assert_eq!(adopt(&mut s), 1);
     assert_eq!(number_by(&mut s, "tmdb"), 1);
     assert_eq!(s.extras[boat].special.as_ref().unwrap().episode, 2);
     assert_eq!(number_by(&mut s, "tvdb"), 2);

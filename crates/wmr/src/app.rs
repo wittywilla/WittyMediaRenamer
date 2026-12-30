@@ -33,6 +33,8 @@ pub enum Tab {
     History,
     /// Converts by itself what arrives in watched folders.
     Auto,
+    /// Tidies up what is on the disk already.
+    Tools,
     Prefs,
 }
 
@@ -257,7 +259,7 @@ pub struct App {
     pub past_all: i64,
     pub past_find: String,
     pub past_sel: Option<String>,
-    held: HashMap<String, Batch>,
+    pub held: HashMap<String, Batch>,
     pub last: Option<String>,
     pub presets: Vec<Preset>,
     pub preset: usize,
@@ -271,6 +273,7 @@ pub struct App {
     /// What the last job did, until it is closed.
     pub report: Option<crate::guide::Report>,
     pub watch: Option<crate::subs_page::Watch>,
+    pub tools: crate::tools_page::Tools,
     /// The page the list was last narrowed down for.
     sifted_for: Tab,
     closing: bool,
@@ -280,7 +283,7 @@ pub struct App {
     pub page: Page,
     pub inside: Option<crate::inside::Inside>,
     pub names: Option<crate::names::NamesWindow>,
-    setup: Option<Setup>,
+    pub setup: Option<Setup>,
     tools_asked: bool,
 }
 
@@ -353,6 +356,7 @@ impl App {
             into: (true, false),
             report: None,
             watch: None,
+            tools: Default::default(),
             sifted_for: Tab::Rename,
             closing: false,
             prefs,
@@ -511,8 +515,15 @@ impl App {
         Arc::new(found.map(|f| vet::title(f, orders)).unwrap_or_default())
     }
 
+    /// An answer about files that aren't shown any more.
+    fn hush(&mut self, _: &Msg) {}
+
     fn hear(&mut self, ctx: &egui::Context, m: Msg) {
+        if self.rows.first().is_none_or(|r| r.id < crate::tools_page::FIRST) && crate::tools_page::is_ours(&m) {
+            return self.with_tools(|a| if a.rows.is_empty() { a.hush(&m) } else { a.hear(ctx, m) });
+        }
         match m {
+            Msg::Tools(c) => self.tools_came(*c),
             Msg::Found(items) => {
                 let have: std::collections::HashSet<PathBuf> = self.rows.iter().map(|r| r.item.path.clone()).collect();
                 for it in items.into_iter().filter(|i| !have.contains(&i.path)) {
@@ -663,6 +674,7 @@ impl App {
                 }
                 let n = to.len();
                 self.report = None;
+                self.tools_undone(&to);
                 self.toast(if failed.is_empty() { format!("{n} put back") } else { format!("{n} put back, {} not", failed.len()) }, failed.is_empty());
                 self.plan();
             }
@@ -959,7 +971,7 @@ impl App {
     pub fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         ctx.set_theme(if self.st.light { egui::Theme::Light } else { egui::Theme::Dark });
-        if self.laid == Shape::Titles && !matches!(self.tab, Tab::Prefs | Tab::History | Tab::Auto) {
+        if self.laid == Shape::Titles && !matches!(self.tab, Tab::Prefs | Tab::History | Tab::Auto | Tab::Tools) {
             self.title_keys(&ctx);
         }
         self.auto_keys(&ctx);
@@ -1015,6 +1027,7 @@ impl App {
                 (Tab::Convert, "Convert"),
                 (Tab::History, "History"),
                 (Tab::Auto, "Automatic"),
+                (Tab::Tools, "Library tools"),
             ] {
                 let on = self.tab == t;
                 let g = ui.painter().layout_no_wrap(name.into(), if on { bold(12.5) } else { wmr_ui::theme::font(12.5) }, if on { k.text } else { k.dim });

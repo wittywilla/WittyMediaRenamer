@@ -62,7 +62,7 @@ impl App {
         let kind = self.rows[i].item.info.kind;
         let video = matches!(kind, Kind::Movie | Kind::Episode | Kind::Anime | Kind::MusicVideo | Kind::Creator | Kind::Other)
             && wmr_core::detect::VIDEO.contains(&wmr_core::text::ext_of(&path.to_string_lossy()).as_str());
-        if self.tab != Tab::Subtitles && self.watch.take().is_some() {
+        if !matches!(self.tab, Tab::Subtitles | Tab::Tools) && self.watch.take().is_some() {
             self.preview.show_words(None);
         }
         let asks = self.preview.show(ui, &path, video);

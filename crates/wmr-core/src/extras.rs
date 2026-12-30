@@ -477,6 +477,25 @@ pub fn numbers_from(set: &mut Set, key: &str, order: &Order) -> usize {
     hits.len()
 }
 
+/// What lies among the specials without a number, and is listed by a service, is a special: it gets that number when it
+/// is free. Gives how many did.
+pub fn adopt(set: &mut Set) -> usize {
+    let mut used: HashSet<u32> = set.extras.iter().filter_map(|x| x.special.as_ref()).map(|s| s.episode).collect();
+    let mut n = 0;
+    for x in &mut set.extras {
+        let among = x.file.parent().is_some_and(|d| detect::season_of_dir(&name_of(d)) == Some(0));
+        if !among || x.special.is_some() {
+            continue;
+        }
+        if let Some((k, m)) = x.numbers.iter().find(|(_, m)| m.season == 0 && !used.contains(&m.episode)) {
+            used.insert(m.episode);
+            x.special = Some(Special { episode: m.episode, from: k.clone() });
+            n += 1;
+        }
+    }
+    n
+}
+
 /// Gives every special this service lists its number there: the choice for a whole show. Others keep theirs.
 pub fn number_by(set: &mut Set, key: &str) -> usize {
     let mut n = 0;
@@ -516,6 +535,11 @@ pub fn sorted(set: &Set, pick: impl Fn(usize) -> bool) -> Result<Vec<Step>, Stri
     let mut gone: HashSet<PathBuf> = HashSet::new();
     let mut out: Vec<Step> = Vec::new();
     for (_, x) in set.extras.iter().enumerate().filter(|(i, x)| pick(*i) && !x.missing) {
+        // A special that only waits for its number stays among them.
+        let among = x.file.parent().is_some_and(|d| detect::season_of_dir(&name_of(d)) == Some(0));
+        if among && x.special.is_none() && x.numbers.values().any(|n| n.season == 0) {
+            continue;
+        }
         let title = text::safe_part(&x.title, 60);
         let (dir, stem) = match (&x.special, x.with.as_slice()) {
             (Some(s), _) if set.show => (season(0), format!("{} - S00E{:02} - {title}", text::safe_part(&set.title, 100), s.episode)),
@@ -559,4 +583,72 @@ pub fn moved(set: &mut Set, steps: &[Step]) {
             x.file = t.to_path_buf();
         }
     }
+}
+
+/// The folders under this one that are a show or a film: itself, or those in it.
+pub fn titles_in(root: &Path) -> Vec<PathBuf> {
+    let is = |d: &Path| {
+        let (files, dirs) = entries(d);
+        files.iter().any(|f| is_video(f) || name_of(f).eq_ignore_ascii_case("tvshow.nfo") || name_of(f).eq_ignore_ascii_case("show.wittyinfo"))
+            || dirs.iter().any(|d| detect::season_of_dir(&name_of(d)).is_some())
+    };
+    let (files, dirs) = entries(root);
+    // Films that lie loose in one folder with others can't have extras of their own there.
+    if dirs.iter().any(|d| detect::season_of_dir(&name_of(d)).is_some()) || (!files.is_empty() && is(root)) {
+        return vec![root.to_path_buf()];
+    }
+    let mut out = Vec::new();
+    for d in dirs.into_iter().take(5000) {
+        if is(&d) {
+            out.push(d);
+        } else {
+            // One level more: `TV Shows/The show`.
+            out.extend(entries(&d).1.into_iter().filter(|d| is(d)));
+        }
+    }
+    out
+}
+
+/// What each service that can be asked lists as this show's specials.
+pub fn ask(st: &crate::settings::Settings, title: &str, year: Option<i32>) -> Result<Vec<(&'static str, Order)>, String> {
+    let info = crate::model::Info { kind: crate::model::Kind::Episode, title: title.to_owned(), year, ..Default::default() };
+    let all = crate::lookup::search(st, &info)?;
+    let mut out: Vec<(&str, Order)> = Vec::new();
+    let mut problem = None;
+    for f in all.iter().filter(|f| f.score >= crate::job::SURE) {
+        let key = crate::titles::service_key(f.source);
+        if out.iter().any(|(k, _)| *k == key) {
+            continue;
+        }
+        match crate::lookup::orders(st, f) {
+            Ok(o) => out.extend(o.into_iter().next().map(|o| (key, o))),
+            Err(e) => problem = Some(e),
+        }
+    }
+    match problem {
+        Some(e) if out.is_empty() => Err(e),
+        _ if out.is_empty() => Err(format!("No service knows a show called “{title}” for sure")),
+        _ => Ok(out),
+    }
+}
+
+/// What subtitles are searched by. A special has a number the services know; another extra has only its title.
+pub fn item(set: &Set, x: &Extra) -> crate::job::Item {
+    use crate::model::Kind;
+    let mut it = crate::job::Item::new(x.file.clone(), None);
+    let year = it.info.year;
+    it.info = match &x.special {
+        Some(s) if set.show => crate::model::Info {
+            kind: Kind::Episode,
+            title: set.title.clone(),
+            season: Some(0),
+            episodes: vec![s.episode],
+            episode_title: x.title.clone(),
+            ..Default::default()
+        },
+        _ => crate::model::Info { kind: Kind::Movie, title: format!("{} {}", set.title, x.title), year, ..Default::default() },
+    };
+    it.info.locked = true;
+    it.picked = true;
+    it
 }
