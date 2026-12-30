@@ -31,6 +31,8 @@ pub enum Tab {
     Chapters,
     Convert,
     History,
+    /// Converts by itself what arrives in watched folders.
+    Auto,
     Prefs,
 }
 
@@ -258,6 +260,7 @@ pub struct App {
     pub preset: usize,
     pub saving: crate::saves::Measuring,
     pub logos: crate::names::Logos,
+    pub auto: crate::auto::Auto,
     pub results: crate::results::Results,
     /// The new file is looked at, not the old one.
     pub see_new: Option<Id>,
@@ -336,6 +339,7 @@ impl App {
             preset: 0,
             saving: Default::default(),
             logos: Default::default(),
+            auto: Default::default(),
             results: Default::default(),
             see_new: None,
             into: (true, false),
@@ -763,6 +767,7 @@ impl App {
     /// Everything that isn't drawing. Called before each picture.
     pub fn tick(&mut self, ctx: &egui::Context) {
         let begin = Instant::now();
+        self.auto_tick(ctx);
         self.results.turn(ctx);
         // A flood of news can't freeze the window.
         while begin.elapsed() < Duration::from_millis(10) {
@@ -908,9 +913,10 @@ impl App {
     pub fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         ctx.set_theme(if self.st.light { egui::Theme::Light } else { egui::Theme::Dark });
-        if self.laid == Shape::Titles && !matches!(self.tab, Tab::Prefs | Tab::History) {
+        if self.laid == Shape::Titles && !matches!(self.tab, Tab::Prefs | Tab::History | Tab::Auto) {
             self.title_keys(&ctx);
         }
+        self.auto_keys(&ctx);
         self.keys(&ctx);
         let k = colors(ui);
         self.arrange(ui);
@@ -962,6 +968,7 @@ impl App {
                 (Tab::Chapters, "Chapters"),
                 (Tab::Convert, "Convert"),
                 (Tab::History, "History"),
+                (Tab::Auto, "Automatic"),
             ] {
                 let on = self.tab == t;
                 let g = ui.painter().layout_no_wrap(name.into(), if on { bold(12.5) } else { wmr_ui::theme::font(12.5) }, if on { k.text } else { k.dim });
@@ -1227,6 +1234,7 @@ impl eframe::App for App {
     }
     fn on_exit(&mut self) {
         self.save_now();
+        self.auto.end();
         log::end();
     }
 }

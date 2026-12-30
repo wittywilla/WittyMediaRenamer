@@ -305,8 +305,10 @@ fn has_encoder(name: &str) -> bool {
 pub fn output(input: &Path, dir: Option<&Path>, p: &Preset) -> PathBuf {
     let stem = input.file_stem().unwrap_or_default().to_string_lossy();
     let dir = dir.map_or_else(|| input.parent().unwrap_or(Path::new(".")).to_path_buf(), Path::to_path_buf);
+    // A link that leads nowhere has its name as well.
+    let taken = |p: &Path| disk::symlink_metadata(p).is_ok();
     let first = dir.join(format!("{stem}.{}", p.ext));
-    if first != input && !disk::exists(&first) {
+    if first != input && !taken(&first) {
         return first;
     }
     (1..)
@@ -317,7 +319,7 @@ pub fn output(input: &Path, dir: Option<&Path>, p: &Preset) -> PathBuf {
                 format!("{stem} (converted {n}).{}", p.ext)
             })
         })
-        .find(|p| !disk::exists(p))
+        .find(|p| !taken(p))
         .unwrap_or(first)
 }
 
@@ -497,7 +499,7 @@ pub fn run_told(
     let after = disk::metadata(&tmp).map_or(0, |m| m.len());
     let name = if doubts.is_empty() { out.to_path_buf() } else { held(out) };
     let out = name.as_path();
-    if disk::exists(out) {
+    if disk::symlink_metadata(out).is_ok() {
         let _ = disk::remove_file(&tmp);
         return Err("A file with this name appeared meanwhile, so nothing was replaced".into());
     }

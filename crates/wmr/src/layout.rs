@@ -20,12 +20,13 @@ pub struct Facets {
     pub places: Vec<(PathBuf, usize)>,
 }
 
-const PAGES: [(Tab, Icon, &str, Key); 5] = [
+const PAGES: [(Tab, Icon, &str, Key); 6] = [
     (Tab::Rename, Icon::To, "Rename", Key::Num1),
     (Tab::Subtitles, Icon::Text, "Subtitles", Key::Num2),
     (Tab::Chapters, Icon::Marks, "Chapters", Key::Num3),
     (Tab::Convert, Icon::Film, "Convert", Key::Num4),
     (Tab::History, Icon::Past, "History", Key::Num5),
+    (Tab::Auto, Icon::Ahead, "Automatic", Key::Num6),
 ];
 
 fn kind_icon(k: Kind) -> Icon {
@@ -210,6 +211,7 @@ impl App {
         match self.tab {
             Tab::Prefs => return self.preferences(ui, bar(&k, 10, 8)),
             Tab::History => return self.past_page(ui),
+            Tab::Auto => return self.auto_page(ui),
             _ => {}
         }
         Panel::top("tools").frame(bar(&k, 8, 4)).resizable(false).show(ui, |ui| self.toolbar(ui));
@@ -235,6 +237,7 @@ impl App {
                 return self.preferences(ui, bar(&k, 10, 8));
             }
             Tab::History => return self.past_page(ui),
+            Tab::Auto => return self.auto_page(ui),
             _ => {}
         }
         Panel::top("chips").frame(bar(&k, 6, 0)).resizable(false).exact_size(28.0).show(ui, |ui| self.chips(ui));
@@ -265,6 +268,10 @@ impl App {
             Tab::Prefs => return self.preferences(ui, block(&k, Margin::symmetric(10, 8), main)),
             Tab::History => {
                 CentralPanel::no_frame().frame(block(&k, Margin::symmetric(0, 5), main)).show(ui, |ui| self.history(ui));
+                return;
+            }
+            Tab::Auto => {
+                CentralPanel::no_frame().frame(block(&k, Margin::symmetric(0, 5), main)).show(ui, |ui| self.auto_page(ui));
                 return;
             }
             _ => {}
@@ -327,7 +334,7 @@ impl App {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 ui.add_space(6.0);
-                if !matches!(self.tab, Tab::Prefs | Tab::History) && !self.rows.is_empty() {
+                if !matches!(self.tab, Tab::Prefs | Tab::History | Tab::Auto) && !self.rows.is_empty() {
                     let w = (ui.available_width() - 230.0).clamp(110.0, 300.0);
                     self.find_box(ui, w);
                 }
@@ -421,7 +428,7 @@ impl App {
         // What runs stays in sight at the bottom.
         let busy = self.busy_now();
         let low = if busy > 0 || self.has_problems() { 26.0 * (busy as f32 + f32::from(u8::from(self.has_problems()))) } else { 0.0 };
-        let list = !matches!(self.tab, Tab::Prefs | Tab::History) && !self.rows.is_empty();
+        let list = !matches!(self.tab, Tab::Prefs | Tab::History | Tab::Auto) && !self.rows.is_empty();
         ScrollArea::vertical().id_salt("rail").auto_shrink([false, false]).max_height((ui.available_height() - low).max(0.0)).show(ui, |ui| {
             if list {
                 self.rail_facets(ui, small, &k);
