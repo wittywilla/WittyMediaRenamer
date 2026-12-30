@@ -8,14 +8,14 @@ use wmr_ui::theme::{bold, colors};
 use crate::app::{App, Tab};
 use crate::work::Id;
 
-const TABS: [(Key, Tab); 7] = [
+pub const TABS: [(Key, Tab); 7] = [
     (Key::Num1, Tab::Rename),
     (Key::Num2, Tab::Subtitles),
     (Key::Num3, Tab::Chapters),
     (Key::Num4, Tab::Convert),
-    (Key::Num5, Tab::History),
+    (Key::Num5, Tab::Tools),
     (Key::Num6, Tab::Auto),
-    (Key::Num7, Tab::Tools),
+    (Key::Num7, Tab::History),
 ];
 
 const MOVES: [(Key, i64); 6] = [
