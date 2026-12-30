@@ -456,7 +456,7 @@ impl App {
                         resp.on_hover_text(format!("Was: {}\nNow: {}", p.from, p.to));
                     }
                     Past::More(at, n) => {
-                        put(70.0, r.width() - 70.0, &format!("and {}: show them", files(*n)), font(13.0), k.accent_text);
+                        put(70.0, r.width() - 70.0, &format!("{} more: show them", files(*n)), font(13.0), k.accent_text);
                         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Show all files"));
                         if resp.clicked() {
                             self.past_sel = Some(self.past[*at].batch.clone());

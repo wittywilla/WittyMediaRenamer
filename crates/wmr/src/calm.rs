@@ -40,8 +40,10 @@ pub fn heading(ui: &mut Ui, title: &str, about: &str) {
 /// The one thing to press on a page.
 pub fn big(ui: &mut Ui, text: &str) -> Response {
     let k = colors(ui);
-    let b = egui::Button::new(RichText::new(text).font(bold(15.0)).color(Color32::WHITE)).fill(k.accent).stroke(Stroke::NONE).corner_radius(8).min_size(vec2(170.0, 42.0));
-    ui.add(b).on_hover_cursor(CursorIcon::PointingHand)
+    let b = egui::Button::new(RichText::new(text).font(bold(15.0)).color(Color32::WHITE)).fill(k.accent).stroke(Stroke::NONE).corner_radius(8);
+    let w = ui.painter().layout_no_wrap(text.to_owned(), bold(15.0), k.text).size().x;
+    // Sized from without, so that the words stand in the middle in every kind of row.
+    ui.add_sized(vec2((w + 40.0).max(170.0), 42.0), b).on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// What else can be pressed beside it.

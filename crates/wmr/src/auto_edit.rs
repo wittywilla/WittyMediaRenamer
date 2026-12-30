@@ -177,7 +177,7 @@ fn range<T: egui::emath::Numeric>(ui: &mut Ui, names: [&str; 2], a: &mut Option<
     for (v, name) in [(a, names[0]), (b, names[1])] {
         let mut on = v.is_some();
         // Not letter under letter at the end of a row.
-        if ui.available_width() < 90.0 {
+        if ui.max_rect().right() - ui.cursor().left() < 90.0 {
             ui.end_row();
         }
         if wmr_ui::widgets::check(ui, &mut on, name).changed() {

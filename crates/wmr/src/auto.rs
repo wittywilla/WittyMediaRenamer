@@ -1416,7 +1416,7 @@ impl Auto {
             return blank(ui, "No old copies", "When a new video takes the old one's place, the old one is kept here for some days, just in case.");
         }
         let ids: Vec<String> = self.seen.held.iter().map(|h| h.id.to_string()).collect();
-        self.list(ui, &[-1.2, 80.0, 116.0, 116.0, -1.0], &["Old video", "Size", "Since", "Kept until", "State"], ids.len(), 0, ids, |a, n, k| {
+        self.list(ui, &[-1.2, 80.0, 136.0, 136.0, -0.8], &["Old video", "Size", "Since", "Kept until", "State"], ids.len(), 0, ids, |a, n, k| {
             let h = &a.seen.held[n];
             let name = name_of(&h.path);
             let state = if h.said.is_empty() { Cell("Can be put back".into(), k.good, Some(Icon::Check)) } else { Cell(h.said.clone(), k.warn, Some(Icon::Warn)) };

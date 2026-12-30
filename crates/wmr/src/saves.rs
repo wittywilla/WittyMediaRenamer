@@ -290,6 +290,7 @@ impl App {
             (Some(Ok(f)), ..) if *f < 1.0 => (format!("{:.0}%", f * 100.0), k.dim, String::new()),
             (Some(Ok(_)), Some(s), _) if s.before > 0 => (done_words(*s), k.good, format!("{} to {}", size(s.before), size(s.after))),
             (Some(Ok(_)), ..) => ("Done".into(), k.good, String::new()),
+            (None, _, Some(Ok(_))) if copies(self.presets.get(self.preset)) => ("Same size, another file type".into(), if r.item.picked { k.text } else { k.dim }, String::new()),
             (None, _, Some(Ok(s))) => (s.said(false), larger(*s, if r.item.picked { k.text } else { k.dim }), format!("{}, {} to {}", worst(*s), size(s.before), size(s.after))),
             (None, _, Some(Err(_))) => ("–".into(), faint, String::new()),
             (None, _, None) => (if self.saving.over { "–" } else { "Measuring" }.into(), faint, String::new()),

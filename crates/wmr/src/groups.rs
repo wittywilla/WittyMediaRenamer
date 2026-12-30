@@ -1028,6 +1028,10 @@ impl App {
                 (.., 0) => (String::new(), k.faint),
                 _ => (sum.said(real), if sum.saves() < 0.0 { k.warn } else if real { k.good } else { k.dim }),
             }
+        } else if self.tab == Tab::Subtitles && rows().any(|r| !r.slots.is_empty()) {
+            let n = crate::subs_page::tally(rows());
+            let l: Vec<String> = [(n.check, "to check"), (n.ready, "ready to save"), (n.missing, "not found"), (n.saved, "saved"), (n.there, "there already")].iter().filter(|x| x.0 > 0).map(|x| format!("{} {}", thousands(x.0), x.1)).collect();
+            (l.join(", "), if n.check > 0 { k.warn } else if n.ready + n.saved > 0 { k.good } else { k.dim })
         } else {
             let of = |r: &Row| (if self.tab == Tab::Subtitles { &r.sub_note } else { &r.set_note }).as_ref().map(Result::is_ok);
             let (good, bad) = (rows().filter(|r| of(r) == Some(true)).count(), rows().filter(|r| of(r) == Some(false)).count());
@@ -1112,6 +1116,17 @@ impl App {
                 ui.painter().rect_filled(b, 3.0, k.line);
                 ui.painter().rect_filled(Rect::from_min_size(b.min, vec2(b.width() * f, 6.0)), 3.0, k.accent);
                 lay(b.right() + 8.0, text(ui, &format!("{:.0}%", f * 100.0), font(12.0), k.dim, 40.0));
+            } else if tab == Tab::Subtitles && row.slots.len() > 1 {
+                // Each language has its own colour.
+                let mut at = mid;
+                for (s, c) in crate::subs_page::parts(&row.slots, k) {
+                    if end - at > 30.0 {
+                        let g = text(ui, &s, font(12.0), c, end - at);
+                        let w = g.size().x + 12.0;
+                        lay(at, g);
+                        at += w;
+                    }
+                }
             } else {
                 let (s, c, more) = self.tells(row, k, k.dim);
                 let g = text(ui, &s, font(12.0), c, end - mid);

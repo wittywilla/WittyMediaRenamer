@@ -139,14 +139,15 @@ How to read it:
 | Choose languages, and the types: everything said, with sounds (SDH), foreign parts only | Subtitles, "I want", Preferences and the setup | Subtitles and Preferences. The setup has only the languages |
 | Find what is missing, look at it, then save | Subtitles, bar at the foot | Same |
 | Go through those that need a check | "Show the next to check" | Same |
-| Read a found subtitle, jump to a line | Details | Same |
-| Watch the video with it before it is saved | Details, "Watch with it" | Same |
-| Show it earlier or later, or change its speed | Details | Same |
+| Read a found subtitle, jump to a line | Details | Details, "Read it" |
+| Watch the video with it before it is saved | Details, "Watch with it" | Details, "Play from the first words", then "Too early", "They fit" or "Too late" |
+| Show it earlier or later, or change its speed | Details | Details, "Exact timing and where it is from" |
+| Use one timing for all selected files | Not there | Details, "Apply this timing to all selected" |
 | Try another, leave it out, or add any of all that were found | Details | Same |
 | Own look: size, letters, colors, outline, box, height, shadow | Details, "How the text looks" | Same |
 | Change subtitles that are in the `.wittyinfo` already, or show one first | Details, "Inside the .wittyinfo file" | Same |
-| Copy subtitles out of the video | "Other ways" | Same |
-| Give loose subtitle files the name of their video | "Other ways", "Match loose subtitle files" | Same |
+| Copy subtitles out of the video | "Other ways" | "More…" |
+| Give loose subtitle files the name of their video | "Other ways", "Match loose subtitle files" | "More…", "Match loose subtitle files" |
 | OpenSubtitles and Subvault without a key, SubDL and SubSource with one | By itself | Same |
 
 ## Chapters
@@ -164,13 +165,13 @@ How to read it:
 
 | Feature | Where it was | Where it is now |
 | --- | --- | --- |
-| Ready choices for FFmpeg and HandBrake | Convert, bar at the foot | Same |
-| Import a preset saved in HandBrake | "Import…" | Same |
+| Ready choices for FFmpeg and HandBrake | Convert, bar at the foot | Three choices at the foot: "Make smaller", "Plays everywhere", "Only change the file type". All others under "More…" |
+| Import a preset saved in HandBrake | "Import…" | "More…", "Add a HandBrake preset…" |
 | An estimate for each file and for all | List and bar at the foot | Same |
 | Where converted files go | Convert, "Into", and Preferences | Same |
 | Results that look wrong are held back: keep, try again with better quality, or delete | A strip above the list, and in the details | Same |
 | Compare the original with the new file | Details, "Original" and "New file" | Same |
-| Copy parts out: subtitles, chapters, covers, fonts, other attachments, sound tracks, tags | "Extract parts…", also in the details and by right click | Same |
+| Copy parts out: subtitles, chapters, covers, fonts, other attachments, sound tracks, tags | "Extract parts…", also in the details and by right click | "Copy parts out…", in the same places |
 | Copy parts out before converting | A question before it begins | Same |
 
 ## Watching a video
@@ -186,9 +187,10 @@ How to read it:
 | Feature | Where it was | Where it is now |
 | --- | --- | --- |
 | Undo the last run, with what it saved | "Undo" in the summary, or Ctrl+Z, ⌘Z | Same |
-| All earlier renames, with a search | History | Same |
+| All earlier renames, with a search | History | Same, by day |
+| Subtitles and chapters that were saved, and files packed or unpacked | Not there | History, by day |
 | Undo an earlier rename, all of it together | History, "Undo" | Same |
-| Take over what a folder's record knows | History and Preferences, "Import a folder…" | Same |
+| Take over what a folder's record knows | History and Preferences, "Import a folder…" | History, "Bring in old names from another folder…", and Preferences |
 | A record in each folder | Preferences, History and servers | Same |
 | Turn the history off, or clear it | Preferences, History and servers | Same |
 | What to do with records that are found | Preferences, History and servers | Same |
@@ -199,21 +201,23 @@ All of it is on the page Library tools, before and now.
 
 | Feature | Where it is |
 | --- | --- |
-| Pack loose files into `.wittyinfo`, unpack them, or keep both up to date | "Files around videos" |
-| Take the loose files out of the folder afterwards. They are set aside, and Undo brings them back | "Files around videos", bar at the foot |
-| Choose which one is right when both changed | "Files around videos", for one or for all |
-| Show only: with loose files, only inside, changed, missing something, no video, can't be read | "Files around videos", above the list |
+| Pack loose files into `.wittyinfo`, unpack them, or keep both up to date | "Posters and subtitles" |
+| Take the loose files out of the folder afterwards. They are set aside, and Undo brings them back | "Posters and subtitles", bar at the foot |
+| Choose which one is right when both changed | "Posters and subtitles", for one or for all |
+| Show only: with loose files, only inside, changed, incomplete, no video, can't be read | "Posters and subtitles", above the list |
 | See what is inside a `.wittyinfo` | "What's inside?", or "Look into a file…" |
 | Look at the folder again after changes | "Scan for changes" |
-| List specials, extras and trailers of a show or film, and say what each is | "Specials, extras and trailers" |
+| List specials, extras and trailers of a show or film, and say what each is | "Trailers and extras" |
 | Say which episodes or seasons an extra belongs to, also several | The same view, in the details |
 | Mark an official special, and give it its number | The same view, in the details |
 | Look up what each service numbers a special, and use one service's numbers for the show | The same view, "Look up special numbers" |
-| Save the list into the `.wittyinfo` | "Save the list" |
+| Save the list into the `.wittyinfo` | "Save this list" |
 | Sort extras into folders that media servers know | "Sort into folders" |
 | Subtitles for specials and extras | The same view, in the details |
-| Missing episodes, specials and seasons, by the list of a service you choose | "What's missing" |
-| Save what is missing into the show's `show.wittyinfo` | "What's missing", "Save what's missing" |
+| Missing episodes, specials and seasons, by the list of a service you choose | "Missing episodes" |
+| Copy the missing episodes as text | "Missing episodes", "Copy list" |
+| Leave out an episode you don't want | "Missing episodes", "I don't want this one" |
+| Save what is missing into the show's `show.wittyinfo` | "Missing episodes", "Save this list" |
 
 ## Automatic
 
@@ -224,13 +228,15 @@ All of it is on the page Automatic, before and now. How it works is in [Automati
 | Run, pause after this file, stop now | At the top |
 | The queue: running, waiting, failed. Priority, next, try again, take off | "Queue" |
 | Add files by hand | "Queue", "Add files…" |
-| Flows: new, ready-made, import, export, order, copy, remove | "Flows" |
-| Which files, what to do, when to keep the result | "Flows", in the details |
-| Watched folders: where results go, which flows, how often to look | "Watched folders" |
+| Ready-made recipes, on or off | "Recipes" |
+| Name new files that are surely matched | "Recipes" |
+| Your own recipes: new, import, export, order, copy, remove | "Recipes", "Advanced" |
+| Which files, what to do, when to keep the result | "Recipes", "Edit" |
+| Watched folders: where results go, which recipes, how often to look | "Watched folders" |
 | Damaged files | "Health checks" |
-| Space saved, what was done, by flow and folder, save as CSV or JSON | "Figures" |
-| Put an original back | "Figures", "Held originals" |
-| How many at once, other limits at other times, room to leave free | "Nodes" |
+| Space saved, what was done, by recipe and folder, save as CSV or JSON | "Queue", "Details" |
+| Put an old video back | "Queue", "Details", "Old copies" |
+| How many at once, other limits at other times, room to leave free | "Queue", "Options" |
 
 ## Servers
 

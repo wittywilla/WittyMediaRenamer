@@ -676,7 +676,7 @@ impl Work {
     pub fn tools_list(&mut self, s: extras::Set) {
         self.run(Lane::Rename, move |t| {
             let r = extras::list(&s).map(drop);
-            let s = extras::find(&s.dir).unwrap_or(s);
+            let s = found_again(s);
             t.say(Msg::Tools(Box::new(Came::Listed(Box::new(s), r))));
         });
     }
@@ -704,7 +704,7 @@ impl Work {
                 bad.push(e);
             }
             bad.iter().for_each(|e| log::failure("An extra wasn't sorted", e));
-            let s = extras::find(&s.dir).unwrap_or(s);
+            let s = found_again(s);
             t.say(Msg::Tools(Box::new(Came::Sorted { set: Box::new(s), n, bad, batch })));
             log::doing("");
         });
@@ -1091,6 +1091,18 @@ pub struct SaveSub {
 }
 
 /// So that the history can put it back.
+/// Read from the disk again. The numbers that were offered online stay known, or a special that waits for its number
+/// would be taken for any other extra.
+fn found_again(old: extras::Set) -> extras::Set {
+    let Ok(mut s) = extras::find(&old.dir) else { return old };
+    for x in s.extras.iter_mut().filter(|x| x.numbers.is_empty()) {
+        if let Some(o) = old.extras.iter().find(|o| o.file == x.file) {
+            x.numbers = o.numbers.clone();
+        }
+    }
+    s
+}
+
 /// Told in the history, besides renames.
 fn tell_deed(st: &Settings, what: &str, files: &[String]) {
     if !files.is_empty()
