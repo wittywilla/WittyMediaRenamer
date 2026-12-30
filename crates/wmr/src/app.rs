@@ -284,6 +284,8 @@ pub struct App {
     pub inside: Option<crate::inside::Inside>,
     pub names: Option<crate::names::NamesWindow>,
     pub setup: Option<Setup>,
+    /// The tutorial that runs, and its step.
+    pub tour: Option<(&'static str, usize)>,
     tools_asked: bool,
 }
 
@@ -365,6 +367,7 @@ impl App {
             inside: None,
             names: None,
             setup,
+            tour: None,
             tools_asked: false,
         };
 
@@ -974,6 +977,7 @@ impl App {
         if self.laid == Shape::Titles && !matches!(self.tab, Tab::Prefs | Tab::History | Tab::Auto | Tab::Tools) {
             self.title_keys(&ctx);
         }
+        self.tour_keys(&ctx);
         self.auto_keys(&ctx);
         self.keys(&ctx);
         let k = colors(ui);
@@ -1001,6 +1005,7 @@ impl App {
         self.names_window(&ctx);
         self.keys_window(&ctx);
         self.windows(&ctx);
+        self.tour_show(&ctx);
         self.show_toasts(&ctx);
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let r = ctx.content_rect().shrink(6.0);
@@ -1068,6 +1073,7 @@ impl App {
                 self.check_tools();
             }
         }
+        self.tour_button(ui);
         self.lanes(ui, 190.0);
     }
 
@@ -1233,6 +1239,7 @@ impl App {
                     self.start(Lane::Other);
                     self.work.sign_in(key, user, password);
                 }
+                Ask::Tutorial(k) => self.tour_start(k),
                 Ask::OpenNetwork => self.network.open = true,
                 Ask::OpenFolder(p) => open(&p),
                 Ask::ImportFolder(p) => {

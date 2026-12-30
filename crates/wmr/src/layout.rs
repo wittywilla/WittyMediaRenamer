@@ -7,6 +7,7 @@ use eframe::egui::{self, Align, Align2, CentralPanel, Color32, Frame, Key, Layou
 use wmr_core::model::Kind;
 use wmr_core::settings::Layout as Arrange;
 use wmr_ui::theme::{Colors, Icon, bold, colors, font, icon, logo};
+use wmr_ui::tour::Mark;
 use wmr_ui::widgets::icon_button;
 
 use crate::app::{App, Filter, Tab};
@@ -188,7 +189,7 @@ impl App {
     }
 
     fn preferences(&mut self, ui: &mut Ui, f: Frame) {
-        let asks = CentralPanel::no_frame().frame(f).show(ui, |ui| self.prefs.show(ui, &mut self.st, &mut self.page)).inner;
+        let asks = CentralPanel::no_frame().frame(f).show(ui, |ui| self.prefs.show(ui, &mut self.st, &mut self.page)).mark("prefs").inner;
         self.answer(asks);
     }
 
@@ -205,12 +206,12 @@ impl App {
             let k = colors(ui);
             ui.painter().rect_filled(ui.max_rect(), 0.0, k.bg);
             if self.rows.is_empty() { self.empty(ui) } else { self.table(ui) }
-        });
+        }).mark("list");
     }
 
     fn workbench(&mut self, ui: &mut Ui) {
         let k = colors(ui);
-        Panel::top("top").frame(bar(&k, 8, 4)).resizable(false).show(ui, |ui| self.top(ui));
+        Panel::top("top").frame(bar(&k, 8, 4)).resizable(false).show(ui, |ui| self.top(ui)).mark("pages");
         match self.tab {
             Tab::Prefs => return self.preferences(ui, bar(&k, 10, 8)),
             Tab::History => return self.past_page(ui),
@@ -218,13 +219,13 @@ impl App {
             Tab::Tools => return self.tools_page(ui),
             _ => {}
         }
-        Panel::top("tools").frame(bar(&k, 8, 4)).resizable(false).show(ui, |ui| self.toolbar(ui));
+        Panel::top("tools").frame(bar(&k, 8, 4)).resizable(false).show(ui, |ui| self.toolbar(ui)).mark("tools");
         if !self.rows.is_empty() {
-            Panel::top("guide").frame(bar(&k, 0, 0)).resizable(false).show(ui, |ui| self.guide(ui));
+            Panel::top("guide").frame(bar(&k, 0, 0)).resizable(false).show(ui, |ui| self.guide(ui)).mark("guide");
             Panel::bottom("keys").frame(bar(&k, 8, 1)).resizable(false).exact_size(22.0).show(ui, |ui| self.key_bar(ui));
-            Panel::bottom("job").frame(bar(&k, 8, 5)).resizable(false).show(ui, |ui| self.job_bar(ui));
+            Panel::bottom("job").frame(bar(&k, 8, 5)).resizable(false).show(ui, |ui| self.job_bar(ui)).mark("do");
             let narrow = ui.max_rect().width() < 1000.0;
-            Panel::right("side").frame(bar(&k, 8, 6)).resizable(true).default_size(if narrow { 260.0 } else { 320.0 }).size_range(260.0..=520.0).show(ui, |ui| self.side(ui));
+            Panel::right("side").frame(bar(&k, 8, 6)).resizable(true).default_size(if narrow { 260.0 } else { 320.0 }).size_range(260.0..=520.0).show(ui, |ui| self.side(ui)).mark("details");
         }
         self.list_or_empty(ui);
     }
@@ -232,7 +233,7 @@ impl App {
     fn wide(&mut self, ui: &mut Ui) {
         let k = colors(ui);
         let h = ui.max_rect().height();
-        Panel::top("top-wide").frame(bar(&k, 0, 0)).resizable(false).exact_size(29.0).show(ui, |ui| self.top_wide(ui));
+        Panel::top("top-wide").frame(bar(&k, 0, 0)).resizable(false).exact_size(29.0).show(ui, |ui| self.top_wide(ui)).mark("pages");
         match self.tab {
             Tab::Prefs => {
                 // The names change as the settings do.
@@ -246,14 +247,14 @@ impl App {
             Tab::Tools => return self.tools_page(ui),
             _ => {}
         }
-        Panel::top("chips").frame(bar(&k, 6, 0)).resizable(false).exact_size(28.0).show(ui, |ui| self.chips(ui));
+        Panel::top("chips").frame(bar(&k, 6, 0)).resizable(false).exact_size(28.0).show(ui, |ui| self.chips(ui)).mark("tools");
         if !self.rows.is_empty() {
-            Panel::top("guide").frame(bar(&k, 0, 0)).resizable(false).show(ui, |ui| self.guide(ui));
+            Panel::top("guide").frame(bar(&k, 0, 0)).resizable(false).show(ui, |ui| self.guide(ui)).mark("guide");
             Panel::bottom("keys").frame(bar(&k, 8, 1)).resizable(false).exact_size(22.0).show(ui, |ui| self.key_bar(ui));
             let f = if self.tab == Tab::Rename { bar(&k, 0, 0) } else { bar(&k, 8, 5) };
-            Panel::bottom("job-wide").frame(f).resizable(false).show(ui, |ui| self.job_bar(ui));
+            Panel::bottom("job-wide").frame(f).resizable(false).show(ui, |ui| self.job_bar(ui)).mark("do");
             let tall = if h < 640.0 { 150.0 } else { 206.0 };
-            Panel::bottom("dock").frame(bar(&k, 0, 0)).resizable(true).default_size(tall).size_range(110.0..=440.0).show(ui, |ui| self.dock(ui));
+            Panel::bottom("dock").frame(bar(&k, 0, 0)).resizable(true).default_size(tall).size_range(110.0..=440.0).show(ui, |ui| self.dock(ui)).mark("details");
         }
         self.list_or_empty(ui);
     }
@@ -269,7 +270,7 @@ impl App {
             .resizable(false)
             .show_separator_line(false)
             .exact_size(if small { 49.0 } else { 199.0 })
-            .show(ui, |ui| self.rail(ui, small));
+            .show(ui, |ui| self.rail(ui, small)).mark("pages");
         let main = m(3, 6, 6, 6);
         match self.tab {
             Tab::Prefs => return self.preferences(ui, block(&k, Margin::symmetric(10, 8), main)),
@@ -291,16 +292,16 @@ impl App {
             CentralPanel::no_frame().frame(block(&k, Margin::same(8), main)).show(ui, |ui| self.empty(ui));
             return;
         }
-        Panel::top("guide").frame(block(&k, Margin::same(0), m(3, 6, 6, 0))).resizable(false).show_separator_line(false).show(ui, |ui| self.guide(ui));
-        Panel::bottom("job-titles").frame(block(&k, Margin::symmetric(9, 6), m(3, 6, 3, 6))).resizable(false).show_separator_line(false).show(ui, |ui| self.job_bar(ui));
+        Panel::top("guide").frame(block(&k, Margin::same(0), m(3, 6, 6, 0))).resizable(false).show_separator_line(false).show(ui, |ui| self.guide(ui)).mark("guide");
+        Panel::bottom("job-titles").frame(block(&k, Margin::symmetric(9, 6), m(3, 6, 3, 6))).resizable(false).show_separator_line(false).show(ui, |ui| self.job_bar(ui)).mark("do");
         Panel::right("side-titles")
             .frame(block(&k, Margin::symmetric(10, 8), m(3, 6, 6, 3)))
             .resizable(true)
             .show_separator_line(false)
             .default_size(if small { 280.0 } else { 324.0 })
             .size_range(260.0..=520.0)
-            .show(ui, |ui| self.side_by_title(ui));
-        CentralPanel::no_frame().frame(block(&k, Margin::symmetric(0, 4), m(3, 3, 6, 3))).show(ui, |ui| self.by_title(ui));
+            .show(ui, |ui| self.side_by_title(ui)).mark("details");
+        CentralPanel::no_frame().frame(block(&k, Margin::symmetric(0, 4), m(3, 3, 6, 3))).show(ui, |ui| self.by_title(ui)).mark("list");
     }
 
     /// Goes to a page. The programs are looked for when the preferences open.
@@ -350,6 +351,7 @@ impl App {
                     let w = (ui.available_width() - 230.0).clamp(110.0, 300.0);
                     self.find_box(ui, w);
                 }
+                self.tour_button(ui);
                 let w = (ui.available_width() - 110.0).clamp(60.0, 190.0);
                 self.lanes(ui, w);
             });
@@ -422,6 +424,9 @@ impl App {
         }
         if rail_row(ui, Icon::Gear, "Preferences", &cmd(Key::Comma), egui::Role::Tab, self.tab == Tab::Prefs, None).clicked() {
             self.open_page(if self.tab == Tab::Prefs { Tab::Rename } else { Tab::Prefs });
+        }
+        if rail_row(ui, Icon::Play, "Tutorial", "", egui::Role::Button, false, None).clicked() && let Some(k) = self.tour_here() {
+            self.tour = Some((k, 0));
         }
         ui.add_space(6.0);
         if rail_row(ui, Icon::File, "Add files", &cmd(Key::O), egui::Role::Button, false, Some(k.accent_text)).clicked() {

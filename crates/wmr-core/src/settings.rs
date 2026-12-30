@@ -142,6 +142,12 @@ pub struct Settings {
     pub pace: crate::pace::Choice,
     /// A person's own waits, by kind of place; the rest have [`crate::pace::Place::preset`].
     pub paces: BTreeMap<crate::pace::Place, crate::pace::Pace>,
+    /// Offer a tutorial when a page is opened for the first time.
+    pub tutorials: bool,
+    /// These start by themselves then: chosen in the first run.
+    pub tutorials_wanted: std::collections::BTreeSet<String>,
+    /// Seen or passed over: not offered again.
+    pub tutorials_seen: std::collections::BTreeSet<String>,
     /// The first-run pages were seen.
     pub set_up: bool,
 }
@@ -190,6 +196,9 @@ impl Default for Settings {
             sites: Vec::new(),
             pace: Default::default(),
             paces: BTreeMap::new(),
+            tutorials: true,
+            tutorials_wanted: Default::default(),
+            tutorials_seen: Default::default(),
             set_up: false,
         }
     }

@@ -141,6 +141,7 @@ impl Network {
                 });
             });
         });
+        wmr_ui::tour::put(ctx, "network", m.response.rect);
         // Escape in a form goes back to the list, not out of the window with what was typed.
         if m.should_close() && self.edit.is_none() {
             self.open = false;

@@ -18,6 +18,7 @@ use wmr_flow::office::{Job, State};
 use wmr_flow::{Do, Flow, Folder, Office, Output, Rules, Running, flow};
 use wmr_panes::network::size;
 use wmr_ui::theme::{Colors, Icon, bold, colors, font, icon};
+use wmr_ui::tour::Mark;
 use wmr_ui::widgets::{callout, icon_text, named, note, primary, progress, section, segmented};
 
 use crate::app::{App, Tab};
@@ -580,7 +581,7 @@ impl Auto {
         let k = colors(ui);
         self.open();
         let small = ui.available_width() < 800.0;
-        Panel::top("auto-top").frame(Frame::new().fill(k.tile).inner_margin(Margin::symmetric(8, 4))).resizable(false).show(ui, |ui| self.top(ui, small));
+        Panel::top("auto-top").frame(Frame::new().fill(k.tile).inner_margin(Margin::symmetric(8, 4))).resizable(false).show(ui, |ui| self.top(ui, small)).mark("auto-top");
         if let Some(e) = &self.broken {
             CentralPanel::no_frame().frame(Frame::new().fill(k.bg).inner_margin(12)).show(ui, |ui| {
                 callout(ui, k.bad, |ui| {
@@ -591,7 +592,7 @@ impl Auto {
             return;
         }
         self.want.only = self.want.only.filter(|_| self.place == Place::Queue);
-        Panel::top("auto-tools").frame(Frame::new().fill(k.tile).inner_margin(Margin::symmetric(8, 3))).resizable(false).show(ui, |ui| ui.horizontal(|ui| self.tools(ui)));
+        Panel::top("auto-tools").frame(Frame::new().fill(k.tile).inner_margin(Margin::symmetric(8, 3))).resizable(false).show(ui, |ui| ui.horizontal(|ui| self.tools(ui))).mark("auto-tools");
         if self.has_side() {
             let w = if small { 292.0 } else { 372.0 };
             Panel::right(egui::Id::unique(("auto-side", self.place)))

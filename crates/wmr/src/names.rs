@@ -418,6 +418,7 @@ impl App {
                 close = ui.add(egui::Button::new("Cancel").min_size(vec2(0.0, 26.0))).clicked();
             });
         });
+        wmr_ui::tour::put(ctx, "names", m.response.rect);
         close |= m.should_close();
         let (use_title, use_name) = (take.is_some(), name.is_some());
         if keep || save || use_title || use_name {

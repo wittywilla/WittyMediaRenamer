@@ -7,6 +7,7 @@ use wmr_core::model::Kind;
 use wmr_core::rename::Action;
 use wmr_core::settings::Layout as Shape;
 use wmr_ui::theme::{Icon, bold, colors, font, icon, logo};
+use wmr_ui::tour::Mark;
 use wmr_ui::widgets::{edit, named, cut, icon_button, icon_text, note, primary};
 
 use crate::app::{App, Filter, Tab};
@@ -501,7 +502,8 @@ impl App {
                     }
                 });
             });
-        });
+        }).mark("past-top");
+        wmr_ui::tour::put(ui.ctx(), "past", ui.available_rect_before_wrap());
         if !self.st.keep_history {
             ui.add_space(8.0);
             ui.horizontal(|ui| {

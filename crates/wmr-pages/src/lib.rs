@@ -11,6 +11,7 @@ mod pace;
 mod parts;
 mod setup;
 mod tools;
+pub mod tutorials;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -38,13 +39,23 @@ pub enum Page {
     Pace,
     Tools,
     Names,
+    Tutorials,
     Logs,
     Credits,
 }
 
 impl Page {
-    pub const ALL: [Page; 8] =
-        [Page::General, Page::Keys, Page::Files, Page::Pace, Page::Tools, Page::Names, Page::Logs, Page::Credits];
+    pub const ALL: [Page; 9] = [
+        Page::General,
+        Page::Keys,
+        Page::Files,
+        Page::Pace,
+        Page::Tools,
+        Page::Names,
+        Page::Tutorials,
+        Page::Logs,
+        Page::Credits,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -54,6 +65,7 @@ impl Page {
             Page::Pace => "Pauses",
             Page::Tools => "Tools",
             Page::Names => "Names",
+            Page::Tutorials => "Tutorials",
             Page::Logs => "Logs",
             Page::Credits => "Credits",
         }
@@ -73,6 +85,8 @@ pub enum Ask {
         user: String,
         password: String,
     },
+    /// Start the tutorial with this key.
+    Tutorial(&'static str),
     /// Open the network servers window.
     OpenNetwork,
     /// Show a folder in the system's file manager.
@@ -88,6 +102,7 @@ impl std::fmt::Debug for Ask {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Ask::Changed => f.write_str("Changed"),
+            Ask::Tutorial(k) => write!(f, "Tutorial({k})"),
             Ask::CheckTools => f.write_str("CheckTools"),
             // Never the key or the password.
             Ask::SignIn { .. } => f.write_str("SignIn"),
@@ -142,6 +157,7 @@ const INDEX: &[(Page, &str, &str)] = &[
     (Page::Names, "Video format", "codec x264 x265 h264 h265 hevc av1 keep preserve string"),
     (Page::Names, "Odd characters", "special colon question mark slash quote replace windows plain look-alike keep"),
     (Page::Names, "Patterns", "own custom template preset save edit movie episode music game"),
+    (Page::Tutorials, "Tutorials", "help guide how to learn show me around skip first time newcomer"),
     (Page::Logs, "Log folder", "crash report path troubleshooting"),
     (Page::Logs, "Settings folder", "data portable where"),
     (Page::Credits, "License", "agpl source"),
@@ -260,6 +276,7 @@ fn body(ui: &mut Ui, cx: &mut Cx<'_>, page: Page) {
             Page::Files => files::page(ui, cx),
             Page::Pace => pace::page(ui, cx),
             Page::Tools => tools::page(ui, cx),
+            Page::Tutorials => tutorials::page(ui, cx),
             Page::Logs => files::logs(ui, cx),
             Page::Names | Page::Credits => {}
         });

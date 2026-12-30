@@ -12,6 +12,7 @@ use wmr_core::gaps::{self, Season};
 use wmr_core::lookup::Order;
 use wmr_core::rename::Batch;
 use wmr_ui::theme::{Colors, bold, colors};
+use wmr_ui::tour::Mark;
 use wmr_ui::widgets::{badge, callout, cut, edit, named, note, primary, segmented};
 
 use crate::app::{App, Row, Tab};
@@ -373,7 +374,7 @@ impl App {
         let go = std::mem::take(&mut self.go_now);
         let k = colors(ui);
         let bar = |y| Frame::new().fill(k.tile).inner_margin(Margin::symmetric(10, y));
-        Panel::top("tools-top").frame(bar(6)).resizable(false).show(ui, |ui| self.tools_top(ui));
+        Panel::top("tools-top").frame(bar(6)).resizable(false).show(ui, |ui| self.tools_top(ui)).mark("lib-top");
         if self.tools.report.is_some() {
             Panel::top("tools-said").frame(bar(5)).resizable(false).show(ui, |ui| self.tools_said(ui));
         }
@@ -509,15 +510,15 @@ impl App {
     fn tools_files(&mut self, ui: &mut Ui, go: bool) {
         let k = colors(ui);
         let bar = |y| Frame::new().fill(k.tile).inner_margin(Margin::symmetric(10, y));
-        Panel::top("tools-which").frame(bar(4)).resizable(false).show(ui, |ui| self.which_bar(ui));
-        Panel::bottom("tools-do").frame(bar(7)).resizable(false).show(ui, |ui| self.do_bar(ui, go));
+        Panel::top("tools-which").frame(bar(4)).resizable(false).show(ui, |ui| self.which_bar(ui)).mark("lib-which");
+        Panel::bottom("tools-do").frame(bar(7)).resizable(false).show(ui, |ui| self.do_bar(ui, go)).mark("do");
         if self.tools.look.is_some() {
-            Panel::right("tools-look").frame(bar(8)).resizable(true).default_size(290.0).size_range(230.0..=480.0).show(ui, |ui| self.look_in(ui));
+            Panel::right("tools-look").frame(bar(8)).resizable(true).default_size(290.0).size_range(230.0..=480.0).show(ui, |ui| self.look_in(ui)).mark("details");
         }
         CentralPanel::no_frame().show(ui, |ui| {
             ui.painter().rect_filled(ui.max_rect(), 0.0, k.bg);
             self.things(ui);
-        });
+        }).mark("lib-list");
     }
 
     fn which_bar(&mut self, ui: &mut Ui) {
@@ -796,17 +797,17 @@ impl App {
         }
         let small = ui.available_width() < 980.0;
         if n > 1 {
-            Panel::left("tools-shows").frame(bar(6, 6)).resizable(true).default_size(if small { 150.0 } else { 210.0 }).size_range(130.0..=340.0).show(ui, |ui| self.shows(ui));
+            Panel::left("tools-shows").frame(bar(6, 6)).resizable(true).default_size(if small { 150.0 } else { 210.0 }).size_range(130.0..=340.0).show(ui, |ui| self.shows(ui)).mark("lib-shows");
         }
-        Panel::bottom("tools-save").frame(bar(10, 7)).resizable(false).show(ui, |ui| self.save_bar(ui, go));
-        Panel::top("tools-parts").frame(bar(10, 5)).resizable(false).show(ui, |ui| self.parts(ui));
+        Panel::bottom("tools-save").frame(bar(10, 7)).resizable(false).show(ui, |ui| self.save_bar(ui, go)).mark("do");
+        Panel::top("tools-parts").frame(bar(10, 5)).resizable(false).show(ui, |ui| self.parts(ui)).mark("lib-parts");
         if !self.tools.hand().is_empty() {
-            Panel::right("tools-edit").frame(bar(8, 8)).resizable(true).default_size(if small { 270.0 } else { 340.0 }).size_range(250.0..=520.0).show(ui, |ui| self.edit_extras(ui));
+            Panel::right("tools-edit").frame(bar(8, 8)).resizable(true).default_size(if small { 270.0 } else { 340.0 }).size_range(250.0..=520.0).show(ui, |ui| self.edit_extras(ui)).mark("details");
         }
         CentralPanel::no_frame().show(ui, |ui| {
             ui.painter().rect_filled(ui.max_rect(), 0.0, k.bg);
             self.extras_list(ui);
-        });
+        }).mark("lib-list");
     }
 
     fn shows(&mut self, ui: &mut Ui) {
@@ -928,7 +929,7 @@ impl App {
         }
         let free = !self.held_up() && !self.is_busy(Lane::Tools);
         if shows.len() > 1 {
-            Panel::left("tools-shows").frame(bar(6, 6)).resizable(true).default_size(210.0).size_range(130.0..=340.0).show(ui, |ui| self.shows(ui));
+            Panel::left("tools-shows").frame(bar(6, 6)).resizable(true).default_size(210.0).size_range(130.0..=340.0).show(ui, |ui| self.shows(ui)).mark("lib-shows");
         }
         Panel::bottom("tools-gaps").frame(bar(10, 7)).resizable(false).show(ui, |ui| {
             let sum = self.tools.checked.values().filter(|c| c.as_ref().is_ok_and(|c| !c.saved)).count();
@@ -955,8 +956,8 @@ impl App {
                     });
                 });
             });
-        });
-        CentralPanel::no_frame().frame(Frame::new().fill(k.bg).inner_margin(Margin::symmetric(12, 8))).show(ui, |ui| self.gaps_of(ui));
+        }).mark("do");
+        CentralPanel::no_frame().frame(Frame::new().fill(k.bg).inner_margin(Margin::symmetric(12, 8))).show(ui, |ui| self.gaps_of(ui)).mark("lib-gaps");
     }
 
     fn gaps_ask(&mut self, which: &[usize]) {

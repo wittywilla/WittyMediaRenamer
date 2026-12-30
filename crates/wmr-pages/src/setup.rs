@@ -8,9 +8,10 @@ use wmr_ui::theme::{bold, colors, logo};
 use wmr_ui::widgets::{cut, field, note, primary, section};
 
 use crate::parts::{Cx, Held, at_right, cell, dense};
-use crate::{Ask, Versions, files, general, keys, tools};
+use crate::{Ask, Versions, files, general, keys, tools, tutorials};
 
-const STEPS: [&str; 6] = ["Welcome", "Details", "Keys", "History", "FFmpeg", "Done"];
+const STEPS: [&str; 7] = ["Welcome", "Details", "Keys", "History", "FFmpeg", "Tutorials", "Done"];
+const TOURS: usize = 5;
 
 /// The first-run pages, in one window over the rest.
 #[derive(Default)]
@@ -18,6 +19,8 @@ pub struct Setup {
     /// Made when first shown: the settings are needed.
     held: Option<Held>,
     step: usize,
+    /// The tutorials were chosen from, not passed over.
+    toured: bool,
 }
 
 impl Setup {
@@ -65,6 +68,9 @@ impl Setup {
             });
             ui.separator();
             let h = (area.y - 150.0).clamp(240.0, 500.0);
+            if self.step == TOURS && !std::mem::replace(&mut self.toured, true) {
+                st.tutorials_wanted = tutorials::ALL.iter().map(|t| t.0.to_owned()).collect();
+            }
             let mut cx = Cx { st, asks: &mut asks, held };
             ScrollArea::vertical().id_salt(self.step).auto_shrink(false).max_height(h).min_scrolled_height(h).show(
                 ui,
@@ -98,6 +104,9 @@ impl Setup {
         });
         if done {
             st.set_up = true;
+            if self.toured {
+                tutorials::chosen(st);
+            }
             if !asks.contains(&Ask::Changed) {
                 asks.push(Ask::Changed);
             }
@@ -141,6 +150,7 @@ fn step(ui: &mut Ui, cx: &mut Cx<'_>, n: usize) {
             files::found(ui, cx);
         }
         4 => tools::nonfree(ui, cx),
+        TOURS => tutorials::choose(ui, cx.st),
         _ => summary(ui, cx),
     }
 }
@@ -202,6 +212,11 @@ fn summary(ui: &mut Ui, cx: &mut Cx<'_>) {
         ("Pictures", yes(st.artwork && st.metadata != Mode::None).to_owned()),
         ("Logos", yes(st.logos && st.metadata != Mode::None).to_owned()),
         ("Keys", or_none(keys.join(", "))),
+        ("Tutorials", match st.tutorials_wanted.len() {
+            0 => "Off".to_owned(),
+            n if n == tutorials::ALL.len() => "All".to_owned(),
+            n => n.to_string(),
+        }),
         ("Rename history", yes(st.keep_history).to_owned()),
         ("Record in each folder", yes(st.record_files).to_owned()),
         ("Old name in Witty files", yes(st.keep_name).to_owned()),

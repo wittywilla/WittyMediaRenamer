@@ -26,8 +26,11 @@ mod layout_tests;
 mod tests;
 #[cfg(all(test, debug_assertions))]
 mod tools_tests;
+#[cfg(test)]
+mod tour_tests;
 mod table;
 mod tools_page;
+mod tour;
 mod work;
 
 use clap::Parser;
