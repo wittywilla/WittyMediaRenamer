@@ -56,15 +56,6 @@ fn block(k: &Colors, inner: Margin, outer: Margin) -> Frame {
     Frame::new().fill(k.tile).corner_radius(8).inner_margin(inner).outer_margin(outer)
 }
 
-/// A key, drawn as one.
-fn kbd(ui: &mut Ui, s: &str) {
-    let k = colors(ui);
-    let g = ui.painter().layout_no_wrap(s.to_owned(), font(12.0), k.dim);
-    let (r, _) = ui.allocate_exact_size(vec2(g.size().x + 8.0, 15.0), Sense::hover());
-    ui.painter().rect(r, 3.0, k.raised, Stroke::new(1.0, k.line), StrokeKind::Inside);
-    ui.painter().galley(r.center() - g.size() / 2.0, g, k.dim);
-}
-
 /// A line in the rail: a picture, a name and something at the right.
 fn rail_row(ui: &mut Ui, i: Icon, name: &str, right: &str, role: egui::Role, on: bool, tint: Option<Color32>) -> egui::Response {
     let k = colors(ui);
@@ -103,26 +94,26 @@ fn rail_row(ui: &mut Ui, i: Icon, name: &str, right: &str, role: egui::Role, on:
     resp
 }
 
-/// A choice with a line under it when it is on.
-fn chip(ui: &mut Ui, name: &str, n: usize, on: bool, tint: Option<Color32>) -> bool {
+/// A choice that is filled when it is on.
+fn chip(ui: &mut Ui, name: &str, pic: Option<Icon>, n: usize, on: bool, tint: Option<Color32>) -> bool {
     let k = colors(ui);
     let c = tint.unwrap_or(if on { k.text } else { k.dim });
-    let a = ui.painter().layout_no_wrap(name.to_owned(), if on { bold(12.0) } else { font(12.0) }, c);
-    let b = ui.painter().layout_no_wrap(thousands(n), font(12.0), k.faint);
-    let (r, resp) = ui.allocate_exact_size(vec2(a.size().x + b.size().x + 17.0, 26.0), Sense::click());
+    let a = ui.painter().layout_no_wrap(name.to_owned(), if on { bold(13.0) } else { font(13.0) }, c);
+    let b = ui.painter().layout_no_wrap(thousands(n), font(13.0), c);
+    let left = if pic.is_some() { 26.0 } else { 9.0 };
+    let (r, resp) = ui.allocate_exact_size(vec2(left + a.size().x + b.size().x + 14.0, 26.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, format!("{name} {}", thousands(n))));
     let p = ui.painter();
-    if resp.hovered() || resp.has_focus() {
-        p.rect_filled(r, 0.0, k.hover);
-    }
-    if on {
-        p.rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - 2.0), r.max), 0.0, k.accent);
+    if on || resp.hovered() || resp.has_focus() {
+        p.rect_filled(r, 5.0, if on { k.raised } else { k.hover });
     }
     let y = r.center().y;
-    let x = r.left() + 6.0;
+    if let Some(i) = pic {
+        icon(p, Rect::from_center_size(pos2(r.left() + 15.0, y), vec2(12.5, 12.5)), i, c);
+    }
     let (aw, ah, bh) = (a.size().x, a.size().y, b.size().y);
-    p.galley(pos2(x, y - ah / 2.0), a, c);
-    p.galley(pos2(x + aw + 5.0, y - bh / 2.0), b, k.faint);
+    p.galley(pos2(r.left() + left, y - ah / 2.0), a, c);
+    p.galley(pos2(r.left() + left + aw + 5.0, y - bh / 2.0), b, c);
     resp.clicked()
 }
 
@@ -238,11 +229,11 @@ impl App {
             Tab::Tools => return self.tools_page(ui),
             _ => {}
         }
-        Panel::top("chips").frame(bar(&k, 6, 0)).resizable(false).exact_size(28.0).show(ui, |ui| self.chips(ui)).mark("tools");
+        Panel::top("chips").frame(bar(&k, 6, 0)).resizable(false).exact_size(34.0).show(ui, |ui| self.chips(ui)).mark("tools");
         if !self.rows.is_empty() {
             Panel::top("guide").frame(bar(&k, 0, 0)).resizable(false).show(ui, |ui| self.guide(ui)).mark("guide");
             Panel::bottom("job").frame(foot(&k)).resizable(false).show(ui, |ui| self.job_bar(ui)).mark("do");
-            let tall = if h < 640.0 { 150.0 } else { 206.0 };
+            let tall = if h < 640.0 { 168.0 } else { 220.0 };
             Panel::bottom("dock").frame(bar(&k, 0, 0)).resizable(true).default_size(tall).size_range(110.0..=440.0).show(ui, |ui| self.dock(ui)).mark("details");
         }
         self.list_or_empty(ui);
@@ -300,36 +291,49 @@ impl App {
     }
 
     fn chips(&mut self, ui: &mut Ui) {
-        ui.spacing_mut().item_spacing.x = 0.0;
+        crate::splice::quiet(ui);
+        let whole = ui.available_width();
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.spacing_mut().item_spacing.x = 4.0;
             self.adders(ui, true);
             self.hint_pick(ui);
-            if self.rows.is_empty() {
-                return;
+            self.columns_menu(ui);
+            self.find_box(ui, if whole < 1000.0 { 90.0 } else { 150.0 });
+            let states = self.states();
+            let kinds: Vec<(Kind, usize)> = self.facets.kinds.iter().map(|(k, n)| (*k, *n)).collect();
+            // One list for the kinds where they don't fit beside the states.
+            let side = kinds.len() > 1 && (states.len() * 112 + kinds.len() * 100) as f32 <= ui.available_width();
+            if !side {
+                self.kind_filter(ui);
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
                 (ui.spacing_mut().scroll.floating_allocated_width, ui.spacing_mut().scroll.floating_width) = (0.0, 3.0);
                 ScrollArea::horizontal().id_salt("chips").auto_shrink([false, true]).show(ui, |ui| {
                     ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
                         let k = colors(ui);
-                        for (f, name, n) in self.states() {
+                        for (f, name, n) in states {
                             let warn = (f == Filter::Look && n > 0).then_some(k.warn);
-                            if chip(ui, name, n, self.filter == f, warn) {
+                            let pic = match f {
+                                Filter::All => None,
+                                Filter::Go => Some(Icon::Matched),
+                                Filter::Guess => Some(Icon::Guess),
+                                Filter::Look => Some(Icon::Need),
+                                Filter::Right => Some(Icon::Same),
+                                Filter::Done => Some(Icon::Check),
+                            };
+                            if chip(ui, name, pic, n, self.filter == f, warn) {
                                 self.filter = f;
                                 self.dirty = true;
                             }
                         }
-                        if self.facets.kinds.len() < 2 {
+                        if !side {
                             return;
                         }
-                        let (r, _) = ui.allocate_exact_size(vec2(9.0, 26.0), Sense::hover());
-                        ui.painter().line_segment([r.center() - vec2(0.0, 7.0), r.center() + vec2(0.0, 7.0)], Stroke::new(1.0, k.line));
-                        let kinds: Vec<(Kind, usize)> = self.facets.kinds.iter().map(|(k, n)| (*k, *n)).collect();
+                        ui.add_space(12.0);
                         for (kind, n) in kinds {
                             let on = self.kind_only == Some(kind);
-                            if chip(ui, kind.label(), n, on, None) {
+                            if chip(ui, kind.label(), None, n, on, None) {
                                 self.kind_only = (!on).then_some(kind);
                                 self.dirty = true;
                             }
@@ -421,37 +425,18 @@ impl App {
         }
     }
 
-    /// The keys that matter here, and what is selected.
-    fn key_bar(&mut self, ui: &mut Ui) {
+    /// How much is selected, and the way to all keys.
+    pub fn key_bar(&mut self, ui: &mut Ui) {
         let k = colors(ui);
-        let ctx = ui.ctx().clone();
-        let cmd = |key| written(&ctx, M::COMMAND, key);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 5.0;
+            ui.spacing_mut().item_spacing.x = 12.0;
+            if ui.link("All keys").on_hover_text("What the keyboard does. F1 opens this too").clicked() {
+                self.show_keys = true;
+            }
             let n = self.sel.len();
-            let s = if n == 0 { files(self.view.len()) } else { format!("{} selected · {}", thousands(n), wmr_panes::network::size(self.weight())) };
-            ui.label(RichText::new(s).size(12.0).color(k.dim));
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                let mut all = vec![("↑ ↓".to_owned(), "Move"), ("Space".into(), "Tick"), ("Enter".into(), "Change the title"), (cmd(Key::A), "Select all")];
-                if self.tab == Tab::Rename {
-                    all.push((cmd(Key::L), "Search"));
-                }
-                all.extend([(cmd(Key::I), "Play"), (cmd(Key::F), "Find"), ("Delete".into(), "Take off the list"), (cmd(Key::Enter), "Start")]);
-                for (key, what) in all {
-                    // Whole ones only, with room left for the last.
-                    let w = ui.painter().layout_no_wrap(format!("{key}{what}"), font(12.0), k.dim).size().x + 26.0;
-                    if w > ui.available_width() - 80.0 {
-                        break;
-                    }
-                    kbd(ui, &key);
-                    ui.label(RichText::new(what).size(12.0).color(k.dim));
-                    ui.add_space(4.0);
-                }
-                kbd(ui, "F1");
-                if ui.add(egui::Label::new(RichText::new("All keys").size(12.0).color(k.accent_text)).sense(Sense::click())).clicked() {
-                    self.show_keys = true;
-                }
-            });
+            let size = wmr_panes::network::size(self.weight());
+            let s = if n == 0 { files(self.view.len()) } else if n == 1 { size } else { format!("{size} in all") };
+            ui.colored_label(k.dim, s);
         });
     }
 
@@ -462,68 +447,6 @@ impl App {
             self.weighed = (now, self.sel.iter().filter_map(|i| self.at(*i)).map(|i| self.rows[i].item.size).sum());
         }
         self.weighed.1
-    }
-
-    /// Details side by side, under the list.
-    fn dock(&mut self, ui: &mut Ui) {
-        let k = colors(ui);
-        let Some(i) = self.current() else {
-            ui.add_space(8.0);
-            ui.vertical_centered(|ui| ui.colored_label(k.faint, "Select a file to see and change what it is"));
-            return;
-        };
-        let all = ui.max_rect();
-        // What is in the columns doesn't say how high the panel is.
-        ui.allocate_rect(all, Sense::hover());
-        let list = matches!(self.tab, Tab::Rename | Tab::Convert);
-        let (series, many) = (self.has_orders(i), self.sel.len() > 1);
-        let film = ((all.height() - 40.0).max(60.0) * 16.0 / 9.0).min(all.width() * 0.2) + 16.0;
-        let rest = all.width() - film;
-        let mut cols = vec![(0, film)];
-        if list {
-            let fields = 300.0_f32.min(rest * 0.38);
-            cols.push((1, fields));
-            let gives = if series && many && rest > 1000.0 { 230.0 } else { 0.0 };
-            let left = rest - fields - gives;
-            if series {
-                cols.extend([(2, left * 0.52), (3, left * 0.48)]);
-            } else {
-                cols.push((2, left));
-            }
-            if gives > 0.0 {
-                cols.push((4, gives));
-            }
-        } else {
-            cols.push((5, rest));
-        }
-        let mut x = all.left();
-        for (what, w) in cols {
-            let r = Rect::from_min_size(pos2(x, all.top()), vec2(w, all.height()));
-            x += w;
-            if what > 0 {
-                ui.painter().line_segment([r.left_top(), r.left_bottom()], Stroke::new(1.0, k.line));
-            }
-            let inner = r.shrink2(vec2(8.0, 5.0));
-            let mut ui = ui.new_child(UiBuilder::new().id_salt(("dock", what)).max_rect(inner));
-            ui.set_clip_rect(r.intersect(ui.clip_rect()));
-            if what == 0 {
-                self.side_film(&mut ui, i);
-                continue;
-            }
-            ScrollArea::vertical().id_salt(("dock-scroll", what)).auto_shrink([false, false]).show(&mut ui, |ui| match what {
-                1 => {
-                    self.side_says(ui, i, &k);
-                    self.side_fields(ui, i, &k);
-                }
-                2 => self.side_found(ui, i, &k),
-                3 => self.side_orders(ui, i, &k),
-                4 => self.side_gives(ui, &k),
-                _ => {
-                    self.side_says(ui, i, &k);
-                    self.side_job(ui, i, &k);
-                }
-            });
-        }
     }
 
     /// The title first, then the file.

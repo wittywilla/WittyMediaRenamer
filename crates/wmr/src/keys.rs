@@ -151,7 +151,7 @@ impl App {
             self.focus_title = !self.sel.is_empty();
         }
         if hit(M::COMMAND, Key::I) && !self.sel.is_empty() {
-            self.preview.toggle();
+            self.play();
         }
         if !self.view.is_empty() {
             self.moves(ctx);
@@ -287,7 +287,7 @@ fn groups(ctx: &egui::Context) -> [(&'static str, Lines); 3] {
         ("Ctrl+Space".into(), "Add the current one, or take it out"),
         (c(Key::A), "Select all that are shown"),
         ("Esc".into(), "Select nothing"),
-        ("← →".into(), "In the layout By title: close and open"),
+        ("← →".into(), "In the layout Covers: close and open"),
         ("Letters".into(), "Jump to a name"),
     ];
     if !mac {
