@@ -29,6 +29,14 @@ fn names(d: &Path) -> Vec<String> {
     v
 }
 
+/// Tests run side by side, and the servers are one list for all.
+fn add(s: &netfs::Site) {
+    static ALL: std::sync::Mutex<Vec<netfs::Site>> = std::sync::Mutex::new(Vec::new());
+    let mut all = ALL.lock().unwrap();
+    all.push(s.clone());
+    netfs::set_sites(all.clone());
+}
+
 #[test]
 fn works_on_a_server() {
     let Some(ff) = tools::find("ffmpeg") else { return };
@@ -50,7 +58,7 @@ fn works_on_a_server() {
         std::thread::sleep(Duration::from_millis(20));
     }
     let site = netfs::Site { scheme: netfs::Scheme::Ftp, host: "127.0.0.1".into(), port, user: "me".into(), password: "x".into(), ..Default::default() };
-    netfs::set_sites(vec![site.clone()]);
+    add(&site);
     let far = |n: &str| -> PathBuf { site.root().join(n) };
     let film = far("film.mkv");
     let stop = AtomicBool::new(false);
@@ -86,4 +94,46 @@ fn works_on_a_server() {
     stop.store(true, Ordering::Relaxed);
     assert!(convert::run(&film, &far("never.mkv"), &p, &stop, |_| {}).is_err());
     assert!(!names(&near).iter().any(|n| n.starts_with(".wmr") || n.starts_with("never")));
+}
+
+/// A server decides which names are one. Here that is this computer's own disk.
+#[test]
+fn an_only_copy_on_a_server_is_kept() {
+    use wmr_core::settings::Settings;
+    let d = tempfile::tempdir().unwrap();
+    wmr_core::settings::use_data_dir(&d.path().join("data"));
+    let near = d.path().join("served");
+    std::fs::create_dir(&near).unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let root = near.clone();
+    rt.spawn(async move {
+        let b = ServerBuilder::new(Box::new(move || Filesystem::new(root.clone()).unwrap())).authenticator(Arc::new(Door));
+        b.passive_ports(49152..=65535).build().unwrap().listen(format!("127.0.0.1:{port}")).await.unwrap()
+    });
+    while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let site = netfs::Site { scheme: netfs::Scheme::Ftp, host: "localhost".into(), port, user: "me".into(), password: "x".into(), ..Default::default() };
+    add(&site);
+    for (new, old) in [("Caf\u{e9}.mkv", "Cafe\u{301}.mkv"), ("Stra\u{df}e.mkv", "STRASSE.mkv"), ("Holiday.mkv", "holiday.mkv")] {
+        for action in ["copy", "hard-link", "sym-link"] {
+            std::fs::write(near.join(new), "the only one").unwrap();
+            let r = serde_json::json!({"format": "wittymediarenamer", "version": 1, "renames": [{"batch": "1", "action": action, "oldPath": old, "newName": new}]});
+            std::fs::write(near.join(wmr_core::record::FILE), r.to_string()).unwrap();
+            for mut b in wmr_core::record::batches_in(&site.root()).unwrap() {
+                let _ = wmr_core::job::undo(&mut b, &Settings::default(), None);
+            }
+            assert_eq!(std::fs::read_to_string(near.join(new)).unwrap(), "the only one", "{action} {old}");
+            assert!(!names(&near).iter().any(|n| n.starts_with(".wmr-")), "{:?}", names(&near));
+        }
+        std::fs::remove_file(near.join(new)).unwrap();
+    }
+    // A real copy still goes.
+    std::fs::write(near.join("a.mkv"), "a film").unwrap();
+    let step = wmr_core::rename::Step { from: site.root().join("a.mkv"), to: site.root().join("b.mkv"), info: None };
+    let (mut b, bad) = wmr_core::rename::apply(&[step], wmr_core::rename::Action::Copy, &wmr_core::pace::Pacer::none(), |_, _| true).unwrap();
+    assert!(bad.is_empty() && near.join("b.mkv").exists(), "{bad:?}");
+    let left = wmr_core::job::undo(&mut b, &Settings::default(), None);
+    assert!(left.is_empty() && near.join("a.mkv").exists() && !near.join("b.mkv").exists(), "{left:?}");
 }
