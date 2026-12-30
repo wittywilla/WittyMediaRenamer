@@ -1126,7 +1126,8 @@ pub(crate) fn undo_open(b: &mut Batch, pacer: &Pacer) -> (Vec<(Step, String)>, O
 }
 
 /// Removes a copy. Servers differ in which names are one to them (capitals, accents, "ß" as "SS"), so there the copy is
-/// put aside first: when the original goes with it, they are one file, and it is put back.
+/// put aside first: when the original goes with it, they are one file, and it is put back. A link to the copy is still
+/// listed then, and leads nowhere, so the original has to be read again.
 fn take_away(from: &Path, to: &Path) -> Result<(), String> {
     if !witty_netfs::is_remote(from) && !witty_netfs::is_remote(to) {
         return fs::remove_file(to).map_err(|e| e.to_string());
@@ -1137,7 +1138,7 @@ fn take_away(from: &Path, to: &Path) -> Result<(), String> {
         return Err("a name for the time between is taken, so it was kept".into());
     }
     fs::rename(to, &aside).map_err(|e| e.to_string())?;
-    if fs::exists(from) {
+    if same(from, &aside) {
         return fs::remove_file(&aside).map_err(|e| format!("{e}. It is now called {}", aside.display()));
     }
     match fs::rename(&aside, to) {
