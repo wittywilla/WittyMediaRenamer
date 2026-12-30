@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=WittyMediaRenamer
+GenericName=Media renamer
+Comment=Give films, shows, music and games proper names, with info and subtitles
+Exec=wittymediarenamer %F
+Icon=com.wittywilla.WittyMediaRenamer
+Terminal=false
+Categories=AudioVideo;Video;Utility;
+Keywords=rename;media;movie;tv;anime;music;subtitles;metadata;
+StartupWMClass=com.wittywilla.WittyMediaRenamer

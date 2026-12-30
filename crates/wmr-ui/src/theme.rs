@@ -567,7 +567,6 @@ pub fn icon(p: &egui::Painter, r: Rect, i: Icon, col: Color32) {
 
 /// The app's own picture has its own colors, whatever the theme.
 const RING: Color32 = c(0x57, 0xdb, 0xa8);
-const GROUND: Color32 = c(0x0f, 0x11, 0x14);
 const FIRST: Color32 = c(0x7f, 0x85, 0x91);
 
 /// Witty's ring, open at the top right with a dot in the gap, around two lines of which one is being renamed.
@@ -593,38 +592,7 @@ pub fn logo(p: &egui::Painter, r: Rect) {
     line(0.1, 0.28, RING);
 }
 
-/// The app's picture for the window and the dock.
+/// The app's picture for the window and the dock. All its forms are in assets/icon.
 pub fn app_icon() -> egui::IconData {
-    const N: usize = 256;
-    let mut rgba = vec![0u8; N * N * 4];
-    let put = |rgba: &mut Vec<u8>, x: usize, y: usize, col: Color32, a: f32| {
-        let i = (y * N + x) * 4;
-        for (k, v) in [col.r(), col.g(), col.b()].into_iter().enumerate() {
-            rgba[i + k] = (f32::from(rgba[i + k]) * (1.0 - a) + f32::from(v) * a) as u8;
-        }
-        rgba[i + 3] = rgba[i + 3].max((a * 255.0) as u8);
-    };
-    let soft = |d: f32| (0.5 - d).clamp(0.0, 1.0);
-    let n = N as f32;
-    for y in 0..N {
-        for x in 0..N {
-            let (px, py) = (x as f32 + 0.5 - n / 2.0, y as f32 + 0.5 - n / 2.0);
-            let (h, r) = (n * 0.46, n * 0.21);
-            let (qx, qy) = ((px.abs() - h + r).max(0.0), (py.abs() - h + r).max(0.0));
-            put(&mut rgba, x, y, GROUND, soft(qx.hypot(qy) - r));
-            let (ring, w) = (n * 0.29, n * 0.034);
-            let ang = py.atan2(px).to_degrees();
-            if !(-92.0..=-18.0).contains(&ang) {
-                put(&mut rgba, x, y, RING, soft((px.hypot(py) - ring).abs() - w));
-            }
-            let a = (-55.0_f32).to_radians();
-            put(&mut rgba, x, y, RING, soft((px - a.cos() * ring).hypot(py - a.sin() * ring) - n * 0.048));
-            for (cy, len, col) in [(-0.06, 0.27, FIRST), (0.07, 0.19, RING)] {
-                let x0 = -n * 0.135;
-                let dx = px - px.clamp(x0, x0 + len * n);
-                put(&mut rgba, x, y, col, soft(dx.hypot(py - cy * n) - n * 0.031));
-            }
-        }
-    }
-    egui::IconData { rgba, width: N as u32, height: N as u32 }
+    eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icon/icon-256.png")).unwrap_or_default()
 }

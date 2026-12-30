@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The Windows installer, built with the WiX Toolset by build-msi.ps1 from the portable folder. The wizard is in
+  WittyUI.wxs.
+
+  One MSI for both ways of installing: just for this account, needing no administrator, in %LOCALAPPDATA%\Programs, or
+  for everyone, in Program Files. Without questions:
+
+    msiexec /i x.msi /qn MSIINSTALLPERUSER=1
+    msiexec /i x.msi /qn MSIINSTALLPERUSER="" DESKTOPSHORTCUT=1 ADDTOPATH=1
+
+  Settings, keys and history are in the account's app data. Updating and removing leave them there.
+-->
+<?define Everyone = "(NOT MSIINSTALLPERUSER OR ALLUSERS=1)" ?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="WittyMediaRenamer" Manufacturer="WittyWilla" Version="$(var.Version)"
+           UpgradeCode="d93f0b7c-4073-4fa2-947d-873a49b10c1b" Scope="perUserOrMachine" Language="1033" InstallerVersion="500">
+    <SummaryInformation Description="WittyMediaRenamer $(var.DisplayVersion)" Manufacturer="WittyWilla" />
+
+    <!-- Whatever is installed is replaced, the same version too. Only a newer one of the same kind of build isn't: see
+         msi-version.ps1, which says where a kind's numbers end (KindEnd). -->
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowDowngrades="yes" />
+    <Upgrade Id="d93f0b7c-4073-4fa2-947d-873a49b10c1b">
+      <UpgradeVersion Property="NEWER_OF_ITS_KIND" OnlyDetect="yes" Minimum="$(var.Version)" IncludeMinimum="no" Maximum="$(var.KindEnd)" IncludeMaximum="no" />
+    </Upgrade>
+    <Launch Condition="Installed OR NOT NEWER_OF_ITS_KIND" Message="A newer version of WittyMediaRenamer is already installed." />
+    <Property Id="REINSTALLMODE" Value="amus" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="app.ico" SourceFile="!(bindpath.res)\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="app.ico" />
+    <Property Id="ARPCOMMENTS" Value="Version $(var.DisplayVersion). Your settings and history stay when you remove it." />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/wittywilla/WittyMediaRenamer" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <!-- The choices. An update keeps the last answers. -->
+    <Property Id="DESKTOPSHORTCUT" Secure="yes">
+      <RegistrySearch Id="RememberDesktop" Root="HKCU" Key="Software\WittyWilla\WittyMediaRenamer" Name="Desktop" Type="raw" />
+    </Property>
+    <Property Id="ADDTOPATH" Secure="yes">
+      <RegistrySearch Id="RememberPath" Root="HKCU" Key="Software\WittyWilla\WittyMediaRenamer" Name="Path" Type="raw" />
+    </Property>
+    <!-- For everyone last time, so for everyone again: an install for one account can't replace it. -->
+    <Property Id="INSTALLED_FOR_EVERYONE">
+      <RegistrySearch Id="FindMachineInstall" Root="HKLM" Key="Software\WittyWilla\WittyMediaRenamer" Name="Folder" Type="raw" />
+    </Property>
+    <CustomAction Id="SetScope" Property="MSIINSTALLPERUSER" Value="[NOTHING]" />
+    <InstallUISequence>
+      <AppSearch Sequence="10" />
+      <Custom Action="SetScope" Sequence="11" Condition="INSTALLED_FOR_EVERYONE AND NOT Installed" />
+    </InstallUISequence>
+    <InstallExecuteSequence>
+      <AppSearch Sequence="10" />
+      <Custom Action="SetScope" Sequence="11" Condition="INSTALLED_FOR_EVERYONE AND NOT Installed" />
+    </InstallExecuteSequence>
+    <CustomAction Id="OpenApp" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]wittymediarenamer.exe&quot;" Return="asyncNoWait" Impersonate="yes" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="WittyMediaRenamer" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <ComponentGroup Id="Program" Directory="INSTALLFOLDER">
+      <Component Id="AppExe">
+        <File Id="AppExe" Source="!(bindpath.pkg)\wittymediarenamer.exe" KeyPath="yes" />
+      </Component>
+      <Files Include="!(bindpath.pkg)\**">
+        <Exclude Files="!(bindpath.pkg)\wittymediarenamer.exe" />
+      </Files>
+      <Component Id="Where" Guid="88c90f33-2efe-4475-93c0-af6227eecd27">
+        <RegistryValue Root="HKMU" Key="Software\WittyWilla\WittyMediaRenamer" Name="Folder" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+      </Component>
+      <Component Id="StartMenuEntry" Guid="bec32e9c-9792-450d-8e9a-253cbfef8401" Directory="ProgramMenuFolder">
+        <Shortcut Id="StartMenuShortcut" Name="WittyMediaRenamer" Description="Give your media files proper names" Target="[#AppExe]" WorkingDirectory="INSTALLFOLDER" Icon="app.ico" />
+        <RegistryValue Root="HKMU" Key="Software\WittyWilla\WittyMediaRenamer" Name="StartMenu" Type="string" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="DesktopEntry" Guid="2e0ba680-a50e-4a40-88dd-53e118bad351" Directory="DesktopFolder" Condition="DESKTOPSHORTCUT=&quot;1&quot;">
+        <Shortcut Id="DesktopShortcut" Name="WittyMediaRenamer" Description="Give your media files proper names" Target="[#AppExe]" WorkingDirectory="INSTALLFOLDER" Icon="app.ico" />
+        <RegistryValue Root="HKMU" Key="Software\WittyWilla\WittyMediaRenamer" Name="Desktop" Type="string" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="PathForMe" Guid="e6311a2b-7e78-4d1c-9ab9-87178a8fd20f" Condition="ADDTOPATH=&quot;1&quot; AND NOT $(var.Everyone)">
+        <Environment Id="PathForMe" Name="PATH" Action="set" Part="last" System="no" Permanent="no" Value="[INSTALLFOLDER]" />
+        <RegistryValue Root="HKCU" Key="Software\WittyWilla\WittyMediaRenamer" Name="Path" Type="string" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="PathForEveryone" Guid="dee6d046-23b9-4509-ad2b-b8668cacb640" Condition="ADDTOPATH=&quot;1&quot; AND $(var.Everyone)">
+        <Environment Id="PathForEveryone" Name="PATH" Action="set" Part="last" System="yes" Permanent="no" Value="[INSTALLFOLDER]" />
+        <RegistryValue Root="HKLM" Key="Software\WittyWilla\WittyMediaRenamer" Name="Path" Type="string" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="WittyMediaRenamer" Level="1" AllowAbsent="no">
+      <ComponentGroupRef Id="Program" />
+    </Feature>
+    <UIRef Id="WittyUI" />
+    <WixVariable Id="WixUIBannerBmp" Value="!(bindpath.res)\banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="!(bindpath.res)\welcome.bmp" />
+  </Package>
+</Wix>

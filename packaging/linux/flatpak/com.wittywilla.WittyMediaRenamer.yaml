@@ -1,0 +1,29 @@
+# The Flatpak, from the tree packaging/linux/tree.sh made. packaging/linux/build-flatpak.sh runs this, with that tree
+# beside it as "stage": nothing is compiled here.
+app-id: com.wittywilla.WittyMediaRenamer
+runtime: org.freedesktop.Platform
+runtime-version: "25.08"
+sdk: org.freedesktop.Sdk
+command: wittymediarenamer
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  # Looks up titles, and reaches network drives.
+  - --share=network
+  # The files to rename can be anywhere, on other drives too.
+  - --filesystem=host
+modules:
+  - name: wittymediarenamer
+    buildsystem: simple
+    build-options:
+      strip: false
+      no-debuginfo: true
+    build-commands:
+      - cp -R bin lib share "${FLATPAK_DEST}/"
+      - mkdir -p "${FLATPAK_DEST}/share/licenses/${FLATPAK_ID}"
+      - cp -R share/doc/wittymediarenamer/LICENSE share/doc/wittymediarenamer/licenses "${FLATPAK_DEST}/share/licenses/${FLATPAK_ID}/"
+    sources:
+      - type: dir
+        path: stage

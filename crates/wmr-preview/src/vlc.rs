@@ -32,7 +32,7 @@ pub fn places(tools: &[PathBuf]) -> Vec<PathBuf> {
             v.extend(std::env::var_os(k).map(|p| PathBuf::from(p).join("VideoLAN").join("VLC")));
         }
     } else {
-        for d in ["/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib64", "/usr/lib", "/usr/local/lib"] {
+        for d in ["/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib/i386-linux-gnu", "/usr/lib/arm-linux-gnueabihf", "/usr/lib64", "/usr/lib", "/usr/local/lib"] {
             v.push(d.into());
         }
     }

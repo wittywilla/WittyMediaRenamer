@@ -1,6 +1,8 @@
+<img src="assets/icon/icon-128.png" alt="" width="96" height="96">
+
 # WittyMediaRenamer
 
-Gives your media files proper names. It works out what each file is, looks up the details, and renames it so that WittyMediaServer, Plex, Jellyfin, Emby or Kodi recognizes it. It runs on macOS, Windows and Linux, from one folder, without an installer.
+Gives your media files proper names. It works out what each file is, looks up the details, and renames it so that WittyMediaServer, Plex, Jellyfin, Emby or Kodi recognizes it. It runs on macOS, Windows, Linux and FreeBSD, installed or from one folder.
 
 **This is an early version, 0.1.** The command line and the window work. Both are still being tested. See [What isn't finished](#what-isnt-finished).
 
@@ -31,7 +33,34 @@ New here? [Your first folder](docs/getting-started.md) goes from the download to
 - **Three layouts and five sets of colors**, dark and light. The details of a file open at the right, under the file, or beside a list of the titles. Change it in Preferences, General. The size of the text is there too.
 - **Tutorials** for each page are short and can be turned off. The "?" at the top starts one.
 
+## Installing it
+
+Everything is on the [releases page](https://github.com/wittywilla/WittyMediaRenamer/releases). Take the file that ends in:
+
+| Your computer | File | How |
+| --- | --- | --- |
+| Mac, Apple chip | `macos-arm64.pkg` | Open it |
+| Mac, Intel chip | `macos-amd64.pkg` | Open it |
+| Windows | `windows-amd64.msi`, on ARM `windows-arm64.msi` | Open it |
+| Debian | `linux-amd64-debian.deb` | `sudo apt install ./` and the file's name |
+| Ubuntu, Linux Mint, Pop!_OS | `linux-amd64-ubuntu.deb` | `sudo apt install ./` and the file's name |
+| Fedora | `linux-amd64-fedora.rpm` | `sudo dnf install ./` and the file's name |
+| openSUSE | `linux-amd64-opensuse.rpm` | `sudo zypper install --allow-unsigned-rpm ./` and the file's name |
+| Arch, Manjaro, EndeavourOS | `linux-amd64-arch.pkg.tar.zst` | `sudo pacman -U` and the file's name |
+| Any Linux | `linux-amd64.AppImage` | Allow it to run, then open it |
+| Any Linux with Flatpak | `linux-amd64.flatpak` | `flatpak install` and the file's name |
+| Any Linux with Snap | `linux-amd64.snap` | `sudo snap install --dangerous --classic` and the file's name |
+| FreeBSD 14 | `freebsd-amd64.pkg` | `pkg add` and the file's name |
+
+On an ARM processor take `arm64` instead of `amd64`, or `armv7` for a 32-bit one. `386` is for old 32-bit PCs. The AppImage, Flatpak, Snap, Fedora and Arch files are for 64-bit processors only.
+
+An installed copy keeps settings, keys and history in your account's own folder for app data. Updating and removing the app leave them there. Preferences, Logs shows the folder. The Flatpak brings its own surroundings, so it can't use the VLC and HandBrake on your computer.
+
+The app's icon is in [assets/icon](assets/icon), in every size and form.
+
 ## The portable folder
+
+The `.zip` and `.tar.gz` files need no installing.
 
 Everything is in one folder. Put it anywhere, on a USB stick too.
 
@@ -40,19 +69,19 @@ Everything is in one folder. Put it anywhere, on a USB stick too.
 - **Your keys are in that folder as plain text.** Don't give your own copy to someone else. Give them a fresh one.
 - To update, unpack the new version over the old one. Your settings stay.
 
-Early testing builds are on the [releases page](https://github.com/wittywilla/WittyMediaRenamer/releases). They come without FFmpeg, HandBrake and VLC for now, and use the ones installed on the computer. You can also [build it yourself](#building-it-yourself).
+The downloads come without FFmpeg, HandBrake and VLC for now, and use the ones installed on the computer. You can also [build it yourself](#building-it-yourself).
 
 ### The first start
 
 The program isn't signed yet, so your system will warn you about a downloaded copy. Only go on if you got it from a place you trust.
 
-- **macOS**: open it once, then go to System Settings, Privacy & Security, and choose "Open Anyway". The programs in `tools` may be stopped in the same way, one after the other. This removes the mark from the whole folder at once. Change the path to yours:
+- **macOS**: open it once, then go to System Settings, Privacy & Security, and choose "Open Anyway". This is the same for the installer. The programs in `tools` may be stopped in the same way, one after the other. This removes the mark from the whole folder at once. Change the path to yours:
 
   ```bash
   xattr -dr com.apple.quarantine ~/Downloads/WittyMediaRenamer-0.1.0-macos-arm64
   ```
 
-- **Windows**: in the blue window choose "More info", then "Run anyway".
+- **Windows**: in the blue window choose "More info", then "Run anyway". This is the same for the installer.
 
 ## Using the command line
 

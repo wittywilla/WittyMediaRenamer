@@ -7,6 +7,9 @@ use std::process::{Command, Output, Stdio};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+/// What an installer leaves beside the program.
+const NOTE: &str = "package-info.json";
+
 static CHOSEN: LazyLock<Mutex<HashMap<String, PathBuf>>> = LazyLock::new(Mutex::default);
 
 /// The folder the app is in. On macOS, the one that holds the `.app`.
@@ -17,6 +20,12 @@ pub fn home() -> PathBuf {
         Some(app) => app.parent().unwrap_or(&dir).to_path_buf(),
         None => dir,
     }
+}
+
+/// Whether an installer put this copy here. It leaves a note beside the program, and the portable folder has none.
+pub fn installed() -> bool {
+    let exe = std::env::current_exe().and_then(std::fs::canonicalize).unwrap_or_default();
+    exe.parent().is_some_and(|d| d.join(NOTE).is_file() || d.join("../Resources").join(NOTE).is_file())
 }
 
 /// A program chosen in Settings; an empty path goes back to looking for it.
