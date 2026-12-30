@@ -25,7 +25,7 @@ Everything is in one folder. Put it anywhere, on a USB stick too.
 - **Your keys are in that folder as plain text.** Don't give your own copy to someone else. Give them a fresh one.
 - To update, unpack the new version over the old one. Your settings stay.
 
-There are no ready-made downloads yet. For now it has to be [built from source](#building-it-yourself).
+Early testing builds are on the [releases page](https://github.com/wittywilla/WittyMediaRenamer/releases). They come without FFmpeg, HandBrake and VLC for now, and use the ones installed on the computer. You can also [build it yourself](#building-it-yourself).
 
 ### The first start
 
@@ -122,7 +122,7 @@ For a whole portable folder, with Python 3.9 or newer, see [docs/packaging.md](d
 - **The window** works, in three layouts to choose from, and still changes.
 - **Files on a network** (SMB, NFS, SFTP, FTP, WebDAV) have been tested against servers on the same computer, not yet against real network drives.
 - **HandBrake** conversions haven't been tried yet.
-- **Ready-made downloads, installers and signing.** On Linux, HandBrake and VLC will have to be installed separately.
+- **The tools in the download, installers and signing.** On Linux, HandBrake and VLC will have to be installed separately.
 - **Subtitles** may stop working when OpenSubtitles closes its older address.
 - **Windows and Linux** haven't been tried by hand yet.
 
