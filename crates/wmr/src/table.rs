@@ -97,8 +97,13 @@ fn number_of(i: &wmr_core::model::Info) -> String {
 
 /// A title's own color: the same one every time.
 pub fn spine(r: &Row) -> Color32 {
+    color_of(title_of(r))
+}
+
+/// The color a title keeps in both layouts.
+pub fn color_of(title: &str) -> Color32 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    title_of(r).hash(&mut h);
+    title.hash(&mut h);
     egui::epaint::Hsva::new((h.finish() % 360) as f32 / 360.0, 0.62, 0.82, 1.0).into()
 }
 

@@ -5,11 +5,11 @@ use wmr_core::convert::Engine;
 use wmr_core::metadata::Mode;
 use wmr_core::model::Kind;
 use wmr_core::rename::Action;
-use wmr_ui::theme::{Icon, bold, colors, font, icon, logo};
+use wmr_ui::theme::{Icon, bold, colors, font, icon};
 use wmr_ui::tour::Mark;
 use wmr_ui::widgets::{edit, named, cut, icon_button, icon_text, note, primary};
 
-use crate::app::{App, Filter, Tab};
+use crate::app::{App, Tab};
 use crate::work::Lane;
 
 pub fn thousands(n: usize) -> String {

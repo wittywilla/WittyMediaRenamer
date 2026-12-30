@@ -31,9 +31,10 @@ pub fn cover(app: &mut App, ui: &Ui, r: Rect, title: &str, url: &str) {
     }
     let k = colors(ui);
     let p = ui.painter();
-    p.rect_filled(r, 4.0, k.line);
+    let own = crate::table::color_of(title);
+    p.rect_filled(r, 4.0, own.lerp_to_gamma(Color32::BLACK, 0.55));
     // The fold at the back of a sleeve.
-    p.rect_filled(Rect::from_min_size(r.min, vec2(4.0, r.height())), egui::CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }, k.edge.gamma_multiply(0.6));
+    p.rect_filled(Rect::from_min_size(r.min, vec2(4.0, r.height())), egui::CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }, own.lerp_to_gamma(Color32::BLACK, 0.25));
     let room = r.width() - 16.0;
     let longest = title.split_whitespace().map(|w| p.layout_no_wrap(w.to_owned(), bold(10.0), k.dim).size().x).fold(1.0, f32::max);
     let size = 9.4 * room / longest;
@@ -52,9 +53,9 @@ pub fn cover(app: &mut App, ui: &Ui, r: Rect, title: &str, url: &str) {
         }
         s.push_str(w);
     }
-    let mut j = egui::text::LayoutJob::simple(s, bold(size), k.text, room + 2.0);
+    let mut j = egui::text::LayoutJob::simple(s, bold(size), Color32::WHITE, room + 2.0);
     j.wrap.max_rows = ((r.height() - if r.height() < 70.0 { 12.0 } else { 26.0 }) / (size * 1.25)).max(1.0) as usize;
-    p.galley(r.min + vec2(11.0, 8.0), p.layout_job(j), k.text);
+    p.galley(r.min + vec2(11.0, 8.0), p.layout_job(j), Color32::WHITE);
 }
 
 /// A line with a mark, a name and a number.

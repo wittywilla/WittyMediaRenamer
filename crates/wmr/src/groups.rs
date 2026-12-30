@@ -156,6 +156,8 @@ pub struct Groups {
     pub part: Option<(Id, Part)>,
     /// All that can be changed, in a panel at the right.
     pub more: bool,
+    /// The film was started from further down, and is brought into sight.
+    pub show_film: bool,
     /// A title to bring to the top.
     pub go: Option<usize>,
     /// The first file in sight, as a place in the view.

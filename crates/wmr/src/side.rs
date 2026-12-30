@@ -195,12 +195,27 @@ impl App {
                 self.follow = true;
             }
         });
-        if self.film_in_list(i) {
-            ui.add_space(4.0);
-            let w = ui.available_width().min(560.0);
-            ui.allocate_ui(vec2(w, 0.0), |ui| self.side_film(ui, i));
-        }
         let wide = ui.available_width();
+        let film = self.film_in_list(i);
+        // What is chosen for a film stands beside it, or its buttons would be out of sight.
+        if film && !names && wide >= 700.0 {
+            ui.add_space(6.0);
+            let left = (wide * 0.5).min(520.0);
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 14.0;
+                ui.allocate_ui_with_layout(vec2(left, 0.0), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(left);
+                    self.watched_job(ui, i, &k);
+                });
+                let w = ui.available_width().clamp(120.0, 560.0);
+                ui.allocate_ui_with_layout(vec2(w, 0.0), Layout::top_down(Align::Min), |ui| self.film_in_sight(ui, i));
+            });
+            return;
+        }
+        if film {
+            ui.add_space(4.0);
+            ui.allocate_ui(vec2(wide.min(560.0), 0.0), |ui| self.film_in_sight(ui, i));
+        }
         let within = |ui: &mut Ui, w: f32, add: &mut dyn FnMut(&mut Ui)| {
             ui.add_space(6.0);
             ui.scope(|ui| {
@@ -209,7 +224,7 @@ impl App {
             });
         };
         if !names {
-            return within(ui, 720.0, &mut |ui| self.side_job(ui, i, &k));
+            return within(ui, 720.0, &mut |ui| self.watched_job(ui, i, &k));
         }
         match now {
             Some(Part::Fields) => within(ui, 460.0, &mut |ui| self.side_fields(ui, i, &k)),
@@ -222,6 +237,22 @@ impl App {
             }),
             _ => {}
         }
+    }
+
+    fn film_in_sight(&mut self, ui: &mut Ui, i: usize) {
+        let r = ui.scope(|ui| self.side_film(ui, i)).response.rect;
+        if std::mem::take(&mut self.groups.show_film) {
+            ui.scroll_to_rect(r, None);
+        }
+    }
+
+    /// The subtitles or chapters of a file. A film that is started there comes into sight.
+    fn watched_job(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
+        let key = |a: &App| a.watch.as_ref().map(|w| w.key.clone());
+        let before = key(self);
+        self.side_job(ui, i, k);
+        let now = key(self);
+        self.groups.show_film |= now.is_some() && now != before;
     }
 
     fn is_film(&self, i: usize) -> bool {
