@@ -60,7 +60,7 @@ impl Page {
     pub fn label(self) -> &'static str {
         match self {
             Page::General => "General",
-            Page::Keys => "Keys",
+            Page::Keys => "Accounts",
             Page::Files => "History and servers",
             Page::Pace => "Pauses",
             Page::Tools => "Tools",
@@ -117,12 +117,16 @@ impl std::fmt::Debug for Ask {
 
 /// Every setting, with the words it is found by besides its own.
 const INDEX: &[(Page, &str, &str)] = &[
-    (Page::General, "Layout", "workbench wide list by title window arrange interface groups"),
+    (Page::General, "Where do you watch?", "plex jellyfin emby kodi wittymediaserver player media server"),
+    (Page::General, "Search as files are added", "automatic look up online titles"),
+    (Page::General, "Layout", "covers compact posters list window arrange interface"),
+    (Page::General, "Text size", "larger bigger font zoom scale accessibility"),
     (Page::General, "Theme", "light dark look color appearance"),
     (Page::General, "Titles in", "language english romaji japanese original"),
     (Page::General, "Titles in other languages", "translation alternative names localized"),
     (Page::General, "Names at every service", "tmdb tvdb wikidata alternative scraper"),
     (Page::General, "Details files", "metadata wittyinfo nfo standard kodi jellyfin plex both none"),
+    (Page::General, "Save with each video", "info pictures subtitles opt out story cast poster nothing"),
     (Page::General, "Everything found", "all metadata scrape studio network logo titles complete"),
     (Page::General, "Pictures", "artwork poster fanart cover logo network studio label distributor publisher channel"),
     (Page::General, "Subtitle languages", "subs translation types hearing impaired sdh deaf forced"),
@@ -152,6 +156,7 @@ const INDEX: &[(Page, &str, &str)] = &[
     (Page::Tools, "FFmpeg", "program path version convert"),
     (Page::Tools, "ffprobe", "program path version"),
     (Page::Tools, "HandBrake", "program path version convert"),
+    (Page::Tools, "VLC", "preview play watch video player"),
     (Page::Tools, "Nonfree parts", "ffmpeg fdk aac license build"),
     (Page::Names, "Naming style", "plex jellyfin emby kodi pattern folders"),
     (Page::Names, "Video format", "codec x264 x265 h264 h265 hevc av1 keep preserve string"),

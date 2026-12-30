@@ -809,7 +809,7 @@ impl Work {
     pub fn details_again(&mut self, id: Id, it: Arc<Item>, st: Settings, orders: Arc<Vec<Order>>) {
         self.run(Lane::Other, move |t| {
             let a = About { info: &it.info, found: it.found.as_ref(), ep: it.ep.as_ref(), names: it.names.as_deref(), titles: it.titles.as_deref(), orders: &orders };
-            let w = metadata::write(&it.path, &a, st.metadata, st.artwork);
+            let w = metadata::write(&it.path, &a, st.metadata, st.want());
             t.say(Msg::Details(id, w.problems.first().cloned()));
         });
     }
@@ -817,7 +817,7 @@ impl Work {
     pub fn save_names(&mut self, it: Arc<Item>, st: Settings, orders: Arc<Vec<Order>>) {
         self.run(Lane::Other, move |t| {
             let a = About { info: &it.info, found: it.found.as_ref(), ep: it.ep.as_ref(), names: it.names.as_deref(), titles: it.titles.as_deref(), orders: &orders };
-            let w = metadata::write(&it.path, &a, Mode::Witty, st.artwork);
+            let w = metadata::write(&it.path, &a, Mode::Witty, st.want());
             t.say(Msg::Said(match w.problems.first() {
                 Some(e) => Err(e.clone()),
                 None => Ok(format!("The names of {} are saved", it.info.title)),

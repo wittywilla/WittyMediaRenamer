@@ -75,6 +75,20 @@ pub struct About<'a> {
     pub orders: &'a [Order],
 }
 
+/// What is saved of what was found. A bare `bool` stands for the pictures, with the info.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Want {
+    /// The story, the people, the genres and so on.
+    pub info: bool,
+    pub pictures: bool,
+}
+
+impl From<bool> for Want {
+    fn from(pictures: bool) -> Want {
+        Want { info: true, pictures }
+    }
+}
+
 /// What was written, and what couldn't be.
 #[derive(Debug, Default)]
 pub struct Written {
@@ -845,7 +859,13 @@ fn picture_file(base: &Path, url: &str, out: &mut Written) {
     }
 }
 
-fn standard(file: &Path, a: &About<'_>, artwork: bool, out: &mut Written) {
+fn standard(file: &Path, a: &About<'_>, want: Want, out: &mut Written) {
+    let artwork = want.pictures;
+    let text_file = |path: &Path, text: &str, out: &mut Written| {
+        if want.info {
+            text_file(path, text, out);
+        }
+    };
     let i = a.info;
     let nfo = with_ext(file, ".nfo");
     match i.kind {
@@ -1009,12 +1029,14 @@ fn standard(file: &Path, a: &About<'_>, artwork: bool, out: &mut Written) {
 }
 
 /// Writes a file's details the way a job asks for.
-pub fn write(file: &Path, a: &About<'_>, mode: Mode, artwork: bool) -> Written {
-    write_with(file, a, mode, artwork, None)
+pub fn write(file: &Path, a: &About<'_>, mode: Mode, want: impl Into<Want>) -> Written {
+    write_with(file, a, mode, want, None)
 }
 
 /// The same, with the name the file had before, to be kept in its Witty file.
-pub fn write_with(file: &Path, a: &About<'_>, mode: Mode, artwork: bool, was: Option<&str>) -> Written {
+pub fn write_with(file: &Path, a: &About<'_>, mode: Mode, want: impl Into<Want>, was: Option<&str>) -> Written {
+    let want = want.into();
+    let artwork = want.pictures;
     let mut out = Written::default();
     // A person's own studios come before what was found.
     let mine = a
@@ -1023,6 +1045,20 @@ pub fn write_with(file: &Path, a: &About<'_>, mode: Mode, artwork: bool, was: Op
         .filter(|(_, n)| n.own_companies)
         .map(|(f, n)| Found { studios: companies::studios(&n.companies), ..f.clone() });
     let a = &About { found: mine.as_ref().or(a.found), ..*a };
+    // Without the info, a Witty file still says which work it belongs to: its pictures mean nothing without that.
+    let bare = a.found.filter(|_| !want.info).map(|f| Found {
+        source: f.source,
+        id: f.id.clone(),
+        ids: f.ids.clone(),
+        title: f.title.clone(),
+        year: f.year,
+        poster: f.poster.clone(),
+        backdrop: f.backdrop.clone(),
+        logo: f.logo.clone(),
+        ..Found::default()
+    });
+    let part = a.ep.filter(|_| !want.info).map(|e| Ep { overview: String::new(), ..e.clone() });
+    let a = &About { found: bare.as_ref().or(a.found), ep: part.as_ref().or(a.ep), ..*a };
     if mode.witty() {
         let done = match a.info.kind {
             Kind::Music | Kind::Audiobook => witty_audio(file, a, artwork, was, &mut out),
@@ -1041,7 +1077,7 @@ pub fn write_with(file: &Path, a: &About<'_>, mode: Mode, artwork: bool, was: Op
         }
     }
     if mode.standard() {
-        standard(file, a, artwork, &mut out);
+        standard(file, a, want, &mut out);
     }
     out
 }

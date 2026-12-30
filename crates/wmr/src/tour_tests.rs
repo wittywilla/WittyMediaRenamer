@@ -35,7 +35,7 @@ fn offered_once_walked_through_and_turned_off() {
     (0..3).for_each(|_| h.step());
     h.get_by_label("Show me").click();
     (0..3).for_each(|_| h.step());
-    h.get_by_label("Skip all").click();
+    h.get_by_label("No more tutorials").click();
     (0..3).for_each(|_| h.step());
     app(&mut h).tab = Tab::Subtitles;
     (0..3).for_each(|_| h.step());
@@ -51,10 +51,12 @@ fn offered_once_walked_through_and_turned_off() {
 fn chosen_in_the_first_run() {
     let mut h = harness(vec2(1280.0, 800.0), false, vec![]);
     (0..3).for_each(|_| h.step());
+    h.get_by_label("More choices…").click();
+    (0..3).for_each(|_| h.step());
     h.get_by_label("Tutorials").click();
     (0..3).for_each(|_| h.step());
     shot(&mut h, "tour-choose");
-    h.get_by_label("Skip all").click();
+    h.get_by_label("None").click();
     h.step();
     h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Chapters").click();
     h.step();
@@ -89,7 +91,7 @@ fn every_one_starts_in_every_layout() {
             let r = h.get_by_label("Next").rect();
             assert!(r.right() < 960.0 && r.bottom() < 620.0, "{key}: {r:?}");
             shot(&mut h, &format!("{name}-tour-{key}"));
-            h.get_by_label("Skip").click();
+            h.get_by_label("End").click();
             (0..3).for_each(|_| h.step());
             assert!(app(&mut h).tour.is_none(), "{key} was skipped");
         }

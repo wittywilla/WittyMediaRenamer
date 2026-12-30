@@ -671,7 +671,7 @@ impl App {
                     let (n, x) = (o.moved.len(), o.failed.len());
                     let s = |n: usize| if n == 1 { "" } else { "s" };
                     let text = match (n, x) {
-                        (n, 0) if !o.lacking.is_empty() => format!("{n} file{} renamed. Details of {} weren't all saved", s(n), o.lacking.len()),
+                        (n, 0) if !o.lacking.is_empty() => format!("{n} file{} renamed. The info of {} wasn't all saved", s(n), o.lacking.len()),
                         (n, 0) => format!("{n} file{} renamed", s(n)),
                         (n, x) => format!("{n} file{} renamed, {x} not", s(n)),
                     };
@@ -680,7 +680,7 @@ impl App {
                     let more = match (x, o.lacking.len(), self.st.metadata) {
                         (x, ..) if x > 0 => "The ones that didn't work are still there under their old names. Each says why.",
                         (_, l, _) if l > 0 => "Some have no info yet. Select one to see why, and press “Save the info again”.",
-                        (.., wmr_core::metadata::Mode::None) => "No info was saved, as you chose.",
+                        (.., wmr_core::metadata::Mode::None) => "Only the names changed.",
                         (.., wmr_core::metadata::Mode::Witty) => "Their info is saved in .wittyinfo files.",
                         _ => "Their info is saved beside them.",
                     };
@@ -843,7 +843,8 @@ impl App {
                 }
                 self.prefs.signed_in(r);
             }
-            Msg::Parts(p, v) => {
+            Msg::Parts(p, mut v) => {
+                v.insert("VLC", wmr_preview::vlc::find(&crate::tools()).map(|p| (p, String::new())));
                 if let Some(s) = &mut self.setup {
                     s.tools(p.clone(), v.clone());
                 }

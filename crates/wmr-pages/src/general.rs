@@ -3,7 +3,8 @@
 use eframe::egui::{self, ComboBox, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use wmr_core::lang;
 use wmr_core::metadata::Mode;
-use wmr_core::settings::{Layout, TitleStyle};
+use wmr_core::settings::{Layout, Settings, TitleStyle};
+use wmr_core::template::Style;
 use wmr_core::titles::Others;
 use wmr_ui::theme::{bold, colors, font};
 use wmr_ui::widgets::{field, named, note, notice, section};
@@ -11,7 +12,51 @@ use wmr_ui::widgets::{field, named, note, notice, section};
 use crate::parts::{Cx, cell, edged, flow, folder, pick, spot, tick};
 
 pub fn page(ui: &mut Ui, cx: &mut Cx<'_>) {
-    flow(ui, cx, &[look, details], &[other_names, subtitles, folders]);
+    flow(ui, cx, &[watch, look, details], &[other_names, subtitles, folders]);
+}
+
+/// What a person watches with: how names look, and in what form the rest is saved. Everything is saved for everyone;
+/// whoever wants less takes the tick away.
+const PLAYERS: [(&str, &str, Style, Mode); 5] = [
+    ("WittyMediaServer", "All in one .wittyinfo file for each video", Style::Witty, Mode::Witty),
+    ("Plex", "Separate files beside each video", Style::Plex, Mode::Standard),
+    ("Jellyfin or Emby", "Separate files beside each video", Style::Jellyfin, Mode::Standard),
+    ("Kodi", "Separate files beside each video", Style::Kodi, Mode::Standard),
+    ("I just open the files", "Good names, and every file stays in its folder", Style::InPlace, Mode::Standard),
+];
+
+/// The one question everything else follows from.
+pub fn watch(ui: &mut Ui, cx: &mut Cx<'_>) {
+    section(ui, "Where do you watch?");
+    spot(ui, "Where do you watch?", |ui| {
+        let now = PLAYERS.iter().find(|p| p.2 == cx.st.style && cx.st.preset.is_empty()).map(|p| p.0);
+        ui.spacing_mut().interact_size.y = 20.0;
+        for (name, about, style, mode) in PLAYERS {
+            let hit = ui.horizontal(|ui| {
+                let hit = cell(ui, 180.0, |ui| edged(ui, |ui| ui.radio(now == Some(name), name).clicked()));
+                note(ui, about);
+                hit
+            });
+            if hit.inner && now != Some(name) {
+                cx.st.style = style;
+                cx.st.preset.clear();
+                // A choice of both, or of nothing, was made on purpose.
+                if matches!(cx.st.metadata, Mode::Witty | Mode::Standard) {
+                    cx.st.metadata = mode;
+                }
+                cx.changed();
+            }
+        }
+        if now.is_none() {
+            note(ui, "Now: names of your own. They are under Names.");
+        }
+    });
+    spot(ui, "Search as files are added", |ui| {
+        if tick(ui, &mut cx.st.search_added, "Search online for titles as soon as files are added") {
+            cx.changed();
+        }
+        note(ui, "Only titles and years are sent, never your files.");
+    });
 }
 
 pub fn look(ui: &mut Ui, cx: &mut Cx<'_>) {
@@ -46,7 +91,7 @@ pub fn look(ui: &mut Ui, cx: &mut Cx<'_>) {
 }
 
 /// The layouts as small drawings of the window.
-fn layouts(ui: &mut Ui, cx: &mut Cx<'_>) {
+pub fn layouts(ui: &mut Ui, cx: &mut Cx<'_>) {
     let k = colors(ui);
     let gap = 8.0;
     let w = ((ui.available_width() - gap) / Layout::ALL.len().max(2) as f32).min(230.0);
@@ -157,7 +202,7 @@ pub fn other_names(ui: &mut Ui, cx: &mut Cx<'_>) {
                     cx.changed();
                 }
             });
-            note(ui, "Names of episodes are only asked for in the chosen ones. Stored in Witty files.");
+            note(ui, "Episode names are fetched only in the languages you pick. They are kept in .wittyinfo files.");
         }
     });
     spot(ui, "Names at every service", |ui| {
@@ -167,13 +212,35 @@ pub fn other_names(ui: &mut Ui, cx: &mut Cx<'_>) {
     });
 }
 
-pub fn details(ui: &mut Ui, cx: &mut Cx<'_>) {
-    section(ui, "Save info for");
+/// What is saved with the names. Each can be left out, whatever it is saved for.
+pub fn saved(ui: &mut Ui, cx: &mut Cx<'_>) {
+    section(ui, "Save with each video");
+    spot(ui, "Save with each video", |ui| {
+        let on = cx.st.metadata != Mode::None;
+        let mut hit = ui
+            .add_enabled_ui(on, |ui| {
+                let a = tick(ui, &mut cx.st.story, "Info: story, cast, genres and ratings");
+                tick(ui, &mut cx.st.artwork, "Pictures: posters, backgrounds and covers") || a
+            })
+            .inner;
+        hit |= tick(ui, &mut cx.st.also_subtitles, "Subtitles, where a match is sure");
+        if cx.st.also_subtitles {
+            hit |= chips(ui, &mut cx.st.subtitle_languages, "Add a subtitle language", "");
+        }
+        if hit {
+            cx.changed();
+        }
+    });
+}
+
+/// In what form: for one player, for the others, or for both.
+pub fn form(ui: &mut Ui, cx: &mut Cx<'_>) {
+    section(ui, "Save it for");
     spot(ui, "Details files", |ui| {
         for m in Mode::ALL {
             ui.spacing_mut().interact_size.y = 20.0;
             ui.horizontal(|ui| {
-                let hit = cell(ui, 180.0, |ui| edged(ui, |ui| ui.radio(cx.st.metadata == m, m.label()).clicked()));
+                let hit = cell(ui, 196.0, |ui| edged(ui, |ui| ui.radio(cx.st.metadata == m, m.label()).clicked()));
                 note(ui, m.about());
                 if hit && cx.st.metadata != m {
                     cx.st.metadata = m;
@@ -182,6 +249,11 @@ pub fn details(ui: &mut Ui, cx: &mut Cx<'_>) {
             });
         }
     });
+}
+
+pub fn details(ui: &mut Ui, cx: &mut Cx<'_>) {
+    form(ui, cx);
+    saved(ui, cx);
     spot(ui, "Everything found", |ui| {
         ui.add_enabled_ui(cx.st.metadata != Mode::None, |ui| {
             let mut all = cx.st.everything();
@@ -195,9 +267,6 @@ pub fn details(ui: &mut Ui, cx: &mut Cx<'_>) {
     spot(ui, "Pictures", |ui| {
         let on = cx.st.metadata != Mode::None;
         ui.add_enabled_ui(on, |ui| {
-            if tick(ui, &mut cx.st.artwork, "Pictures: posters, backgrounds and covers") {
-                cx.changed();
-            }
             if tick(ui, &mut cx.st.logos, "Logos of titles, networks and studios, from Wikimedia Commons") {
                 cx.changed();
             }

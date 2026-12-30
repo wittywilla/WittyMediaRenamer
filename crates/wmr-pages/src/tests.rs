@@ -141,7 +141,7 @@ fn general() {
     let mut h = prefs(Settings::default(), Page::General);
     click(&mut h, Role::RadioButton, "Light");
     assert!(h.state().st.light);
-    click(&mut h, Role::RadioButton, "Both");
+    click(&mut h, Role::RadioButton, "Both of these");
     assert_eq!(h.state().st.metadata, wmr_core::metadata::Mode::Both);
     click(&mut h, Role::Button, "Remove English");
     assert!(h.state().st.subtitle_languages.is_empty());
@@ -274,10 +274,10 @@ fn a_wrong_pattern_is_shown_and_not_used() {
 #[test]
 fn everything_found_is_one_switch() {
     let mut h = prefs(Settings::default(), Page::General);
-    click(&mut h, Role::CheckBox, "Include everything found");
+    click(&mut h, Role::CheckBox, "Logos and other names");
     let st = &h.state().st;
     assert!(st.artwork && !st.logos && !st.every_service && !st.everything());
-    click(&mut h, Role::CheckBox, "Include everything found");
+    click(&mut h, Role::CheckBox, "Logos and other names");
     assert!(h.state().st.everything());
 }
 
@@ -346,9 +346,15 @@ fn licenses_are_built_in() {
 #[test]
 fn setup_goes_to_the_end() {
     let mut h = open(app(Settings::default(), Page::General), (900.0, 560.0), true);
-    click(&mut h, Role::RadioButton, "Light");
-    click(&mut h, Role::Button, "Next");
-    click(&mut h, Role::RadioButton, "Standard (NFO + pictures)");
+    click(&mut h, Role::RadioButton, "Jellyfin or Emby");
+    assert_eq!((h.state().st.style, h.state().st.metadata), (Style::Jellyfin, wmr_core::metadata::Mode::Standard));
+    click(&mut h, Role::RadioButton, "Both of these");
+    // Another player leaves the choice of both alone.
+    click(&mut h, Role::RadioButton, "Plex");
+    assert_eq!((h.state().st.style, h.state().st.metadata), (Style::Plex, wmr_core::metadata::Mode::Both));
+    click(&mut h, Role::CheckBox, "Info: story, cast, genres and ratings");
+    assert!(h.state().st.want() == wmr_core::metadata::Want { info: false, pictures: true });
+    click(&mut h, Role::Button, "More choices…");
     assert!(h.query_by_label("Big Buck Bunny (2008)-poster.jpg").is_some());
     click(&mut h, Role::Button, "Next");
     write(&mut h, "TheTVDB key", "not-a-real-key");
@@ -361,10 +367,11 @@ fn setup_goes_to_the_end() {
     h.run();
     assert!(h.query_by_label_contains("has no nonfree parts").is_some());
     click(&mut h, Role::Button, "Next");
+    click(&mut h, Role::Button, "Next");
     assert!(!h.state().st.set_up);
     click(&mut h, Role::Button, "Finish");
     let a = h.state();
-    assert!(a.done && a.st.set_up && a.st.light && !a.st.record_files);
+    assert!(a.done && a.st.set_up && !a.st.record_files);
     assert_eq!(a.st.tvdb_key, "not-a-real-key");
     assert_eq!(a.asks.last(), Some(&Ask::Changed));
 }
@@ -372,7 +379,7 @@ fn setup_goes_to_the_end() {
 #[test]
 fn setup_can_be_passed_over() {
     let mut h = open(app(Settings::default(), Page::General), (900.0, 560.0), true);
-    click(&mut h, Role::Button, "Skip the rest");
+    click(&mut h, Role::Button, "Start");
     assert!(h.state().done && h.state().st.set_up);
 }
 
@@ -402,9 +409,9 @@ fn everything_has_a_name() {
         check(&prefs(st, p), p.label());
     }
     let mut h = open(app(Settings::default(), Page::General), (900.0, 560.0), true);
-    for _ in 0..5 {
+    for i in 0..5 {
         check(&h, "setup");
-        click(&mut h, Role::Button, "Next");
+        click(&mut h, Role::Button, if i == 0 { "More choices…" } else { "Next" });
     }
 }
 
@@ -454,7 +461,7 @@ fn pictures(light: bool, size: (f32, f32)) {
         h.state_mut().setup.tools(parts, v);
         save(&mut h, &format!("setup{i}"));
         if i < 5 {
-            click(&mut h, Role::Button, "Next");
+            click(&mut h, Role::Button, if i == 0 { "More choices…" } else { "Next" });
         }
     }
 }

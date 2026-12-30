@@ -5,7 +5,6 @@ use wmr_core::convert::Engine;
 use wmr_core::metadata::Mode;
 use wmr_core::model::Kind;
 use wmr_core::rename::Action;
-use wmr_core::settings::Layout as Shape;
 use wmr_ui::theme::{Icon, bold, colors, font, icon, logo};
 use wmr_ui::tour::Mark;
 use wmr_ui::widgets::{edit, named, cut, icon_button, icon_text, note, primary};
@@ -62,6 +61,9 @@ impl App {
         if press(ui, Icon::Folder, "Add folder").on_hover_text(key(M::COMMAND | M::SHIFT, Key::O)).clicked() {
             self.ask_folder();
         }
+        if press(ui, Icon::Net, "Add from a server").on_hover_text("Files on another computer or a NAS: SMB, NFS, SFTP, FTP or WebDAV").clicked() {
+            self.network.open = true;
+        }
     }
 
     pub fn hint_pick(&mut self, ui: &mut Ui) {
@@ -89,37 +91,6 @@ impl App {
         }
     }
 
-    pub fn toolbar(&mut self, ui: &mut Ui) {
-        let k = colors(ui);
-        ui.horizontal(|ui| {
-            // Pictures alone when there is little room.
-            let small = ui.available_width() < 1240.0 && !self.rows.is_empty();
-            self.adders(ui, small);
-            let net = if small { icon_button(ui, Icon::Net, "Network") } else { icon_text(ui, Icon::Net, "Network") };
-            if net.on_hover_text("Files on a server: SMB, NFS, SFTP, FTP or WebDAV").clicked() {
-                self.network.open = true;
-            }
-            self.hint_pick(ui);
-            if self.rows.is_empty() {
-                return;
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                self.find_box(ui, 120.0);
-                self.kind_filter(ui);
-                ui.spacing_mut().item_spacing.x = 2.0;
-                for (f, name, n) in self.states().into_iter().rev() {
-                    let on = self.filter == f;
-                    let warn = f == Filter::Look && n > 0;
-                    let text = RichText::new(format!("{name} {}", thousands(n))).size(12.0).color(if warn { k.warn } else if on { k.text } else { k.dim });
-                    if ui.add(egui::Button::new(text).fill(if on { k.line } else { egui::Color32::TRANSPARENT })).clicked() {
-                        self.filter = f;
-                        self.dirty = true;
-                    }
-                }
-            });
-        });
-    }
-
     /// The choice of details, the same on every job.
     fn details(&mut self, ui: &mut Ui) {
         ui.colored_label(colors(ui).dim, "Save info for");
@@ -129,6 +100,9 @@ impl App {
 
     fn details_ticks(&mut self, ui: &mut Ui) {
         ui.add_enabled_ui(self.st.metadata != Mode::None, |ui| {
+            if wmr_ui::widgets::check(ui, &mut self.st.story, "Info").on_hover_text("The story, cast, genres, ratings and so on").changed() {
+                self.changed();
+            }
             if wmr_ui::widgets::check(ui, &mut self.st.artwork, "Pictures").on_hover_text("Posters and other pictures: inside the .wittyinfo file, or as files of their own for other servers").changed() {
                 self.changed();
             }
@@ -283,7 +257,7 @@ impl App {
         let tip = if langs.is_empty() { "Choose languages in Preferences first".to_owned() } else { format!("{}: found and saved right after the names, where a match is sure. The others wait for you on the Subtitles page", langs.join(", ")) };
         let mut hit = ui.add_enabled_ui(free && !langs.is_empty(), |ui| wmr_ui::widgets::check(ui, &mut self.st.also_subtitles, "Subtitles too").on_hover_text(&tip).on_disabled_hover_text(&tip).changed()).inner;
         let fit = self.chapters_fit();
-        let tip = if fit { "Intros, credits and chapters are saved inside the .wittyinfo file, where a list surely fits" } else { "Chapters are kept inside a .wittyinfo file: choose “Save info for WittyMediaServer” or “Both” first" };
+        let tip = if fit { "Intros, credits and chapters are saved inside the .wittyinfo file, where a list surely fits" } else { "Chapters are kept inside a .wittyinfo file: choose “WittyMediaServer” or “Both of these” under “Save info for” first" };
         hit |= ui.add_enabled_ui(free && fit, |ui| wmr_ui::widgets::check(ui, &mut self.st.also_chapters, "Chapters too").on_hover_text(tip).on_disabled_hover_text(tip).changed()).inner;
         if hit {
             self.changed();
@@ -439,20 +413,6 @@ impl App {
                     });
                 }
             });
-        });
-    }
-
-    pub fn empty(&mut self, ui: &mut Ui) {
-        let k = colors(ui);
-        let h = ui.available_height();
-        ui.vertical_centered(|ui| {
-            ui.add_space((h * 0.5 - 90.0).max(10.0));
-            let (r, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
-            logo(ui.painter(), r);
-            ui.add_space(6.0);
-            ui.label(RichText::new("Drop files or folders here").font(bold(17.0)));
-            ui.colored_label(k.dim, "Films, series, anime, music, ROMs, disc images, YouTube downloads, books");
-            ui.colored_label(k.faint, "Nothing is renamed until you have seen the new names and pressed Rename");
         });
     }
 

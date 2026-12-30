@@ -20,6 +20,7 @@ mod run;
 #[cfg(all(test, debug_assertions))]
 mod results_tests;
 mod side;
+mod start;
 mod subs_page;
 #[cfg(test)]
 mod layout_tests;

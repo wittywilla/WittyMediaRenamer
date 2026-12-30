@@ -10,7 +10,7 @@ use wmr_ui::widgets::{cut, field, note, primary, section};
 use crate::parts::{Cx, Held, at_right, cell, dense};
 use crate::{Ask, Versions, files, general, keys, tools, tutorials};
 
-const STEPS: [&str; 7] = ["Welcome", "Details", "Keys", "History", "FFmpeg", "Tutorials", "Done"];
+const STEPS: [&str; 7] = ["Start", "Info", "Accounts", "History", "FFmpeg", "Tutorials", "Done"];
 const TOURS: usize = 5;
 
 /// The first-run pages, in one window over the rest.
@@ -56,7 +56,11 @@ impl Setup {
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
                 logo(ui.painter(), r);
-                ui.label(RichText::new("Set up WittyMediaRenamer").font(bold(15.0)));
+                ui.label(RichText::new("Welcome to WittyMediaRenamer").font(bold(17.0)));
+                // One page is enough to begin. The others are there for who asks for them.
+                if self.step == 0 {
+                    return;
+                }
                 at_right(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     for (i, s) in STEPS.iter().enumerate().rev() {
@@ -84,6 +88,13 @@ impl Setup {
             ui.separator();
             ui.horizontal(|ui| {
                 let last = self.step + 1 == STEPS.len();
+                if self.step == 0 {
+                    if ui.button("More choices…").on_hover_text("Accounts, history, FFmpeg and tutorials. All of it is in Preferences too").clicked() {
+                        self.step = 1;
+                    }
+                    at_right(ui, |ui| done = primary(ui, "Start", true).clicked());
+                    return;
+                }
                 if !last
                     && ui
                         .button("Skip the rest")
@@ -120,23 +131,25 @@ fn step(ui: &mut Ui, cx: &mut Cx<'_>, n: usize) {
         0 => {
             note(
                 ui,
-                "Renames movies, shows, music, games and downloads, and finds what belongs with them. It already works as it is: every step here can be passed over, and all of it is in Preferences.",
+                "Give your films, shows, music and games proper names, with their pictures and subtitles. Nothing changes until you have seen the new names and pressed the button, and you can undo it.",
             );
-            general::look(ui, cx);
-            general::subtitles(ui, cx);
-            section(ui, "Where everything is kept");
-            cut(ui, RichText::new(data_dir().display().to_string()).monospace());
-            note(ui, files::whereabouts(cx.held.portable));
-            note(ui, "Files are never replaced, and nothing is renamed before you have seen the new names.");
+            general::watch(ui, cx);
+            general::saved(ui, cx);
+            general::form(ui, cx);
+            section(ui, "How your files are shown");
+            general::layouts(ui, cx);
         }
         1 => {
             general::details(ui, cx);
             example(ui, cx);
+            section(ui, "Where the app keeps its own things");
+            cut(ui, RichText::new(data_dir().display().to_string()).monospace());
+            note(ui, files::whereabouts(cx.held.portable));
         }
         2 => {
             note(
                 ui,
-                "Every key is optional, and is kept only on this computer. Shows, movies, music and games are found without one.",
+                "All of this is optional: shows, films, music and games are found without it. Some services ask for a free account and give you a key, a kind of password for this app. It stays on this computer.",
             );
             keys::tmdb(ui, cx);
             keys::tvdb(ui, cx);
@@ -169,7 +182,7 @@ fn example(ui: &mut Ui, cx: &mut Cx<'_>) {
             "Big Buck Bunny (2008).wittyinfo",
             if art { "Details and pictures in one file" } else { "Details in one file" },
         ),
-        (standard, "Big Buck Bunny (2008).nfo", "Details"),
+        (standard && cx.st.story, "Big Buck Bunny (2008).nfo", "Details"),
         (standard && art, "Big Buck Bunny (2008)-poster.jpg", "Poster"),
         (standard && art, "Big Buck Bunny (2008)-fanart.jpg", "Background"),
     ] {
@@ -207,11 +220,11 @@ fn summary(ui: &mut Ui, cx: &mut Cx<'_>) {
         ("Theme", if st.light { "Light" } else { "Dark" }.to_owned()),
         ("Titles in", st.title_style.label().to_owned()),
         ("Subtitles", or_none(langs.join(", "))),
-        ("Details files", st.metadata.label().to_owned()),
+        ("Save info for", st.metadata.label().to_owned()),
         ("Everything found", yes(st.everything() && st.metadata != Mode::None).to_owned()),
         ("Pictures", yes(st.artwork && st.metadata != Mode::None).to_owned()),
         ("Logos", yes(st.logos && st.metadata != Mode::None).to_owned()),
-        ("Keys", or_none(keys.join(", "))),
+        ("Accounts", or_none(keys.join(", "))),
         ("Tutorials", match st.tutorials_wanted.len() {
             0 => "Off".to_owned(),
             n if n == tutorials::ALL.len() => "All".to_owned(),
