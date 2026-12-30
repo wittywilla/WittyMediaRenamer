@@ -19,7 +19,7 @@ const TOURS: usize = 6;
 const NARROW: f32 = 700.0;
 
 const HEADS: [(&str, &str); 8] = [
-    (general::WATCH, "Your files get names that suit it. All of this can be changed later."),
+    (general::WATCH, general::SAME),
     ("How should it look?", "Pick what you like. You can switch at any time."),
     ("Titles, subtitles and logos", "Finer choices. They are good as they are."),
     (

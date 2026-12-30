@@ -16,12 +16,12 @@ Renaming works without any other program. To play videos in the window you also 
 
 ## 2. Say where you watch
 
-At the first start the app asks **Where do you watch?** Choose your media server or player. This decides how names look and in what form the rest is saved:
+At the first start the app asks **Where do you watch?** Choose your media server or player. Every server gets the same names and the same info. The only difference is the witty files:
 
 | You choose | You get |
 | --- | --- |
-| WittyMediaServer | One `.wittyinfo` file beside each video, with everything inside |
-| Plex, Jellyfin or Emby, Kodi | Separate files beside each video: info, pictures and subtitles |
+| WittyMediaServer | One `.wittyinfo` file beside each video: an archive of the same info, pictures and subtitles, with room for more, such as extras |
+| Plex, Jellyfin, Emby or Kodi | Info, pictures and subtitles as separate files beside each video. All of them read the same files |
 | I just open the files | Good names, every file stays in its folder, and separate files beside each video |
 
 Under it are ticks for info, pictures and subtitles. Take a tick away for whatever you don't want, whichever player you use. "Save it for" also lets you have both forms, or none.

@@ -73,7 +73,7 @@ impl Settings {
         std::iter::once(name.to_owned()).chain(more).find(|n| !self.taken(n)).unwrap_or_default()
     }
 
-    /// Changes how a kind is named. A ready-made style stays as it is: a copy, "Plex - Custom", is changed and used.
+    /// Changes how a kind is named. A ready-made style stays as it is: a copy, "Plex with IDs - Custom", is changed and used.
     pub fn set_pattern(&mut self, kind: Kind, pattern: &str) {
         self.old_patterns();
         if self.preset().is_none() {
@@ -145,20 +145,20 @@ mod tests {
     fn a_ready_made_style_is_copied_when_changed() {
         let mut st = Settings { style: Style::Plex, ..Settings::default() };
         st.set_pattern(Kind::Movie, "{title}");
-        assert_eq!((st.naming(), st.pattern(Kind::Movie).as_str()), ("Plex - Custom", "{title}"));
+        assert_eq!((st.naming(), st.pattern(Kind::Movie).as_str()), ("Plex with IDs - Custom", "{title}"));
         assert_eq!(st.pattern(Kind::Episode), Style::Plex.pattern(Kind::Episode));
         st.set_pattern(Kind::Movie, "{title} x");
         assert_eq!(st.presets.len(), 1);
         // A second copy doesn't change the first.
         st.style = Style::Plex;
         st.set_pattern(Kind::Movie, "{year}");
-        assert_eq!(st.naming(), "Plex - Custom 2");
-        st.use_preset("Plex - Custom");
+        assert_eq!(st.naming(), "Plex with IDs - Custom 2");
+        st.use_preset("Plex with IDs - Custom");
         assert_eq!(st.pattern(Kind::Movie), "{title} x");
-        assert!(st.save_preset("plex").is_err() && st.save_preset(" ").is_err());
+        assert!(st.save_preset("plex with ids").is_err() && st.save_preset(" ").is_err());
         st.save_preset("Shelf").unwrap();
         st.rename_preset("SHELF").unwrap();
-        assert!(st.rename_preset("Plex - Custom").is_err());
+        assert!(st.rename_preset("Plex with IDs - Custom").is_err());
         assert_eq!((st.naming(), st.presets.len()), ("SHELF", 3));
         let kept: Settings = serde_json::from_str(&serde_json::to_string(&st).unwrap()).unwrap();
         assert_eq!(kept.pattern(Kind::Movie), "{title} x");

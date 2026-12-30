@@ -85,6 +85,7 @@ How to read it:
 | Feature | Where it was | Where it is now |
 | --- | --- | --- |
 | Names for WittyMediaServer, Plex, Jellyfin and Emby, Kodi, or file names only | Bar at the foot, "Names for", and Preferences, Names | "Change settings", "Name style", Preferences, Names, and by "Where do you watch?" in Preferences, General |
+| Names with IDs in the way of Plex or Jellyfin | With "Plex" and "Jellyfin / Emby" | "Change settings", "Name style", and Preferences, Names: "Plex with IDs" and "Jellyfin / Emby with IDs" |
 | Change how names look, on the file at hand | Bar at the foot, "Format…" | "Change settings", "Format…" |
 | Own patterns for each kind, own presets: save, rename, delete | Preferences, Names | Same |
 | Keep the video format as the old name writes it | A tick in the bar at the foot, and Preferences, Names | "Change settings", "Keep the video format in the name", and Preferences, Names |

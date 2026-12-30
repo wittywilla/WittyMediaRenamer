@@ -15,7 +15,7 @@ use crate::parts::{
 };
 
 pub fn page(ui: &mut Ui, cx: &mut Cx<'_>) {
-    heading(ui, WATCH, "");
+    heading(ui, WATCH, SAME);
     watch(ui, cx);
     section(ui, SAVE);
     saved(ui, cx);
@@ -63,21 +63,26 @@ pub fn details_page(ui: &mut Ui, cx: &mut Cx<'_>) {
 }
 
 pub const WATCH: &str = "Where do you watch?";
+/// What the servers have in common, and what they don't.
+pub const SAME: &str = "Every server gets the same names and the same info. The only difference is the witty files.";
 pub const SAVE: &str = "Save with each video";
 pub const FORM: &str = "How it is saved";
 
 /// What a person watches with: how names look, and in what form the rest is saved. Everything is saved for everyone;
 /// whoever wants less takes the tick away.
-const PLAYERS: [(&str, &str, Style, Mode); 5] = [
-    ("WittyMediaServer", "One file holds everything", Style::Witty, Mode::Witty),
-    ("Plex", "Names the way Plex reads them", Style::Plex, Mode::Standard),
-    ("Jellyfin or Emby", "Names the way they read them", Style::Jellyfin, Mode::Standard),
-    ("Kodi", "Names the way Kodi reads them", Style::Kodi, Mode::Standard),
-    ("I just open the files", "New names, in the same folder", Style::InPlace, Mode::Standard),
+const PLAYERS: [(&str, &str, Style, Mode); 3] = [
+    ("WittyMediaServer", "One .wittyinfo archive of the same things for each video, with room for more, such as extras", Style::Witty, Mode::Witty),
+    ("Plex, Jellyfin, Emby or Kodi", "Info, pictures and subtitles as separate files beside each video. All of them read the same files", Style::Servers, Mode::Standard),
+    ("I just open the files", "New names, and every file stays in its folder", Style::InPlace, Mode::Standard),
 ];
 
 fn player(st: &Settings) -> Option<usize> {
-    PLAYERS.iter().position(|p| p.2 == st.style)
+    // Names with a server's own IDs are chosen under Names. The files beside the videos are the same.
+    let style = match st.style {
+        Style::Plex | Style::Jellyfin | Style::Kodi => Style::Servers,
+        s => s,
+    };
+    PLAYERS.iter().position(|p| p.2 == style)
 }
 
 /// The one question everything else follows from.
@@ -87,9 +92,9 @@ pub fn watch(ui: &mut Ui, cx: &mut Cx<'_>) {
         let all: Vec<_> = PLAYERS
             .iter()
             .enumerate()
-            .map(|(i, p)| Tile { title: p.0, about: p.1, on: now == Some(i), wide: 1.0 })
+            .map(|(i, p)| Tile { title: p.0, about: p.1, on: now == Some(i), wide: 1.0, off: false })
             .collect();
-        let rows: &[usize] = if ui.available_width() < 780.0 { &[2, 3] } else { &[5] };
+        let rows: &[usize] = if ui.available_width() < 600.0 { &[2, 1] } else { &[3] };
         if let Some(i) = tiles(ui, false, rows, &all).0
             && now != Some(i)
         {
@@ -111,34 +116,30 @@ pub fn watch(ui: &mut Ui, cx: &mut Cx<'_>) {
 pub fn saved(ui: &mut Ui, cx: &mut Cx<'_>) {
     spot(ui, SAVE, |ui| {
         let some = cx.st.metadata != Mode::None;
-        let t = |title, about, on, wide| Tile { title, about, on, wide };
+        let t = |title, about, on, wide| Tile { title, about, on, wide, off: false };
+        // Nothing of it is saved: chosen again under "How it is saved".
+        let grey = |x: Tile<'static>| Tile { off: !some, ..x };
         let subs = cx.st.also_subtitles;
         let all = [
-            t("Info", "Story, cast and ratings", some && cx.st.story, 1.0),
-            t("Pictures", "Posters and backgrounds", some && cx.st.artwork, 1.0),
-            t("Subtitles", "Where a match is sure", subs, 2.0),
+            grey(t("Info", "Story, cast and ratings", some && cx.st.story, 1.0)),
+            grey(t("Pictures", "Posters and backgrounds", some && cx.st.artwork, 1.0)),
+            t("Subtitles", if subs { " " } else { "In as many languages as you like, where a match is sure" }, subs, 2.0),
         ];
         let rows: &[usize] = if ui.available_width() < 700.0 { &[2, 1] } else { &[3] };
         let (hit, at) = tiles(ui, true, rows, &all);
         match hit {
             Some(2) => cx.st.also_subtitles ^= true,
-            // Nothing was saved until now: only what was pressed is, in the form the player reads.
-            Some(i) if !some => {
-                cx.st.metadata = player(cx.st).map_or(Mode::Both, |p| PLAYERS[p].3);
-                (cx.st.story, cx.st.artwork) = (i == 0, i == 1);
-            }
             Some(0) => cx.st.story ^= true,
             Some(_) => cx.st.artwork ^= true,
             None => {}
         }
         let mut changed = hit.is_some();
         if subs {
-            // In the tile, between its words and its box.
+            // In the tile, below its name: every language that is chosen, and more of them at a click.
             let r = at[2];
-            let w = (r.width() - 220.0).min(230.0);
-            let place = Rect::from_center_size(pos2(r.right() - 44.0 - w / 2.0, r.center().y), vec2(w, 28.0));
+            let place = Rect::from_min_max(pos2(r.left() + 12.0, r.bottom() - 29.0), pos2(r.right() - 10.0, r.bottom() - 6.0));
             let mut inner = ui.new_child(egui::UiBuilder::new().id_salt("languages").max_rect(place));
-            changed |= languages(&mut inner, &mut cx.st.subtitle_languages, w);
+            changed |= languages(&mut inner, &mut cx.st.subtitle_languages);
         }
         if changed {
             cx.changed();
@@ -146,29 +147,63 @@ pub fn saved(ui: &mut Ui, cx: &mut Cx<'_>) {
     });
 }
 
-/// The languages in one line, and all there are to tick when it is pressed.
-fn languages(ui: &mut Ui, list: &mut Vec<String>, width: f32) -> bool {
+/// The languages beside each other, as many as there is room for, and a list of all to check as many as are wanted.
+fn languages(ui: &mut Ui, list: &mut Vec<String>) -> bool {
+    let k = colors(ui);
     let mut hit = false;
-    let names: Vec<_> = list.iter().map(|l| lang::name(l)).collect();
-    let text = if names.is_empty() { "Choose languages".to_owned() } else { names.join(", ") };
-    let r = ComboBox::from_id_salt("subtitle languages")
-        .width(width)
-        .truncate()
-        .selected_text(text)
-        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-        .show_ui(ui, |ui| {
-            for (c, n) in lang::all() {
-                let mut on = list.iter().any(|l| l == c);
-                if tick(ui, &mut on, &n) {
-                    list.retain(|l| l != c);
-                    if on {
-                        list.push(c.to_owned());
+    let mut gone = None;
+    ui.spacing_mut().item_spacing.x = 5.0;
+    ui.spacing_mut().interact_size.y = 22.0;
+    ui.spacing_mut().button_padding = vec2(8.0, 1.0);
+    ui.horizontal(|ui| {
+        let end = ui.max_rect().right();
+        let more = if list.is_empty() { "Choose languages" } else { "Add languages" };
+        // The button comes first: it stays where it is while languages are added.
+        let menu = egui::containers::menu::MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+        let b = egui::Button::new(egui::RichText::new(more).size(12.5));
+        let r = ui.push_id("add", |ui| egui::containers::menu::MenuButton::from_button(b).config(menu).ui(ui, |ui| {
+            ui.set_min_width(220.0);
+            note(ui, "Check as many as you like.");
+            egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                for (c, n) in lang::all() {
+                    let mut on = list.iter().any(|l| l == c);
+                    if tick(ui, &mut on, &n) {
+                        list.retain(|l| l != c);
+                        if on {
+                            list.push(c.to_owned());
+                        }
+                        hit = true;
                     }
-                    hit = true;
                 }
+            });
+        }).0).inner;
+        named(&r, "Languages of subtitles");
+        let mut shown = 0;
+        for (i, l) in list.iter().enumerate() {
+            let name = lang::name(l);
+            let w = ui.painter().layout_no_wrap(format!("{name}  ×"), font(12.5), k.text).size().x + 21.0;
+            let rest = if i + 1 < list.len() { 58.0 } else { 0.0 };
+            if ui.cursor().left() + w + rest > end {
+                break;
             }
-        });
-    named(&r.response, "Languages of subtitles");
+            let b = egui::Button::new(egui::RichText::new(format!("{name}  ×")).size(12.5)).fill(k.bg);
+            let r = ui.add(b).on_hover_text(format!("Leave out {name}"));
+            named(&r, &format!("Remove {name}"));
+            if r.clicked() {
+                gone = Some(i);
+            }
+            shown = i + 1;
+        }
+        if shown < list.len() {
+            let n = list.len() - shown;
+            let rest: Vec<_> = list[shown..].iter().map(|l| lang::name(l)).collect();
+            ui.label(egui::RichText::new(format!("+{n} more")).size(12.5).color(k.text)).on_hover_text(rest.join(", "));
+        }
+    });
+    if let Some(i) = gone {
+        list.remove(i);
+        hit = true;
+    }
     hit
 }
 
@@ -188,12 +223,12 @@ pub fn form(ui: &mut Ui, cx: &mut Cx<'_>) {
         let none =
             if cx.st.also_subtitles { "Subtitles are still saved, as separate files" } else { "Only the names change" };
         let all = [
-            (Mode::Witty, "A .wittyinfo file, for WittyMediaServer"),
-            (Mode::Standard, "For Plex, Jellyfin, Emby and Kodi"),
-            (Mode::Both, "Works with every player, and takes more room"),
+            (Mode::Witty, "A .wittyinfo archive, for WittyMediaServer"),
+            (Mode::Standard, "Loose .nfo, .jpg and .srt files, for all other servers"),
+            (Mode::Both, "The archive and the loose files. Takes more room"),
             (Mode::None, none),
         ];
-        let shown = all.map(|(m, about)| Tile { title: named_form(m), about, on: m == now, wide: 1.0 });
+        let shown = all.map(|(m, about)| Tile { title: named_form(m), about, on: m == now, wide: 1.0, off: false });
         let rows: &[usize] = if ui.available_width() < 700.0 { &[2, 2] } else { &[4] };
         if let Some(i) = tiles(ui, false, rows, &shown).0
             && all[i].0 != now

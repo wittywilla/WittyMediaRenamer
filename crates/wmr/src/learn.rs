@@ -34,7 +34,7 @@ const PARTS: [Part; 9] = [
     },
     Part {
         head: "What is saved with your videos",
-        text: &["Your media server shows posters, stories and cast. Those have to be kept somewhere, and you choose how:", "One .wittyinfo file for each video holds everything. WittyMediaServer reads it, and your folders stay tidy.", "Or separate files, which Plex, Jellyfin, Emby and Kodi know. You can also have both, or leave out any part."],
+        text: &["Your media server shows posters, stories and cast. Those have to be kept somewhere, and you choose how:", "One .wittyinfo file for each video: an archive of all of it, with room for more, such as extras. WittyMediaServer reads it, and your folders stay tidy.", "Or the same things as separate files, which Plex, Jellyfin, Emby and Kodi all read. You can also have both, or leave out any part."],
         high: 232.0,
         draw: saved,
     },
