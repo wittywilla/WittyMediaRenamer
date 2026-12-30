@@ -82,6 +82,9 @@ These services are asked only when you look something up. Their data belongs to 
 | [Cover Art Archive](https://coverartarchive.org) | album covers | Covers belong to their owners |
 | [YouTube](https://www.youtube.com) | title and channel of a download | Asked through YouTube's public oEmbed address |
 | [OpenSubtitles.com](https://opensubtitles.com) | subtitles | Subtitles provided by [OpenSubtitles.com](https://opensubtitles.com). [Terms](https://opensubtitles.stoplight.io/docs/opensubtitles-api/f43c0749230b3-terms-of-use-for-integrators) |
+| [Subvault](https://www.subvault.tv) | subtitles of shows | Subtitles from Subvault (formerly Gestdown), which gathers them from Addic7ed and others |
+| [SubDL](https://subdl.com) | subtitles | Subtitles provided by SubDL |
+| [SubSource](https://subsource.net) | subtitles | Subtitles provided by SubSource |
 | [ChapterDB](https://chapterdb.net) | chapters | Chapter data from [ChapterDB](https://chapterdb.net). [Terms](https://chapterdb.net/legal/api-terms) |
 | [TheIntroDB](https://theintrodb.org) | parts to skip | Data from [TheIntroDB](https://theintrodb.org). Non-commercial use. [Terms](https://theintrodb.org/docs/terms) |
 | [IntroDB](https://introdb.app) | parts to skip | Contains data from IntroDB (introdb.app), available under the ODbL. [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |

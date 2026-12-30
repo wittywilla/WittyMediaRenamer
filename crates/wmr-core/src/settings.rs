@@ -87,6 +87,8 @@ pub struct Settings {
     pub opensubtitles_key: String,
     /// What OpenSubtitles gave after signing in. The password is never kept.
     pub opensubtitles_token: String,
+    pub subdl_key: String,
+    pub subsource_key: String,
     pub style: Style,
     /// What becomes of characters in names that most systems can't store.
     pub chars: crate::chars::Chars,
@@ -149,6 +151,8 @@ impl Default for Settings {
             chapterdb_key: String::new(),
             opensubtitles_key: String::new(),
             opensubtitles_token: String::new(),
+            subdl_key: String::new(),
+            subsource_key: String::new(),
             style: Style::Witty,
             chars: Default::default(),
             patterns: BTreeMap::new(),
@@ -347,6 +351,8 @@ impl Settings {
             (&mut s.tmdb_key, "TMDB_API_KEY"),
             (&mut s.tvdb_key, "TVDB_API_KEY"),
             (&mut s.opensubtitles_key, "OPENSUBTITLES_API_KEY"),
+            (&mut s.subdl_key, "SUBDL_API_KEY"),
+            (&mut s.subsource_key, "SUBSOURCE_API_KEY"),
         ] {
             if slot.is_empty()
                 && let Ok(v) = std::env::var(var)

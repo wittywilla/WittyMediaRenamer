@@ -496,12 +496,13 @@ impl App {
                         }
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                             badge(ui, &s.language.to_uppercase(), if odd { k.warn } else { k.info });
+                            badge(ui, s.source.label(), k.dim);
                             for (on, t, c) in [(s.exact, "exact", k.good), (s.machine, "by machine", k.warn), (s.hearing_impaired, "HI", k.dim), (s.forced, "forced", k.dim)] {
                                 if on {
                                     badge(ui, t, c);
                                 }
                             }
-                            cut(ui, RichText::new(&s.release).size(11.5)).on_hover_text(format!("{}\n{} downloads", s.release, s.downloads));
+                            cut(ui, RichText::new(&s.release).size(11.5)).on_hover_text(format!("{}\nFrom {}{}", s.release, s.source.label(), if s.downloads > 0 { format!(", {} downloads", s.downloads) } else { String::new() }));
                         });
                     });
                 });
