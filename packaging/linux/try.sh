@@ -49,10 +49,10 @@ try() {
   shot="$(echo "$image-$arch" | tr '/:' '--')"
   # Software drawing through an emulated processor is too slow to say anything.
   if [ "$arch" != armv7 ]; then
-    Xvfb ":$n" -screen 0 1280x800x24 -ac >/dev/null 2>&1 & x=$!
+    # As root, like the app inside: another account may not share its memory, and newer systems then draw nothing.
+    sudo Xvfb ":$n" -screen 0 1280x800x24 -ac >/dev/null 2>&1 & x=$!
     screen=(-e "DISPLAY=:$n" -v /tmp/.X11-unix:/tmp/.X11-unix)
   fi
-  # Sharing memory with the screen is how newer systems draw without a graphics card.
   timeout 600 docker run --rm --ipc=host ${platform[@]+"${platform[@]}"} ${screen[@]+"${screen[@]}"} -e ARCH="$arch" -e NAME="$name" -e SHOT="$shot" \
     -e WITTYMEDIARENAMER_MUTE=1 -v "$PACKAGES:/p:ro" -v "$OUT:/out" "$image" sh -c "$inside" > "$OUT/$shot.log" 2>&1 & run=$!
   while kill -0 "$run" 2>/dev/null; do
@@ -60,7 +60,7 @@ try() {
     sleep 1
   done
   wait "$run"; code=$?
-  [ -z "$x" ] || kill "$x"
+  [ -z "$x" ] || sudo kill "$x"
   # A black picture is only a few hundred bytes.
   if [ "$code" = 0 ] && [ -n "$x" ] && [ "$(stat -c %s "$OUT/$shot.png")" -lt 20000 ]; then echo "The window stayed black" >> "$OUT/$shot.log"; code=1; fi
   [ "$code" = 0 ] && echo "ok      $image $arch" || { echo "FAILED  $image $arch"; tail -25 "$OUT/$shot.log"; }
