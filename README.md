@@ -54,7 +54,7 @@ Everything is on the [releases page](https://github.com/wittywilla/WittyMediaRen
 
 On an ARM processor take `arm64` instead of `amd64`, or `armv7` for a 32-bit one. `386` is for old 32-bit PCs. The AppImage, Flatpak, Snap, Fedora and Arch files are for 64-bit processors only.
 
-An installed copy keeps settings, keys and history in your account's own folder for app data. Updating and removing the app leave them there. Preferences, Logs shows the folder. The Flatpak brings its own surroundings, so it can't use the VLC and HandBrake on your computer.
+An installed copy keeps settings, keys and history in your account's own folder for app data. Updating and removing the app leave them there. Preferences, Logs shows the folder. The Flatpak brings its own surroundings: FFmpeg is in them, but it can't use the VLC and HandBrake on your computer.
 
 The app's icon is in [assets/icon](assets/icon), in every size and form.
 
