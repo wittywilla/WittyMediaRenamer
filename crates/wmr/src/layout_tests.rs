@@ -154,11 +154,11 @@ fn the_wall_leads_to_the_list() {
     (0..4).for_each(|_| h.step());
     assert!(names(app(&mut h)).iter().all(|n| n.contains("arbour")));
     let a = app(&mut h);
-    let g = a.view[a.groups.first];
-    assert!(a.rows[g].name.contains("arbour"), "at the top: {}", a.rows[g].name);
     for r in a.rows.iter().filter(|r| r.stand() == Stand::Ready) {
         assert!(r.shown.contains(&a.written(r, &r.item.info.episode_title).expect("its title")), "{}", r.shown);
     }
+    let line = h.get_by_label_contains("Use harbour.lights.s01e02").rect();
+    assert!(line.bottom() < 700.0, "in sight: {line:?}");
     // The details stay with one place: the panel at the right takes over from what was open in the list.
     h.get_by_label("Wrong show?").click();
     (0..4).for_each(|_| h.step());
@@ -178,6 +178,8 @@ fn a_question_is_answered_in_the_list() {
     a.sel.clear();
     a.plan();
     until(&mut h, "held back", |a| a.settled() && a.counts.look == 4);
+    h.get_by_label("Needs you 4").click();
+    (0..3).for_each(|_| h.step());
     h.get_by_label("Use it anyway").click();
     h.step();
     until(&mut h, "let through", |a| a.settled() && a.counts.look == 0);

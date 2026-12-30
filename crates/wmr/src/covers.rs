@@ -36,7 +36,7 @@ pub fn cover(app: &mut App, ui: &Ui, r: Rect, title: &str, url: &str) {
     p.rect_filled(Rect::from_min_size(r.min, vec2(4.0, r.height())), egui::CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }, k.edge.gamma_multiply(0.6));
     let room = r.width() - 16.0;
     let longest = title.split_whitespace().map(|w| p.layout_no_wrap(w.to_owned(), bold(10.0), k.dim).size().x).fold(1.0, f32::max);
-    let size = 10.0 * room / longest;
+    let size = 9.4 * room / longest;
     // On the smallest nothing could be read, and the title stands beside it.
     if r.width() < 56.0 || size < 6.0 {
         return;

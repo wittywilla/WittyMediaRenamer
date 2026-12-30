@@ -176,6 +176,11 @@ impl Groups {
         }
     }
 
+    /// Whether the details are those of a title with one file.
+    pub fn is_single(&self) -> bool {
+        matches!(self.detail, Some(Line::Title(g)) if self.list.get(g).is_some_and(|t| t.len() == 1))
+    }
+
     pub fn is_open(&self, g: usize) -> bool {
         self.open_of(g) == Open::All
     }

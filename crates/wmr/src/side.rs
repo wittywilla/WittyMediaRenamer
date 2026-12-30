@@ -123,9 +123,13 @@ impl App {
                 self.story(ui, f);
             }
         } else if self.tab == Tab::Rename {
+            // A title of one file has its new name on its own line already.
+            let told = self.groups.is_single() && matches!(r.stand(), Stand::Ready | Stand::Read | Stand::Done);
             let new = if r.shown.is_empty() { "No name yet".to_owned() } else { crate::groups::last(&r.shown).to_owned() };
             let g = text(ui, &new, bold(17.0), if r.shown.is_empty() { k.dim } else { k.text }, ui.available_width());
-            ui.add(egui::Label::new(g)).on_hover_text(&new);
+            if !told {
+                ui.add(egui::Label::new(g)).on_hover_text(&new);
+            }
             let mut facts = vec![info.kind.label().to_owned(), wmr_panes::network::size(r.item.size)];
             facts.extend(found.as_ref().map(|f| format!("found on {}", f.source.label())));
             if let Some(Ok(t)) = &r.to && let Some(d) = t.parent() {
