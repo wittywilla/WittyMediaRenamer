@@ -604,6 +604,37 @@ impl Work {
         });
     }
 
+    pub fn gaps_ask(&mut self, list: Vec<extras::Set>, st: Settings) {
+        self.run(Lane::Tools, move |t| {
+            log::doing("looking for missing episodes");
+            for (n, s) in list.iter().enumerate() {
+                if t.stopped() {
+                    break;
+                }
+                t.say(Msg::Progress(Lane::Tools, s.title.clone(), n as f32 / list.len() as f32));
+                let r = crate::tools_page::check(s, &st);
+                if let Err(e) = &r {
+                    log::failure(&format!("What is missing from {} isn't known", s.title), e);
+                }
+                t.say(Msg::Tools(Box::new(Came::Gaps(s.dir.clone(), r))));
+            }
+            log::doing("");
+        });
+    }
+
+    pub fn gaps_keep(&mut self, jobs: Vec<(extras::Set, String, Vec<wmr_core::gaps::Season>)>) {
+        self.run(Lane::Rename, move |t| {
+            let (mut did, mut bad) = (Vec::new(), Vec::new());
+            for (s, key, all) in jobs {
+                match wmr_core::gaps::keep(&s, &key, &all) {
+                    Ok(_) => did.push(s.dir),
+                    Err(e) => bad.push(format!("{}: {e}", s.title)),
+                }
+            }
+            t.say(Msg::Tools(Box::new(Came::GapsKept(did, bad))));
+        });
+    }
+
     pub fn tools_list(&mut self, s: extras::Set) {
         self.run(Lane::Rename, move |t| {
             let r = extras::list(&s).map(drop);

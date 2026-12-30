@@ -10,6 +10,7 @@ pub mod estimate;
 pub mod extract;
 pub mod extras;
 pub mod folder;
+pub mod gaps;
 pub mod games;
 pub mod job;
 pub mod lang;

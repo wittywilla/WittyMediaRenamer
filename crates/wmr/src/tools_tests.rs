@@ -130,3 +130,41 @@ impl Good for Option<crate::guide::Report> {
         self.as_ref().is_some_and(|r| r.good && r.head.contains("sorted"))
     }
 }
+
+#[test]
+fn missing_episodes_are_listed_and_kept() {
+    let d = tempfile::tempdir().unwrap();
+    library(d.path());
+    let mut h = harness(vec2(1280.0, 800.0), false, vec![]);
+    app(&mut h).setup = None;
+    let a = app(&mut h);
+    (a.tab, a.tools.view) = (Tab::Tools, View::Missing);
+    a.tools_open(d.path().to_path_buf());
+    until(&mut h, "looked at", |a| a.settled() && a.tools.sets.is_some());
+    let a = app(&mut h);
+    let s = a.tools.sets.as_ref().unwrap()[0].clone();
+    let ep = |season, number, title: &str, aired: &str| Ep { id: format!("{season}-{number}"), season, number, title: title.into(), aired: aired.into(), ..Ep::default() };
+    let list = Order {
+        eps: vec![
+            ep(1, 1, "Fog", "2019-03-01"),
+            ep(1, 2, "Ropes", "2019-03-08"),
+            ep(1, 3, "Salt", "2019-03-15"),
+            ep(2, 1, "Ice", "2020-03-01"),
+            ep(2, 2, "Thaw", "2020-03-08"),
+            ep(3, 1, "Landfall", "2090-01-01"),
+            ep(0, 1, "The Winter Boat", "2019-12-24"),
+            ep(0, 2, "The Other Boat", "2020-12-24"),
+        ],
+        ..Order::default()
+    };
+    let have = wmr_core::gaps::have(&s);
+    let all = wmr_core::gaps::find(&s, &have, "tvmaze", &list, "2026-12-30");
+    a.tools_came(Came::Gaps(s.dir.clone(), Ok(vec![("tvmaze", all)])));
+    (0..3).for_each(|_| h.step());
+    let _ = h.get_by_label("4 episodes are missing.");
+    shot(&mut h, "tools-missing");
+    h.get_by_label("Save what's missing").click();
+    h.step();
+    until(&mut h, "saved", |a| a.settled() && a.tools.report.as_ref().is_some_and(|r| r.good));
+    assert_eq!(wmr_core::gaps::kept(&s.witty).unwrap().2, 4);
+}

@@ -79,6 +79,7 @@ An episode's own file beats the season's, which beats the show's. Season and sho
 | `trivia` | Facts. | kept |
 | `orders` | Orders to watch in. | kept |
 | `extras` | Trailers and extras beside the film. | kept |
+| `gaps` | What a person's copy of a show doesn't have, in the show's file. | kept |
 | `disc` | What is on the disc. | kept |
 | `image` | The picture. | kept |
 | `sound` | The sound. | kept |
@@ -492,6 +493,16 @@ The three are apart from each other. An entry can be a special, go with an episo
     "special": { "episode": 1, "from": "tvdb", "numbers": [ { "system": "tvdb", "episode": 1, "itemId": "9001" }, { "system": "tmdb", "episode": 3, "itemId": "77" } ] } }
 ]
 ```
+
+What isn't there is in `gaps`, in a show's file:
+
+| Field | What it is | Status |
+| --- | --- | --- |
+| `checked` (required) | When it was looked at. What a reader finds in the folder later goes before it. | kept |
+| `system` (required) | The service whose list it is, as in `ids`. | kept |
+| `seasons` (required) | Seasons with something missing: `season` (required), `listed` (how many had aired), `have` (0: the whole season is missing), `missing` (required). Season 0 is the specials. | kept |
+
+An entry in `missing` has `episode` (required), `title`, `aired` and `itemId`. Episodes that hadn't aired yet aren't missing, and aren't in it.
 
 What to watch before and after is in `related`:
 

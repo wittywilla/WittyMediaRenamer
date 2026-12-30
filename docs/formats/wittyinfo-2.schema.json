@@ -292,6 +292,11 @@
       },
       "description": "A tool's own data under its own name (`tool.key`). Kept, never used, left out of a copy to share.",
       "x-status": "kept"
+    },
+    "gaps": {
+      "$ref": "#/$defs/gaps",
+      "description": "What a person's copy of a show doesn't have, in the show's file.",
+      "x-status": "kept"
     }
   },
   "required": [
@@ -3573,6 +3578,110 @@
       },
       "required": [
         "system",
+        "episode"
+      ]
+    },
+    "gaps": {
+      "type": "object",
+      "description": "Episodes, specials and seasons that a service lists and the folder didn't have when it was looked at.",
+      "properties": {
+        "checked": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
+          "description": "When it was looked at. What a reader finds in the folder later goes before it.",
+          "x-status": "kept"
+        },
+        "system": {
+          "$ref": "#/$defs/word",
+          "description": "The service whose list it is, as in `ids`.",
+          "x-status": "kept"
+        },
+        "seasons": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "$ref": "#/$defs/seasonGap"
+          },
+          "description": "Seasons with something missing. Season 0 is the specials.",
+          "x-status": "kept"
+        }
+      },
+      "required": [
+        "checked",
+        "system",
+        "seasons"
+      ]
+    },
+    "seasonGap": {
+      "type": "object",
+      "description": "One season with something missing.",
+      "properties": {
+        "season": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9999,
+          "description": "The season.",
+          "x-status": "kept"
+        },
+        "listed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99999,
+          "description": "How many episodes had aired by then.",
+          "x-status": "kept"
+        },
+        "have": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99999,
+          "description": "How many of them were there. 0: the whole season is missing.",
+          "x-status": "kept"
+        },
+        "missing": {
+          "type": "array",
+          "maxItems": 5000,
+          "items": {
+            "$ref": "#/$defs/episodeGap"
+          },
+          "description": "The episodes that weren't there.",
+          "x-status": "kept"
+        }
+      },
+      "required": [
+        "season",
+        "missing"
+      ]
+    },
+    "episodeGap": {
+      "type": "object",
+      "description": "One episode that wasn't there.",
+      "properties": {
+        "episode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99999,
+          "description": "Its number.",
+          "x-status": "kept"
+        },
+        "title": {
+          "$ref": "#/$defs/text",
+          "description": "Its title.",
+          "x-status": "kept"
+        },
+        "aired": {
+          "$ref": "#/$defs/day",
+          "description": "When it aired.",
+          "x-status": "kept"
+        },
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Its id at the service.",
+          "x-status": "kept"
+        }
+      },
+      "required": [
         "episode"
       ]
     }

@@ -119,3 +119,48 @@ fn a_film_has_extras_and_no_specials() {
     assert_eq!(steps.len(), 1);
     assert!(steps[0].to.ends_with("Trailers/Rain (2001).mkv"));
 }
+
+#[test]
+fn what_is_missing_is_found_and_kept() {
+    use wmr_core::gaps;
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path().join("Harbor (2019)");
+    put(&d, &["Season 01/Harbor - S01E01-E02 - Fog.mkv", "Season 01/Harbor - S01E04.mkv", "Season 00/Harbor - S00E01 - The Winter Boat.mkv"]);
+    let mut s = find(&d).unwrap();
+    let ep = |season, number, aired: &str, title: &str| Ep { id: format!("{season}x{number}"), season, number, aired: aired.into(), title: title.into(), ..Ep::default() };
+    let list = Order {
+        eps: vec![
+            ep(1, 1, "2019-01-01", "Fog"),
+            ep(1, 2, "2019-01-08", "Ropes"),
+            ep(1, 3, "2019-01-15", "Salt"),
+            ep(1, 4, "2019-01-22", "Tide"),
+            ep(2, 1, "2020-01-01", "Ice"),
+            ep(2, 2, "2020-01-08", "Thaw"),
+            ep(3, 1, "2031-01-01", "Later"),
+            ep(3, 2, "", "Some day"),
+            // Another number here than the file has.
+            ep(0, 5, "2019-12-24", "The Winter Boat"),
+            ep(0, 6, "2020-12-24", "The Other Boat"),
+        ],
+        ..Order::default()
+    };
+    numbers_from(&mut s, "tvdb", &list);
+    let have = gaps::have(&s);
+    assert_eq!(have.iter().copied().collect::<Vec<_>>(), [(1, 1), (1, 2), (1, 4)]);
+    let all = gaps::find(&s, &have, "tvdb", &list, "2026-12-30");
+    let says: Vec<_> = all.iter().map(|x| (x.season, x.have, x.listed, x.missing.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), x.coming.len())).collect();
+    assert_eq!(says, [(1, 3, 4, vec!["Salt"], 0), (2, 0, 2, vec!["Ice", "Thaw"], 0), (3, 0, 0, vec![], 2), (0, 1, 2, vec!["The Other Boat"], 0)]);
+    assert!(all[1].whole() && !all[2].whole());
+    gaps::keep(&s, "tvdb", &all).unwrap();
+    let p = witty_format::Package::load(&std::fs::read(d.join("show.wittyinfo")).unwrap()).unwrap();
+    assert!(p.doc.report.problems.is_empty(), "{:?}", p.doc.report.problems);
+    let (_, system, n) = gaps::kept(&s.witty).unwrap();
+    assert_eq!((system.as_str(), n), ("tvdb", 4));
+    // The list of extras is written beside it, not over it.
+    list_again(&s);
+    assert!(gaps::kept(&s.witty).is_some());
+}
+
+fn list_again(s: &extras::Set) {
+    list(s).unwrap();
+}
