@@ -20,6 +20,9 @@ fn data() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         settings::use_data_dir(&std::env::temp_dir().join(format!("wmr-window-{}", std::process::id())));
+        // Nothing the window looks up by itself goes out to a real service.
+        #[cfg(debug_assertions)]
+        crate::results_tests::serve();
     });
 }
 
@@ -83,7 +86,7 @@ fn show() -> (Found, Vec<Order>) {
     let mut other = eps.clone();
     other.reverse();
     other.iter_mut().zip(1..).for_each(|(e, n)| e.number = n);
-    let found = Found { id: "7".into(), kind: Kind::Episode, title: "Harbour Lights".into(), year: Some(2019), score: 1.0, full: true, overview: "A made-up show.".into(), ..Found::default() };
+    let found = Found { id: "7".into(), kind: Kind::Episode, title: "Harbour Lights".into(), year: Some(2019), score: 1.0, full: true, seasons: Some(1), overview: "A made-up show.".into(), ..Found::default() };
     let o = |key: &str, label: &str, region: &str, eps| Order { key: key.into(), label: label.into(), region: region.into(), eps };
     (found, vec![o("aired", "As aired", "", eps), o("jp", "Broadcast", "JP", other)])
 }

@@ -135,6 +135,7 @@ impl App {
     fn details(&mut self, ui: &mut Ui) {
         ui.colored_label(colors(ui).dim, "Details");
         self.details_pick(ui, false);
+        self.details_ticks(ui);
     }
 
     fn details_pick(&mut self, ui: &mut Ui, short: bool) {
@@ -154,6 +155,9 @@ impl App {
         if was != self.st.metadata {
             self.changed();
         }
+    }
+
+    fn details_ticks(&mut self, ui: &mut Ui) {
         ui.add_enabled_ui(self.st.metadata != Mode::None, |ui| {
             if ui.checkbox(&mut self.st.artwork, "Pictures").on_hover_text("Posters and other pictures beside the files").changed() {
                 self.changed();
@@ -169,10 +173,10 @@ impl App {
 
     fn folder(&mut self, ui: &mut Ui, convert: bool) {
         ui.colored_label(colors(ui).dim, "Into");
-        self.folder_pick(ui, convert);
+        self.folder_pick(ui, convert, 22);
     }
 
-    fn folder_pick(&mut self, ui: &mut Ui, convert: bool) {
+    fn folder_pick(&mut self, ui: &mut Ui, convert: bool, most: usize) {
         let dir = if convert { &mut self.st.convert_output } else { &mut self.st.output };
         let label = if dir.trim().is_empty() {
             "The same folder".to_owned()
@@ -180,7 +184,7 @@ impl App {
             std::path::Path::new(dir.trim()).file_name().map_or_else(|| dir.clone(), |n| n.to_string_lossy().into_owned())
         };
         let mut hit = false;
-        let shown = if label.chars().count() > 22 { label.chars().take(21).chain(['…']).collect() } else { label };
+        let shown = if label.chars().count() > most { label.chars().take(most - 1).chain(['…']).collect() } else { label };
         let r = ui.menu_button(shown, |ui| {
             if ui.button("The same folder").clicked() {
                 dir.clear();
@@ -342,7 +346,9 @@ impl App {
             return;
         }
         // Under a name there is room only for what is chosen most: the rest is in the preferences.
-        let short = rest.width() < 860.0;
+        // A folder's own name takes more room than "The same folder".
+        let room = rest.width() - if self.st.output.trim().is_empty() { 0.0 } else { 70.0 };
+        let (short, tight, least) = (room < 1030.0, room < 835.0, room < 730.0);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing = vec2(10.0, 2.0);
             let part = |ui: &mut Ui, name: &str, add: &mut dyn FnMut(&mut Ui)| {
@@ -355,12 +361,28 @@ impl App {
                 });
             };
             part(ui, "Names for", &mut |ui| self.style_pick(ui));
-            part(ui, "Into", &mut |ui| self.folder_pick(ui, false));
+            part(ui, "Into", &mut |ui| self.folder_pick(ui, false, if least { 15 } else { 22 }));
             part(ui, "How", &mut |ui| self.action_pick(ui));
-            if rest.width() > 640.0 {
+            if !least {
                 part(ui, "Keep", &mut |ui| self.format_tick(ui));
             }
-            part(ui, "Details beside each file", &mut |ui| self.details_pick(ui, short));
+            part(ui, "Details beside each file", &mut |ui| {
+                self.details_pick(ui, short);
+                if tight {
+                    // Stays open while more than one is ticked.
+                    let m = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+                    let r = egui::containers::menu::MenuButton::new("More").config(m).ui(ui, |ui| {
+                        self.details_ticks(ui);
+                        if least {
+                            ui.separator();
+                            self.format_tick(ui);
+                        }
+                    });
+                    named(&r.0, "More to keep beside each file");
+                } else {
+                    self.details_ticks(ui);
+                }
+            });
         });
     }
 

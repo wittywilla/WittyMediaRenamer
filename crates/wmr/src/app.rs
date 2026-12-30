@@ -257,6 +257,7 @@ pub struct App {
     pub presets: Vec<Preset>,
     pub preset: usize,
     pub saving: crate::saves::Measuring,
+    pub results: crate::results::Results,
     /// The new file is looked at, not the old one.
     pub see_new: Option<Id>,
     pub into: (bool, bool),
@@ -333,6 +334,7 @@ impl App {
             presets: convert::presets(),
             preset: 0,
             saving: Default::default(),
+            results: Default::default(),
             see_new: None,
             into: (true, false),
             closing: false,
@@ -759,6 +761,7 @@ impl App {
     /// Everything that isn't drawing. Called before each picture.
     pub fn tick(&mut self, ctx: &egui::Context) {
         let begin = Instant::now();
+        self.results.turn(ctx);
         // A flood of news can't freeze the window.
         while begin.elapsed() < Duration::from_millis(10) {
             let Ok(m) = self.work.rx.try_recv() else { break };

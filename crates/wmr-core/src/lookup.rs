@@ -64,7 +64,14 @@ pub struct Found {
     pub countries: Vec<String>,
     pub content_rating: String,
     pub collection: String,
+    /// Who first showed it, for a show.
+    pub network: String,
+    /// Specials aren't counted.
+    pub seasons: Option<u32>,
+    pub episodes: Option<u32>,
     pub poster: String,
+    /// The poster as a small picture, for lists. Never written to a file.
+    pub thumb: String,
     pub backdrop: String,
     /// The title drawn as a logo.
     pub logo: String,
@@ -156,11 +163,16 @@ fn same_id(f: &mut Found, asked: &str) {
 }
 /// No show has more; a source that sends more is broken.
 const MOST_EPISODES: usize = 60_000;
+const MOST_SEASONS: u32 = 1000;
 pub(crate) fn arr(v: &Value) -> &[Value] {
     v.as_array().map_or(&[], Vec::as_slice)
 }
 fn names(v: &Value) -> Vec<String> {
     arr(v).iter().map(|x| if x.is_string() { s(x) } else { s(&x["name"]) }).filter(|n| !n.is_empty()).collect()
+}
+/// A count that can be shown: nothing where a service sent none, or nonsense.
+fn count(v: u32, most: u32) -> Option<u32> {
+    (1..=most).contains(&v).then_some(v)
 }
 fn year(d: &str) -> Option<i32> {
     d.get(..4)?.parse().ok().filter(|y| (1001..=9999).contains(y))
@@ -213,12 +225,14 @@ fn tvmaze_show(v: &Value) -> Found {
         overview: plain(&s(&v["summary"])),
         genres: names(&v["genres"]),
         poster: s(&v["image"]["original"]),
+        thumb: s(&v["image"]["medium"]),
         ..Found::default()
     };
     f.year = year(&f.released);
     odd(&mut f, v, &["id", "name", "premiered", "summary"]);
     let net = if v["network"].is_object() { &v["network"] } else { &v["webChannel"] };
-    f.studios.extend(Some(s(&net["name"])).filter(|n| !n.is_empty()));
+    f.network = s(&net["name"]);
+    f.studios.extend(Some(f.network.clone()).filter(|n| !n.is_empty()));
     f.countries.extend(Some(s(&net["country"]["name"])).filter(|n| !n.is_empty()));
     put(&mut f.ids, "tvmaze", f.id.clone());
     put(&mut f.ids, "imdb", s(&v["externals"]["imdb"]));
@@ -387,6 +401,10 @@ fn tmdb_found(v: &Value, tv: bool) -> Found {
         countries: names(&v["production_countries"]),
         collection: s(&v["belongs_to_collection"]["name"]),
         poster: img("poster_path", "w780"),
+        thumb: img("poster_path", "w185"),
+        network: s(&v["networks"][0]["name"]),
+        seasons: count(n(&v["number_of_seasons"]), MOST_SEASONS),
+        episodes: count(n(&v["number_of_episodes"]), MOST_EPISODES as u32),
         backdrop: img("backdrop_path", "w1280"),
         ..Found::default()
     };
@@ -579,6 +597,8 @@ fn tvdb_search(st: &Settings, info: &Info, q: &str, movie: bool) -> Result<Vec<F
                     .filter(|o| !o.is_empty())
                     .unwrap_or_else(|| s(&d["overview"])),
                 poster: tvdb_picture(&d["image_url"]),
+                thumb: Some(tvdb_picture(&d["thumbnail"])).filter(|t| !t.is_empty()).unwrap_or_else(|| tvdb_picture(&d["image_url"])),
+                network: s(&d["network"]),
                 studios: Some(s(&d["network"])).filter(|n| !n.is_empty()).into_iter().collect(),
                 ..Found::default()
             };
@@ -609,6 +629,15 @@ fn tvdb_picture(v: &Value) -> String {
     if p.starts_with("/banners/") { format!("https://artworks.thetvdb.com{p}") } else { p }
 }
 
+fn tvdb_counts(f: &mut Found, d: &Value) {
+    let real = |x: &&Value| x["type"]["type"] == "official" && count(n(&x["number"]), u32::MAX - 1).is_some();
+    let all = arr(&d["seasons"]).iter().filter(real).count();
+    f.seasons = u32::try_from(all).ok().and_then(|a| count(a, MOST_SEASONS));
+    if f.network.is_empty() {
+        f.network = s(&d["originalNetwork"]["name"]);
+    }
+}
+
 fn tvdb_details(st: &Settings, f: &mut Found) -> Result<(), String> {
     let what = if f.kind == Kind::Movie { "movies" } else { "series" };
     let v = tvdb(st, &format!("/{what}/{}/extended?meta=translations", enc(&f.id)))?;
@@ -618,6 +647,7 @@ fn tvdb_details(st: &Settings, f: &mut Found) -> Result<(), String> {
         f.odd.push(("The answer is about another title than was asked for".into(), got));
     }
     f.names = Arc::new(Names { companies: companies::of_tvdb(d), ..titles::of_tvdb(d) });
+    tvdb_counts(f, d);
     if f.studios.is_empty() {
         f.studios = f.names.companies.iter().filter(|c| c.role == "studio").map(|c| c.name.clone()).collect();
     }
@@ -721,6 +751,12 @@ fn wd_label(e: &Value) -> String {
     ["en", "mul"].iter().map(|l| s(&e["labels"][l]["value"])).find(|t| !t.is_empty()).unwrap_or_default()
 }
 
+/// A small copy of a picture there.
+fn commons(name: &str) -> Option<String> {
+    let fits = !name.is_empty() && name.len() < 250 && !name.contains(['/', '\\', '|', '#']);
+    fits.then(|| format!("https://commons.wikimedia.org/wiki/Special:FilePath/{}?width=250", enc(name)))
+}
+
 fn wikidata_search(info: &Info, q: &str) -> Result<Vec<Found>, String> {
     // Films, and the kinds of film Wikidata tells apart: animated, television, anime, short.
     let kinds = "haswbstatement:P31=Q11424|P31=Q202866|P31=Q506240|P31=Q20650540|P31=Q24862|P31=Q29168811";
@@ -755,6 +791,8 @@ fn wikidata_search(info: &Info, q: &str) -> Result<Vec<Found>, String> {
         if f.title.is_empty() {
             continue;
         }
+        // A few have a film poster of their own, mostly those that belong to everyone.
+        f.thumb = wd_claims(e, "P3383").find_map(|v| commons(&s(v))).unwrap_or_default();
         f.original_title = wd_claims(e, "P1476").map(|v| s(&v["text"])).next().unwrap_or_default();
         let years: Vec<i32> =
             wd_claims(e, "P577").filter_map(|v| year(s(&v["time"]).trim_start_matches('+'))).collect();
@@ -886,6 +924,7 @@ fn musicbrainz_search(info: &Info) -> Result<Vec<Found>, String> {
             .clamp(0.0, 1.0);
         if let Some(g) = f.ids.get("musicbrainz-release-group") {
             f.poster = format!("https://coverartarchive.org/release-group/{}/front-500", enc(g));
+            f.thumb = format!("https://coverartarchive.org/release-group/{}/front-250", enc(g));
         }
         out.push(f);
     }
@@ -905,6 +944,7 @@ fn youtube(info: &Info) -> Result<Vec<Found>, String> {
         title: s(&v["title"]),
         artist: s(&v["author_name"]),
         poster: s(&v["thumbnail_url"]),
+        thumb: s(&v["thumbnail_url"]),
         score: 1.0,
         full: true,
         ..Found::default()
@@ -1019,6 +1059,47 @@ pub fn elsewhere(st: &Settings, info: &Info, all: &[Found], f: &Found) -> Vec<Fo
         out.extend(wikidata_search(&asked, &f.title).unwrap_or_default());
     }
     out
+}
+
+/// Whether [`glance`] could tell more.
+pub fn has_glance(f: &Found) -> bool {
+    f.kind.is_series() && f.seasons.is_none() && matches!(f.source, Source::TvMaze | Source::Tmdb | Source::Tvdb)
+}
+
+/// What tells a show from another of the same name and isn't in the results of a search: how many seasons it has, and
+/// who showed it. One question at most, which `details` or `orders` asks again anyway for two of the three.
+pub fn glance(st: &Settings, f: &Found) -> Result<Found, String> {
+    let mut d = f.clone();
+    if !has_glance(f) {
+        return Ok(d);
+    }
+    let id = id_part(&f.id)?;
+    match f.source {
+        Source::TvMaze => {
+            let v = net::json(&format!("https://api.tvmaze.com/shows/{id}/seasons"), &[])?;
+            let all: Vec<&Value> = list_in(&v, "TVmaze")?.iter().filter(|x| n(&x["number"]) > 0).collect();
+            d.seasons = u32::try_from(all.len()).ok().and_then(|a| count(a, MOST_SEASONS));
+            // One season without a number, and the sum would be wrong.
+            let each: Option<Vec<u32>> = all.iter().map(|x| count(n(&x["episodeOrder"]), 10_000)).collect();
+            d.episodes = each.and_then(|e| count(e.iter().sum(), MOST_EPISODES as u32));
+        }
+        Source::Tmdb => {
+            let v = tmdb(st, &format!("/tv/{id}"), &format!("language={}", tmdb_lang(st)))?;
+            let g = tmdb_found(&v, true);
+            (d.seasons, d.episodes, d.network) = (g.seasons, g.episodes, g.network);
+            if d.genres.is_empty() {
+                d.genres = g.genres;
+            }
+        }
+        _ => {
+            let v = tvdb(st, &format!("/series/{id}/extended?meta=translations"))?;
+            tvdb_counts(&mut d, &v["data"]);
+            if d.genres.is_empty() {
+                d.genres = names(&v["data"]["genres"]);
+            }
+        }
+    }
+    Ok(d)
 }
 
 /// The rest of what a source knows about a title.
