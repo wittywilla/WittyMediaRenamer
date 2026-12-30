@@ -1102,6 +1102,10 @@ pub(crate) fn undo_open(b: &mut Batch, pacer: &Pacer) -> (Vec<(Step, String)>, O
             } else if b.action == Action::SymLink && !fs::symlink_metadata(&s.to).is_ok_and(|m| m.is_symlink())
                 || b.action == Action::Copy && !unchanged(&s.from, &s.to)
                 || !same(&s.from, &s.to)
+                || b.imported
+                    && b.action != Action::SymLink
+                    && !hard_linked(&s.from, &s.to)
+                    && !identical(&s.from, &s.to)
             {
                 Err("it was changed since, so it was kept".to_owned())
             } else {
@@ -1161,7 +1165,20 @@ fn unchanged(a: &Path, b: &Path) -> bool {
     witty_netfs::is_remote(a) || witty_netfs::is_remote(b) || of(a).is_some() && of(a) == of(b) || identical(a, b)
 }
 
-/// Whether two files hold the same, by size and by both ends.
+/// Whether two names on this computer are one file on the disk, so that nothing has to be read to compare them.
+fn hard_linked(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    if !witty_netfs::is_remote(a) && !witty_netfs::is_remote(b) {
+        use std::os::unix::fs::MetadataExt;
+        let of = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino(), m.nlink()));
+        return of(a).is_some_and(|m| m.2 > 1 && m.1 != 0) && of(a) == of(b);
+    }
+    let _ = (a, b);
+    false
+}
+
+/// Whether two files hold the same, by size and by both ends. Enough for what this program copied itself, as reading a
+/// large film from a server takes long. A stranger's record can name two files that were made to look the same this way.
 fn same(a: &Path, b: &Path) -> bool {
     let of = |p: &Path| fs::File::open(p).ok().and_then(|f| witty_format::fit::fingerprint(f).ok());
     let (x, y) = (of(a), of(b));
