@@ -128,10 +128,15 @@ impl App {
             Some(r) => Said { icon: if r.good { Icon::Check } else { Icon::Warn }, warn: !r.good, head: r.head.clone(), more: r.more.clone(), next: Next::Nothing, button: String::new() },
             None => self.guide_says(),
         };
-        let c = if said.warn { k.warn } else { k.accent };
+        // What was done is said louder than what could be done.
+        let (c, high, size) = match &report {
+            Some(r) if r.good => (k.good, 48.0, wmr_ui::theme::TITLE),
+            Some(_) => (k.warn, 48.0, wmr_ui::theme::TITLE),
+            None => (if said.warn { k.warn } else { k.accent }, 34.0, 13.0),
+        };
         Frame::new().fill(c.gamma_multiply(0.13)).inner_margin(Margin::symmetric(10, 5)).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.set_min_height(34.0);
+                ui.set_min_height(high);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if let Some(r) = &report {
                         if icon_button(ui, Icon::Cross, "Close this message").clicked() {
@@ -164,10 +169,10 @@ impl App {
                     }
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), egui::Sense::hover());
-                        icon(ui.painter(), r, said.icon, if said.warn { k.warn } else { k.accent_text });
+                        icon(ui.painter(), r, said.icon, if said.warn { k.warn } else if report.is_some() { k.good } else { k.accent_text });
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 1.0;
-                            cut(ui, RichText::new(&said.head).font(bold(13.0)).color(k.text)).on_hover_text(&said.head);
+                            cut(ui, RichText::new(&said.head).font(bold(size)).color(k.text)).on_hover_text(&said.head);
                             cut(ui, RichText::new(&said.more).size(12.0).color(k.dim)).on_hover_text(&said.more);
                         });
                     });
@@ -207,7 +212,7 @@ impl App {
     pub fn will_save(&self) -> String {
         let mode = self.st.metadata;
         match self.tab {
-            Tab::Subtitles => format!("Subtitles are saved {}. Your videos aren't changed.{}", Kept::with(mode).label(), if mode == Mode::Witty { " Only WittyMediaServer reads them there: for other players choose “Both”." } else { "" }),
+            Tab::Subtitles => format!("Subtitles are saved {}. Your videos aren't changed.{}", Kept::with(mode).label(), if mode == Mode::Witty { " Only WittyMediaServer reads them there: for other players choose “Both of these”." } else { "" }),
             Tab::Chapters => match self.into {
                 (true, false) => "Chapters are saved inside the .wittyinfo file. Your videos aren't changed.".into(),
                 (false, true) => "Your videos are replaced by new copies with the chapters inside. This can't be undone.".into(),
@@ -222,18 +227,27 @@ impl App {
                     Action::Info => "No file is renamed",
                     _ => "Each file gets a link with its new name",
                 };
-                let mut inside = vec!["info".to_owned()];
+                let mut inside = Vec::new();
+                if self.st.story {
+                    inside.push("info".to_owned());
+                }
                 if self.st.artwork {
                     inside.push("posters".into());
                 }
                 let both = mode == Mode::Both;
                 let witty = format!("one .wittyinfo file with {}{} inside", inside.join(", "), if self.st.logos { ", logos" } else { "" });
+                let mode = if inside.is_empty() { Mode::None } else { mode };
                 let loose = format!("separate files for {}", inside.join(" and "));
-                match mode {
+                let names = match mode {
                     Mode::None => format!("{name}. No info is saved."),
                     Mode::Witty => format!("{name}, and {witty}."),
                     Mode::Standard => format!("{name}, and {loose} beside it."),
                     Mode::Both => format!("{name}, {witty}{} {loose}.", if both { ", and" } else { "" }),
+                };
+                // The rest of the run, once the names are done.
+                match self.extras_said() {
+                    more if more.is_empty() || self.action == Action::Info => names,
+                    more => format!("{names} Then {more} are looked for and saved."),
                 }
             }
         }

@@ -232,28 +232,28 @@ fn the_panel_stays_as_wide() {
     }
 }
 
-/// Nothing at the foot of By title goes under the main button, whatever the width.
+/// Nothing at the foot goes under the main button, whatever the width.
 #[test]
-fn the_foot_of_by_title_fits() {
-    for w in [900.0, 1000.0, 1100.0, 1200.0, 1280.0, 1400.0, 1500.0, 1700.0] {
-        for folder in ["", "/Volumes/Archive/A long name for a folder"] {
-            let (_d, mut h) = open(vec2(w, 700.0), false, Some(Layout::Covers));
-            app(&mut h).st.output = folder.into();
+fn the_foot_fits() {
+    for w in [900.0, 1000.0, 1100.0, 1280.0, 1700.0] {
+        for l in Layout::ALL {
+            let (_d, mut h) = open(vec2(w, 700.0), false, Some(l));
+            app(&mut h).st.output = "/Volumes/Archive/A long name for a folder".into();
             app(&mut h).guesses_too = true;
             (0..4).for_each(|_| h.step());
             let end = h.get_by_label("Rename 4 files").rect().left();
-            let last = h.query_by_label("Logos and other names").unwrap_or_else(|| h.get_by_label("More to save")).rect();
-            assert!(last.right() <= end, "{w} {folder}: {last:?} and the button at {end}");
+            for n in ["More…", "Format…"] {
+                assert!(h.get_by_label(n).rect().right() <= end, "{w} {l:?}: {n}");
+            }
         }
     }
     let (_d, mut h) = open(vec2(900.0, 560.0), false, Some(Layout::Covers));
-    h.get_by_label("More to save").click();
+    h.get_by_label("More…").click();
     h.step();
     h.step();
     h.get_by_label("Video format").click();
     h.step();
     h.step();
-    shot(&mut h, "c-foot-more");
     // It stays open for the next one.
     h.get_by_label("Pictures");
     assert!(app(&mut h).st.keep_format);

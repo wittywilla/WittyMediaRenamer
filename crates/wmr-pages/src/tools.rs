@@ -31,6 +31,26 @@ fn programs(ui: &mut Ui, cx: &mut Cx<'_>) {
         "HandBrake",
         "Converts with HandBrake's presets. Needs its command-line program, HandBrakeCLI.",
     );
+    let k = colors(ui);
+    spot(ui, "VLC", |ui| {
+        card(ui, |ui| {
+            let there = cx.held.tools.get("VLC");
+            ui.horizontal(|ui| {
+                strong(ui, "VLC");
+                match there {
+                    None => tag(ui, "Looking…", k.faint),
+                    Some(None) => tag(ui, "Not found", k.bad),
+                    Some(Some(t)) if t.bundled => tag(ui, "Included", k.good),
+                    Some(Some(_)) => tag(ui, "Installed", k.good),
+                };
+            });
+            note(ui, "Plays videos inside this window, with their subtitles.");
+            if let Some(None) = there {
+                note(ui, "Install VLC the usual way from its own site, then start this app again. On Linux, take it from your system's software store.");
+                ui.hyperlink_to("Get VLC from videolan.org", "https://www.videolan.org/vlc/");
+            }
+        });
+    });
     if ui.button("Look again").clicked() {
         cx.asks.push(Ask::CheckTools);
     }

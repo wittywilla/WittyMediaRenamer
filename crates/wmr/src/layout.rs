@@ -187,6 +187,13 @@ impl App {
             self.pick(0, false, false);
             self.groups.on_title = self.cursor;
         }
+        if self.starts() {
+            // The same in every layout.
+            let k = colors(ui);
+            Panel::top("top").frame(bar(&k, 10, 4)).resizable(false).show(ui, |ui| self.top(ui)).mark("pages");
+            CentralPanel::no_frame().show(ui, |ui| self.start_page(ui)).mark("tools");
+            return;
+        }
         match self.laid {
             Arrange::Covers => self.covers(ui),
             Arrange::Compact => self.compact(ui),
@@ -210,7 +217,7 @@ impl App {
         CentralPanel::no_frame().show(ui, |ui| {
             let k = colors(ui);
             ui.painter().rect_filled(ui.max_rect(), 0.0, k.bg);
-            if self.rows.is_empty() { self.empty(ui) } else { self.table(ui) }
+            self.table(ui);
         }).mark("list");
     }
 
@@ -270,10 +277,6 @@ impl App {
                 return;
             }
             _ => {}
-        }
-        if self.rows.is_empty() {
-            CentralPanel::no_frame().frame(block(&k, Margin::same(8), main)).show(ui, |ui| self.empty(ui));
-            return;
         }
         Panel::top("guide").frame(block(&k, Margin::same(0), m(3, 6, 6, 0))).resizable(false).show_separator_line(false).show(ui, |ui| self.guide(ui)).mark("guide");
         Panel::bottom("job").frame(foot(&k)).resizable(false).show_separator_line(false).show(ui, |ui| self.job_bar(ui)).mark("do");

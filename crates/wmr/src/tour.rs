@@ -21,12 +21,10 @@ const fn s(at: &'static [&'static str], head: &'static str, text: &'static str) 
 }
 
 const RENAME: &[Step] = &[
-    s(&["tools", "pages"], "Add your files", "Drop files or folders anywhere on the window, or use Add files and Add folder. Nothing on your disk changes yet."),
-    s(&["guide"], "What to do next", "This line always says where you are and what comes next. Its button does that step for you, such as searching online for the right titles."),
-    s(&["list"], "Old name, new name", "Each file is shown with the name it will get. A yellow mark means: look at this one, it may be wrong. Take away the tick to leave a file alone."),
-    s(&["details"], "Is it the right one?", "Select a file to see its picture and what it was matched with. Play it here if you aren't sure, or search for another title."),
-    s(&["do"], "Choose, then rename", "Pick how names are written and which media server the info is saved for. “What will be saved” lists every file that will be made. Then press Rename."),
-    s(&["pages"], "Changed your mind?", "Press Undo after renaming, or open History at any time. Every old name is kept there."),
+    s(&["guide"], "What to do next", "This line says what was found and if anything needs you. When there is something to press, the button is at its end."),
+    s(&["list"], "Old name, new name", "What is struck through goes away, what is coloured is new. A mark in yellow means the app needs you to choose. Untick a file to skip it."),
+    s(&["do"], "One button for all of it", "The sentence says what will happen, and every part of it can be changed. Tick “Subtitles too” to get them in the same go. Files that are only guessed stay as they are until you say so."),
+    s(&["pages"], "You can always undo", "Press Undo when it is done, or open History later. Every old name is kept."),
 ];
 
 const SUBTITLES: &[Step] = &[
@@ -52,7 +50,7 @@ const CONVERT: &[Step] = &[
 
 const HISTORY: &[Step] = &[
     s(&["past"], "Everything that was renamed", "The newest is at the top. Files that were renamed together belong together."),
-    s(&["past-top"], "Put names back", "Select a line and press Put back. All files renamed with it get their old names again."),
+    s(&["past-top"], "Get old names back", "Select a line and press Undo. All files renamed with it get their old names again."),
 ];
 
 const AUTO: &[Step] = &[
@@ -293,8 +291,8 @@ impl App {
                 }
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    skip = ui.button("Skip").on_hover_text("Ends this tutorial (Esc)").clicked();
-                    off = ui.button("Skip all").on_hover_text("No tutorials on other pages either").clicked();
+                    skip = ui.button("End").on_hover_text("Ends this tutorial (Esc)").clicked();
+                    off = ui.button("No more tutorials").on_hover_text("The ? at the top starts one whenever you like").clicked();
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let last = n + 1 == all.len();
                         if primary(ui, if last { "Got it" } else { "Next" }, true).clicked() {
@@ -327,14 +325,13 @@ impl App {
         let (mut yes, mut no, mut never) = (false, false, false);
         Area::new(Id::unique("tour-offer")).order(Order::Tooltip).anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -96.0)).show(ctx, |ui| {
             let k = colors(ui);
-            Frame::popup(ui.style()).stroke(Stroke::new(1.0, k.accent)).inner_margin(10).show(ui, |ui| {
+            Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(10, 5)).show(ui, |ui| {
                 ui.interact(ui.max_rect(), Id::unique("tour-offer-in"), Sense::hover());
-                ui.label(RichText::new(format!("New here? See how “{}” works", label(key))).font(bold(13.5)));
-                note(ui, &format!("{} short steps. You can stop at any of them.", steps(key).len()));
                 ui.horizontal(|ui| {
-                    yes = primary(ui, "Show me", true).clicked();
-                    no = ui.add(egui::Button::new("No, thanks").min_size(vec2(0.0, 26.0))).clicked();
-                    never = ui.add(egui::Button::new("Don't offer tutorials").min_size(vec2(0.0, 26.0))).clicked();
+                    ui.label(format!("New here? “{}” in {} short steps", label(key), steps(key).len()));
+                    yes = ui.button("Show me").clicked();
+                    no = ui.button("No, thanks").clicked();
+                    never = ui.button("Don't offer tutorials").clicked();
                 });
             });
         });

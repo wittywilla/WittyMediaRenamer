@@ -32,7 +32,7 @@ pub fn harness(size: Vec2, light: bool, open: Vec<PathBuf>) -> H {
     data();
     // `WMR_LAYOUT=wide` or `titles`: every test of the window in that layout.
     let layout = std::env::var("WMR_LAYOUT").map_or_else(|_| Default::default(), |l| serde_json::from_value(l.into()).expect("a layout"));
-    let st = Settings { metadata: Mode::None, light, layout, set_up: !open.is_empty(), tutorials: false, search_added: false, ..Settings::default() };
+    let st = Settings { metadata: Mode::None, light, layout, set_up: !open.is_empty(), tutorials: false, search_added: false, also_subtitles: false, ..Settings::default() };
     let mut h = Harness::builder().with_size(size).with_max_steps(8).build_ui_state(
         move |ui, app: &mut Option<App>| {
             let ctx = ui.ctx().clone();

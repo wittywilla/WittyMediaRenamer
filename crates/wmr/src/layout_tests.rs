@@ -84,8 +84,12 @@ fn the_same_work_in_each() {
         key(&mut h, Modifiers::NONE, Key::Escape);
         h.ctx.memory_mut(|m| m.stop_text_input());
         // The video format stays when it is asked to.
+        h.get_by_label("More…").click();
+        h.step();
+        h.step();
         h.get_by_label("Video format").click();
         h.step();
+        key(&mut h, Modifiers::NONE, Key::Escape);
         until(&mut h, "the format in the names", |a| a.settled() && a.rows.iter().any(|r| r.shown.ends_with("- x264.mkv")));
         let n = app(&mut h).counts.ready;
         h.get_by_label(&format!("Rename {n} files")).click();

@@ -388,7 +388,7 @@ pub fn run(
                     orders: os,
                 },
                 what.metadata,
-                st.artwork,
+                st.want(),
                 st.keep_name.then(|| it.name()).as_deref(),
             );
             written.extend(w.made.iter().map(|m| m.path.clone()));

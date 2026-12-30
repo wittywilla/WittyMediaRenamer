@@ -103,6 +103,8 @@ pub struct Settings {
     pub keep_name: bool,
     pub metadata: Mode,
     pub artwork: bool,
+    /// The story, the people and the like are saved. Off: only names, and the pictures if those are wanted.
+    pub story: bool,
     /// Look for the logos of titles, networks, studios and labels, and keep them in the witty files.
     pub logos: bool,
     pub title_style: TitleStyle,
@@ -180,6 +182,7 @@ impl Default for Settings {
             keep_name: true,
             metadata: Mode::Witty,
             artwork: true,
+            story: true,
             logos: true,
             title_style: TitleStyle::English,
             other_titles: Default::default(),
@@ -206,7 +209,7 @@ impl Default for Settings {
             pace: Default::default(),
             paces: BTreeMap::new(),
             search_added: true,
-            also_subtitles: false,
+            also_subtitles: true,
             also_chapters: false,
             tutorials: true,
             tutorials_wanted: Default::default(),
@@ -411,6 +414,11 @@ impl Settings {
         s.old_patterns();
         s.use_tools();
         s
+    }
+
+    /// What of the things found is saved.
+    pub fn want(&self) -> crate::metadata::Want {
+        crate::metadata::Want { info: self.story, pictures: self.artwork }
     }
 
     /// Whether the files get all that the services know.

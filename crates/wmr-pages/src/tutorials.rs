@@ -18,7 +18,7 @@ pub const ALL: [(&str, &str, &str); 12] = [
     ("auto", "Automatic", "Folders whose new files are converted by themselves"),
     ("files", "Library tools: files around videos", "Pack loose files into one, or take them out"),
     ("extras", "Library tools: specials, extras and trailers", "Say what they are, number them, and find their subtitles"),
-    ("missing", "Library tools: what's missing", "Episodes, specials and seasons you don't have"),
+    ("missing", "Library tools: missing episodes", "Episodes, specials and seasons you don't have"),
     ("prefs", "Preferences", "Where everything can be set, and how to find it"),
     ("network", "Network servers", "Files on a NAS or another computer"),
     ("names", "Names", "What each service calls a title, and in other languages"),
@@ -32,7 +32,7 @@ pub fn choose(ui: &mut Ui, st: &mut Settings) {
         if ui.button("All of them").clicked() {
             st.tutorials_wanted = ALL.iter().map(|t| t.0.to_owned()).collect();
         }
-        if ui.button("Skip all").clicked() {
+        if ui.button("None").clicked() {
             st.tutorials_wanted.clear();
         }
     });
