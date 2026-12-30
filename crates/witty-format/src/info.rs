@@ -383,6 +383,12 @@ pub struct Subtitle {
     pub kind: String,
     /// Seconds to show it later.
     pub offset: f64,
+    /// What its times are multiplied by first.
+    pub rate: f64,
+    /// Shown first among those of its language.
+    pub default: bool,
+    /// How it looks: a style's id.
+    pub style: Option<String>,
 }
 
 /// The subtitles.
@@ -399,6 +405,9 @@ pub fn subtitles(doc: &Document) -> Vec<Subtitle> {
                 label: text(o, "label"),
                 kind: text(o, "kind").unwrap_or_else(|| "full".to_owned()),
                 offset: number(o, "offset").unwrap_or(0.0),
+                rate: number(o, "rate").unwrap_or(1.0),
+                default: o.get("default").and_then(Value::as_bool).unwrap_or(false),
+                style: text(o, "style"),
             })
         })
         .collect()

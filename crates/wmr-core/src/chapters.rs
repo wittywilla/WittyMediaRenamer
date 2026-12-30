@@ -723,7 +723,7 @@ pub fn merge(sets: &[Set]) -> Vec<(usize, Mark)> {
 /// `replace`.
 pub fn save_witty(video: &Path, sets: &[Set], replace: bool) -> Result<PathBuf, String> {
     let path = video.with_extension("wittyinfo");
-    let mut p = match crate::metadata::read_there(&path, witty_format::limits::MAX_FILE) {
+    let mut p = match crate::metadata::read_witty(&path) {
         Ok(b) => Package::load(&b).map_err(|e| format!("{} was left alone: {e}", path.display()))?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Package::new(&WITTYINFO),
         Err(e) => return Err(e.to_string()),

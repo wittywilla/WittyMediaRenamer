@@ -5,11 +5,11 @@
 
 const MB: u64 = 1 << 20;
 
-/// The whole file, `saves/` not counted.
+/// The whole file, `saves/` and `subtitles/` not counted.
 pub const MAX_FILE: u64 = 64 * MB;
-/// All members together, unpacked.
+/// All members together, unpacked, `subtitles/` not counted.
 pub const MAX_UNPACKED: u64 = 128 * MB;
-/// Members of the archive.
+/// Members of the archive, `subtitles/` not counted.
 pub const MAX_MEMBERS: usize = 512;
 /// `manifest.json`, and a bare manifest.
 pub const MAX_MANIFEST: u64 = 2 * MB;
@@ -25,8 +25,10 @@ pub const MAX_CLIP: u64 = 16 * MB;
 pub const MAX_CLIP_SECONDS: u32 = 20;
 /// A clip's width and height.
 pub const MAX_CLIP_SIDE: u32 = 1920;
-/// One member in `subtitles/`.
-pub const MAX_SUBTITLE: u64 = 4 * MB;
+/// The most a ZIP file without ZIP64 can be. Subtitles have no other limit: they are text, and small beside a film.
+pub const MAX_ARCHIVE: u64 = u32::MAX as u64 - 1;
+/// The archive's list at its end.
+pub const MAX_LIST: u64 = 16 * MB;
 /// One member in `data/`.
 pub const MAX_DATA: u64 = 8 * MB;
 /// One member in `fingerprints/`.

@@ -264,13 +264,13 @@ From a clip they take everything that is not the moving picture: names, places a
 
 | Limit | Value |
 | --- | --- |
-| The whole file | 64 MB |
-| Unpacked in all | 128 MB |
-| Members | 512 |
+| The whole file | 64 MB, `subtitles/` not counted |
+| Unpacked in all | 128 MB, `subtitles/` not counted |
+| Members | 512, `subtitles/` not counted |
 | `manifest.json` | 2 MB; bare JSON the same |
 | One member in `images/` | 16 MB, 8192 pixels a side, 40 million pixels |
 | One member in `clips/` | 16 MB, 20 seconds, 1920 pixels a side, no sound track |
-| One member in `subtitles/` | 4 MB |
+| `subtitles/` | no limit but that of a ZIP file without ZIP64: under 4 GB and 65 535 members in all |
 | One member in `data/` | 8 MB |
 | One member in `fingerprints/` | 1 MB |
 | `signature.json` | 64 KB |

@@ -23,6 +23,7 @@ pub mod probe;
 pub mod record;
 pub mod rename;
 pub mod settings;
+pub mod submatch;
 pub mod subs;
 pub mod template;
 pub mod text;

@@ -122,6 +122,8 @@ cargo test --workspace
 
 For a whole portable folder, with Python 3.9 or newer, see [docs/packaging.md](docs/packaging.md) in the source code.
 
+What is wanted but not built yet is in [docs/future-plans.md](docs/future-plans.md).
+
 ## What isn't finished
 
 - **The window** works, in three layouts to choose from, and still changes.

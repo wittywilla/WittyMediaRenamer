@@ -12,11 +12,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use witty_format::{Format, Package, WITTYAUDIO, WITTYINFO, WITTYPLAY};
 
+use crate::companies;
 use crate::lookup::{ABSOLUTE, AIRED, Ep, Found, Order};
 use crate::model::{Info, Kind};
 use crate::rename::Made;
 use crate::rename::write_detail as write_whole;
-use crate::companies;
 use crate::titles::{self, Names, Title};
 
 const PROGRAM: &str = "WittyMediaRenamer";
@@ -124,8 +124,16 @@ pub(crate) fn read_there(path: &Path, most: u64) -> std::io::Result<Vec<u8>> {
     disk::read(path)
 }
 
+/// Reads a Witty file. With many subtitles it may be large, so what a large one holds is looked at before it is read.
+pub(crate) fn read_witty(path: &Path) -> std::io::Result<Vec<u8>> {
+    if disk::metadata(path)?.len() > witty_format::limits::MAX_FILE {
+        witty_format::archive::Archive::open(disk::File::open(path)?).map_err(std::io::Error::other)?;
+    }
+    disk::read(path)
+}
+
 pub(crate) fn open(path: &Path, format: &'static Format) -> Result<(Package, bool), String> {
-    match read_there(path, witty_format::limits::MAX_FILE + witty_format::limits::MAX_SAVES) {
+    match read_witty(path) {
         Ok(b) => {
             let p = Package::load(&b).map_err(|e| format!("{} was left alone: {e}", path.display()))?;
             // Ours to correct only while no one else worked on it.
@@ -298,7 +306,9 @@ pub const FILE_KEY: &str = "wittymediarenamer.file";
 
 /// Keeps the old name. One that is there already is older still, and stays.
 fn called(m: &mut Map<String, Value>, file: &Path, was: Option<&str>) {
-    let Some(was) = was.filter(|w| !w.is_empty() && file.file_name().is_none_or(|n| n.to_string_lossy() != *w)) else { return };
+    let Some(was) = was.filter(|w| !w.is_empty() && file.file_name().is_none_or(|n| n.to_string_lossy() != *w)) else {
+        return;
+    };
     let Some(all) = m.entry("extensions").or_insert_with(|| json!({})).as_object_mut() else { return };
     let Some(own) = all.entry(FILE_KEY).or_insert_with(|| json!({})).as_object_mut() else { return };
     if !own.contains_key("originalName") {
@@ -334,15 +344,18 @@ pub fn names_there(file: &Path, info: &Info) -> (Option<Names>, Option<Names>) {
 }
 
 fn package(p: &Path) -> Option<Package> {
-    Package::load(&read_there(p, witty_format::limits::MAX_FILE).ok()?).ok()
+    Package::load(&read_witty(p).ok()?).ok()
 }
 
 fn own_file(file: &Path, info: &Info) -> PathBuf {
-    with_ext(file, match info.kind {
-        Kind::Music | Kind::Audiobook => ".wittyaudio",
-        Kind::Game => ".wittyplay",
-        _ => ".wittyinfo",
-    })
+    with_ext(
+        file,
+        match info.kind {
+            Kind::Music | Kind::Audiobook => ".wittyaudio",
+            Kind::Game => ".wittyplay",
+            _ => ".wittyinfo",
+        },
+    )
 }
 
 /// The witty file that keeps the logos of a media file: the show's, when it has one.
@@ -919,7 +932,11 @@ pub fn write(file: &Path, a: &About<'_>, mode: Mode, artwork: bool) -> Written {
 pub fn write_with(file: &Path, a: &About<'_>, mode: Mode, artwork: bool, was: Option<&str>) -> Written {
     let mut out = Written::default();
     // A person's own studios come before what was found.
-    let mine = a.found.zip(a.names).filter(|(_, n)| n.own_companies).map(|(f, n)| Found { studios: companies::studios(&n.companies), ..f.clone() });
+    let mine = a
+        .found
+        .zip(a.names)
+        .filter(|(_, n)| n.own_companies)
+        .map(|(f, n)| Found { studios: companies::studios(&n.companies), ..f.clone() });
     let a = &About { found: mine.as_ref().or(a.found), ..*a };
     if mode.witty() {
         let done = match a.info.kind {

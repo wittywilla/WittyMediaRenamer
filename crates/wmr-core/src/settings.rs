@@ -115,6 +115,10 @@ pub struct Settings {
     /// Two-letter codes.
     pub subtitle_languages: Vec<String>,
     pub hearing_impaired: bool,
+    /// The types wanted in each of these languages.
+    pub subtitle_types: Vec<crate::submatch::Type>,
+    /// How the text of saved subtitles looks; none for as the player likes.
+    pub subtitle_look: Option<crate::submatch::Look>,
     /// Where renamed files go; empty for where they are.
     pub output: String,
     pub convert_output: String,
@@ -169,6 +173,8 @@ impl Default for Settings {
             title_languages: Vec::new(),
             subtitle_languages: vec!["en".into()],
             hearing_impaired: false,
+            subtitle_types: Vec::new(),
+            subtitle_look: None,
             output: String::new(),
             convert_output: String::new(),
             ffmpeg: String::new(),
@@ -349,6 +355,15 @@ fn write_file(path: &Path, data: &[u8], private: bool, sure: bool) -> std::io::R
 }
 
 impl Settings {
+    /// Every subtitle each video should have.
+    pub fn subtitle_wants(&self) -> Vec<crate::submatch::Want> {
+        use crate::submatch::Type;
+        // Before types could be chosen there was one tick for those with sounds.
+        let old = [if self.hearing_impaired { Type::Sdh } else { Type::Full }];
+        let types = if self.subtitle_types.is_empty() { &old[..] } else { &self.subtitle_types };
+        crate::submatch::wants(&self.subtitle_languages, types)
+    }
+
     pub fn load() -> Settings {
         let path = data_dir().join("settings.json");
         let mut s: Settings = match std::fs::read(&path) {

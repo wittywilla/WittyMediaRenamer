@@ -1,7 +1,7 @@
 //! Subtitles go into the `.wittyinfo`, so that few other files lie beside a video.
 use wmr_core::metadata::{self, About, Mode};
 use wmr_core::model::{Info, Kind};
-use wmr_core::subs::{Kept, Sub, have, keep};
+use wmr_core::subs::{self, Kept, Sub, have, keep};
 
 const SRT: &[u8] = b"1\n00:00:01,000 --> 00:00:02,000\nHello\n";
 
@@ -50,4 +50,46 @@ fn inside_or_beside_as_chosen() {
     assert_eq!(keep(&video, &sub("it", "sub"), b"{1}{50}Ciao\n{60}{90}Rain\n", Mode::Witty), Ok(Kept::Beside));
     assert_eq!(there().len(), 5);
     assert_eq!(have(&video), ["de", "en", "es", "fr", "it"]);
+}
+
+#[test]
+fn many_of_each_language_with_what_a_person_set() {
+    use wmr_core::submatch::{Look, Place, Timing, Type, adjust, has, saved};
+    let t = tempfile::tempdir().unwrap();
+    let video = t.path().join("Rain (2001).mkv");
+    std::fs::write(&video, vec![7; 200_000]).unwrap();
+    let look = Look { size: 1.4, colour: [255, 230, 0], ..Look::default() };
+    let set =
+        subs::Set { timing: Timing { offset: 2.5, rate: 1.0 }, default: true, look: Some(look.clone()), another: true };
+    let keep = |l: &str, d: &[u8], m| subs::keep_as(&video, &sub(l, "srt"), d, m, &set);
+    keep("en", SRT, Mode::Witty).unwrap();
+    // The same words twice are refused, other words are a second one.
+    assert!(keep("en", SRT, Mode::Witty).is_err());
+    keep("en", b"1\n00:00:01,000 --> 00:00:02,000\nAnother\n", Mode::Witty).unwrap();
+    keep("ja", SRT, Mode::Witty).unwrap();
+    let all = saved(&video);
+    assert_eq!(
+        all.iter().map(|s| s.file.as_str()).collect::<Vec<_>>(),
+        ["subtitles/en.srt", "subtitles/en.2.srt", "subtitles/ja.srt"]
+    );
+    assert!(
+        all.iter()
+            .all(|s| s.timing.offset == 2.5 && s.default && s.kind == Type::Full && s.look.as_ref() == Some(&look))
+    );
+
+    // Changed later, and back to nothing. The text itself never changes.
+    adjust(&video, "subtitles/en.srt", Timing { offset: -0.75, rate: 1.001 }, false, None).unwrap();
+    let one = saved(&video).remove(0);
+    assert_eq!((one.timing, one.default, one.look), (Timing { offset: -0.75, rate: 1.001 }, false, None));
+    assert_eq!(wmr_core::submatch::read_saved(&video, "subtitles/en.srt").unwrap().as_bytes(), SRT);
+    assert!(adjust(&video, "subtitles/xx.srt", Timing::default(), false, None).is_err());
+
+    // Beside the video the times themselves have to move.
+    keep("de", SRT, Mode::Standard).unwrap();
+    assert!(
+        std::fs::read_to_string(t.path().join("Rain (2001).de.srt")).unwrap().contains("00:00:03,500 --> 00:00:04,500")
+    );
+    let h = has(&video);
+    assert_eq!(h.len(), 4);
+    assert_eq!((h[3].want.language.as_str(), h[3].place), ("de", Place::Beside));
 }

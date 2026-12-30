@@ -287,11 +287,15 @@ A **safety mark** is about harm. It is not hidden behind the filters' settings.
 | `kind` | What it is for. Default `full`. Known: `full`, `forced`, `sdh`, `easy-read`, `signs`, `commentary`, `karaoke`. | used |
 | `style` | A style in `access.subtitleStyles`. | kept |
 | `cut` | The cut it is timed for. | used |
-| `offset` | Seconds to show it later. | kept |
+| `offset` | Seconds to show it later, or earlier when below zero. −600 to 600. | kept |
+| `rate` | What its times are multiplied by, before `offset`. For a subtitle made for another frame rate. Default 1. | kept |
+| `default` | The one to show first among those of its language. | kept |
 | `source` | A source. | kept |
 | `license` | Its licence. | kept |
 
-A file in the item's own `.wittyinfo` (`file`, timed for the cut that plays) is offered while playing, with its `language`, `label` and `kind` (`forced`, `sdh` and `commentary` mark the track). `offset` is not applied yet.
+A file in the item's own `.wittyinfo` (`file`, timed for the cut that plays) is offered while playing, with its `language`, `label` and `kind` (`forced`, `sdh` and `commentary` mark the track). `offset`, `rate`, `default` and `style` are not applied yet.
+
+**As many as there are.** One item can hold up to 5000 subtitle files, several of one language too, and they count toward no limit of size or number ([container, part 5](container-2.md#5-reading-a-strangers-file)). A line is shown at `time × rate + offset`. The file itself is never rewritten for it, so the change can always be taken back.
 
 ### Styles
 
@@ -305,6 +309,14 @@ A file in the item's own `.wittyinfo` (`file`, timed for the cut that plays) is 
 | `backgroundOpacity` | How solid the box is. | kept |
 | `outline` | An outline. | kept |
 | `place` | Where. Known: `bottom`, `top`. | kept |
+| `font` | A family of letters, never the name of a font file. Known: `sans`, `serif`, `mono`, `rounded`, `casual`. | kept |
+| `bold`, `italic` | Bold or slanted letters. | kept |
+| `opacity` | How solid the letters are. | kept |
+| `outlineColour`, `outlineWidth` | The outline, and how thick it is against the height of the letters. | kept |
+| `shadow` | A shadow. | kept |
+| `align` | Where in the line. Known: `left`, `centre`, `right`. | kept |
+| `height` | How far up the picture: 0 at the bottom, 1 at the top. Wins over `place`. | kept |
+| `spacing` | The distance between lines, against the usual. | kept |
 
 ### Timed texts
 

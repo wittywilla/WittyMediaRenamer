@@ -109,6 +109,43 @@ fn archives_that_are_refused() {
     assert!(refused(b"PK").contains("can't be read"));
 }
 
+#[test]
+fn subtitles_count_toward_no_limit() {
+    let mut p = info();
+    let line = "1\n00:00:01,000 --> 00:00:02,000\nWords that differ: ";
+    // Far more than the 4 MB, 64 MB, 128 MB and 512 members that others are held to.
+    let long: String = (0..90_000).map(|i| format!("{line}{}\n\n", i * 7_919)).collect();
+    for i in 0..30 {
+        p.add_file(&format!("subtitles/long/{i}.srt"), long.clone().into_bytes()).unwrap();
+    }
+    let list: Vec<Value> = (0..900)
+        .map(|i| {
+            let file = if i < 30 { format!("subtitles/long/{i}.srt") } else { format!("subtitles/{i}.srt") };
+            json!({"id": format!("s{i}"), "file": file, "language": "en", "offset": -1.25, "rate": 1.001, "default": i == 0, "style": "big"})
+        })
+        .collect();
+    for i in 30..900 {
+        p.add_file(&format!("subtitles/{i}.srt"), line.into()).unwrap();
+    }
+    p.change(|m| {
+        m.insert("subtitles".into(), list.into());
+        m.insert("access".into(), json!({"subtitleStyles": [{"id": "big", "size": 1.5, "font": "rounded", "colour": "#ffee00", "outlineColour": "#000000", "height": 0.1}]}));
+    })
+    .unwrap();
+    let bytes = p.to_bytes_at(NOW).unwrap();
+    assert!(bytes.len() > 128 << 20);
+    let back = Package::load(&bytes).unwrap();
+    assert!(back.doc.report.problems.is_empty(), "{:?}", back.doc.report.problems);
+    let subs = witty_format::info::subtitles(&back.doc);
+    assert_eq!((subs.len(), back.files.len()), (900, 900));
+    assert_eq!(
+        (subs[0].offset, subs[0].rate, subs[0].default, subs[0].style.as_deref()),
+        (-1.25, 1.001, true, Some("big"))
+    );
+    // One packed so tightly that it can only be a trap is still refused.
+    assert!(refused(&zip_with(PLAIN, &[("subtitles/a.srt", &vec![b' '; 3 << 20])])).contains("too tightly"));
+}
+
 /// Where each record of a kind starts.
 fn records(data: &[u8], sig: &[u8]) -> Vec<usize> {
     (0..data.len() - 3).filter(|&i| &data[i..i + 4] == sig).collect()
