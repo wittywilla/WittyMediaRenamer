@@ -71,7 +71,12 @@ impl Inside {
 impl App {
     /// Looks into the chosen files and shows what they hold. With `convert`, the conversion comes after it.
     pub fn look_inside(&mut self, convert: bool) {
-        let list = self.chosen();
+        // Songs hold covers and tags as well.
+        let song = |r: &crate::app::Row| crate::subs_page::has_chapters(r) || wmr_core::detect::AUDIO.contains(&wmr_core::text::ext_of(&r.item.path.to_string_lossy()).as_str());
+        let list: Vec<_> = if convert { self.works() } else { self.rows.iter().filter(|r| self.takes(r) && song(r)).map(|r| (r.id, r.item.clone())).collect() };
+        if list.is_empty() && !convert && !self.held_up() {
+            self.toast("Nothing ticked is a video or a song, so there is nothing to copy out", false);
+        }
         if list.is_empty() || self.held_up() {
             return;
         }
@@ -85,7 +90,7 @@ impl App {
     pub fn took_out(&mut self) {
         let Some(w) = self.inside.take_if(|w| w.taking) else { return };
         let (n, x) = (w.took.made.len(), w.took.failed.len());
-        let mut text = format!("{} taken out", files(n));
+        let mut text = format!("{} copied out", files(n));
         if w.took.there > 0 {
             text += &format!(", {} were there already", w.took.there);
         }
@@ -119,10 +124,10 @@ impl App {
             let k = colors(ui);
             ui.set_width(500.0);
             let one = (w.list.len() == 1).then(|| w.list[0].1.name());
-            ui.label(RichText::new(if w.convert { "Before converting: take anything out?" } else { "Take out what is inside" }).font(bold(14.0)));
+            ui.label(RichText::new(if !w.convert { "Copy parts out" } else if w.lines().keys().any(|k| k.0 == What::Subtitle) { "The new video might lose its subtitles. Save a copy first?" } else { "The new video might lose some parts. Save a copy first?" }).font(bold(18.0)));
             cut(ui, RichText::new(one.unwrap_or_else(|| files(w.list.len()))).color(k.dim));
             if w.convert {
-                note(ui, "A conversion can drop or change these. Taken out, they are kept as files beside the video.");
+                note(ui, "What is ticked is saved as files beside the video, before it is converted.");
             }
             ui.add_space(2.0);
             if looking {
@@ -146,7 +151,7 @@ impl App {
                         let mut all = on == of.len();
                         ui.horizontal(|ui| {
                             let total: usize = of.iter().map(|(_, l)| l.0).sum();
-                            if ui.checkbox(&mut all, RichText::new(what.label()).font(bold(12.5))).changed() {
+                            if wmr_ui::widgets::check(ui, &mut all, RichText::new(what.label()).font(bold(13.0))).changed() {
                                 for (k, _) in &of {
                                     if w.is_on(k) != all && !w.turned.remove(*k) {
                                         w.turned.insert((*k).clone());
@@ -172,7 +177,7 @@ impl App {
                                 (true, false) => format!("{lang}  {}", l.2),
                                 _ => format!("{lang} {}", l.0),
                             };
-                            if ui.checkbox(&mut on, text).changed() && !w.turned.remove(key) {
+                            if wmr_ui::widgets::check(ui, &mut on, text).changed() && !w.turned.remove(key) {
                                 w.turned.insert(key.clone());
                             }
                         };
@@ -197,8 +202,8 @@ impl App {
                 let ready = !looking && !w.taking;
                 let text = match (w.convert, n) {
                     (true, 0) => "Convert".to_owned(),
-                    (true, n) => format!("Take out {n} and convert"),
-                    (false, n) => format!("Take out {n}"),
+                    (true, n) => format!("Copy out {n} and convert"),
+                    (false, n) => format!("Copy out {n}"),
                 };
                 if primary(ui, &text, ready && (n > 0 || w.convert)).clicked() {
                     if n > 0 { take = true } else { skip = true }

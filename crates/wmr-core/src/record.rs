@@ -372,7 +372,7 @@ pub fn batches_in(dir: &Path) -> Result<Vec<Batch>, String> {
 pub struct Db(Connection);
 
 /// A line of the history.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Row {
     pub batch: String,
     pub when: String,
@@ -380,11 +380,20 @@ pub struct Row {
     pub to: String,
     pub title: String,
     pub undone: bool,
+    pub action: Action,
 }
 
 type R<T> = Result<T, String>;
 fn e(e: rusqlite::Error) -> String {
     format!("The rename history: {e}")
+}
+
+/// Something that was done besides renaming. It is only told: there is nothing to put back.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Deed {
+    pub when: String,
+    pub what: String,
+    pub files: Vec<String>,
 }
 
 impl Db {
@@ -428,6 +437,7 @@ impl Db {
             "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
              CREATE TABLE IF NOT EXISTS batches(id TEXT PRIMARY KEY, at TEXT NOT NULL, action TEXT NOT NULL, undone INTEGER NOT NULL, imported INTEGER NOT NULL, made TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS renames(batch TEXT NOT NULL REFERENCES batches(id) ON DELETE CASCADE, seq INTEGER NOT NULL, old TEXT NOT NULL, new TEXT NOT NULL, title TEXT NOT NULL, info TEXT, PRIMARY KEY(batch, seq), UNIQUE(batch, old, new));
+             CREATE TABLE IF NOT EXISTS deeds(at TEXT NOT NULL, what TEXT NOT NULL, files TEXT NOT NULL);
              CREATE INDEX IF NOT EXISTS by_new ON renames(new);
              PRAGMA foreign_keys=ON;",
         )?;
@@ -499,7 +509,7 @@ impl Db {
         let mut q = self
             .0
             .prepare_cached(
-                "SELECT r.batch,b.at,r.old,r.new,r.title,b.undone FROM renames r JOIN batches b ON b.id=r.batch
+                "SELECT r.batch,b.at,r.old,r.new,r.title,b.undone,b.action FROM renames r JOIN batches b ON b.id=r.batch
                  WHERE r.old LIKE ?1 ESCAPE '\\' OR r.new LIKE ?1 ESCAPE '\\' OR r.title LIKE ?1 ESCAPE '\\'
                  ORDER BY b.at DESC, r.seq LIMIT ?2",
             )
@@ -513,6 +523,7 @@ impl Db {
                     to: r.get(3)?,
                     title: r.get(4)?,
                     undone: r.get(5)?,
+                    action: serde_json::from_str(&r.get::<_, String>(6)?).unwrap_or_default(),
                 })
             })
             .map_err(e)?;
@@ -562,12 +573,31 @@ impl Db {
         Ok(new)
     }
 
+    pub fn tell(&mut self, what: &str, files: &[String]) -> R<()> {
+        let now = jiff::Timestamp::now().to_string();
+        self.0.execute("INSERT INTO deeds VALUES(?1,?2,?3)", params![now, what, json(&files)]).map(drop).map_err(e)
+    }
+
+    /// The newest of those, or the ones that hold some words.
+    pub fn deeds(&self, words: &str, most: usize) -> R<Vec<Deed>> {
+        let like = format!("%{}%", words.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        let mut q = self
+            .0
+            .prepare_cached("SELECT at,what,files FROM deeds WHERE what LIKE ?1 ESCAPE '\\' OR files LIKE ?1 ESCAPE '\\' ORDER BY at DESC LIMIT ?2")
+            .map_err(e)?;
+        let rows = q.query_map(params![like, most as i64], |r| {
+            let files = serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default();
+            Ok(Deed { when: r.get(0)?, what: r.get(1)?, files })
+        });
+        rows.map_err(e)?.collect::<Result<_, _>>().map_err(e)
+    }
+
     pub fn count(&self) -> R<i64> {
         self.0.query_row("SELECT count(*) FROM renames", [], |r| r.get(0)).map_err(e)
     }
 
     pub fn clear(&mut self) -> R<()> {
-        self.0.execute_batch("DELETE FROM renames; DELETE FROM batches; VACUUM;").map_err(e)
+        self.0.execute_batch("DELETE FROM renames; DELETE FROM batches; DELETE FROM deeds; VACUUM;").map_err(e)
     }
 }
 

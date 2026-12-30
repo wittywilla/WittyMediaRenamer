@@ -1,5 +1,6 @@
 //! Everything slow runs here, off the window's own thread, and tells the window what it found.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,9 +19,13 @@ use wmr_core::pace::Pacer;
 use wmr_core::record::{self, Row as Past};
 use wmr_core::rename::{self, Action, Batch, Step};
 use wmr_core::settings::Settings;
+use wmr_core::submatch::{self, Want};
 use wmr_core::subs::{self, Sub};
+
+use crate::subs_page::{Got, Slot, State};
+use crate::tools_page::{Came, Way};
 use wmr_core::titles::{self, Names};
-use wmr_core::{log, probe, vet};
+use wmr_core::{extras, folder, log, probe, vet};
 
 pub type Id = u32;
 
@@ -37,6 +42,8 @@ pub enum Lane {
     Plan,
     History,
     Other,
+    /// Looks at a folder for the library tools.
+    Tools,
 }
 
 #[derive(Default)]
@@ -58,11 +65,20 @@ pub enum Msg {
     Planned(Plan),
     Progress(Lane, String, f32),
     Renamed(Box<Result<Outcome, String>>),
+    Beside(HashMap<PathBuf, u32>),
+    Also(Box<Batch>),
     Undone { id: String, back: Vec<(PathBuf, PathBuf)>, failed: Vec<(Step, String)>, batch: Box<Batch> },
-    Subs(Id, Result<Vec<Sub>, String>),
+    /// All that was found for a file, and what was picked of it.
+    Slots(Id, Vec<Sub>, Vec<Slot>),
+    /// One of them again, or a new one.
+    Slot(Id, Option<usize>, Slot),
+    SubSaved(Id, usize, Result<subs::Kept, String>),
+    SubsDone { saved: usize, failed: usize, place: Option<subs::Kept>, folder: Option<PathBuf> },
+    SavedSubs(Id, Vec<submatch::Saved>),
+    Tools(Box<Came>),
+    /// The lines of one inside the `.wittyinfo`, for watching the video with it.
+    SubLines(Id, String, Result<Vec<submatch::Line>, String>),
     SubNote(Id, Result<String, String>),
-    /// A subtitle that looks odd. It wasn't saved.
-    SubDoubt(Id, String),
     Chapters(Id, Vec<Set>, Vec<String>),
     ChapterNote(Id, Result<String, String>),
     Convert(Id, Result<f32, String>),
@@ -75,7 +91,7 @@ pub enum Msg {
     Took(Took),
     /// What the witty files of a file say: the names of the work, and of the episode.
     Names(Id, (Option<Names>, Option<Names>)),
-    Past(Vec<Past>, i64),
+    Past(Vec<Past>, Vec<record::Deed>, i64),
     Said(Result<String, String>),
     /// The details of a renamed file were written again: what still didn't work.
     Details(Id, Option<String>),
@@ -312,7 +328,7 @@ impl Work {
         });
     }
 
-    pub fn plan(&mut self, items: Vec<(Id, Arc<Item>)>, st: Settings) {
+    pub fn plan(&mut self, items: Vec<(Id, Arc<Item>)>, st: Settings, action: Action) {
         self.run(Lane::Plan, move |t| {
             let per = items.len().div_ceil(cores()).max(1);
             let paths: Vec<(Id, Result<PathBuf, String>)> = std::thread::scope(|s| {
@@ -323,7 +339,7 @@ impl Work {
                         s.spawn(move || {
                             c.iter()
                                 .map(|(id, it)| {
-                                    let r = if it.problem.is_empty() { job::new_path(it, st) } else { Err(it.problem.clone()) };
+                                    let r = if it.problem.is_empty() { job::path_for(it, st, action) } else { Err(it.problem.clone()) };
                                     (*id, r)
                                 })
                                 .collect::<Vec<_>>()
@@ -340,7 +356,7 @@ impl Work {
                     steps.push(Step { from: it.path.clone(), to: to.clone(), info: None });
                 }
             }
-            let clashes = rename::conflicts(&steps, Action::Move).into_iter().filter_map(|(i, why)| Some((*ids.get(i)?, why))).collect();
+            let clashes = rename::conflicts(&steps, action).into_iter().filter_map(|(i, why)| Some((*ids.get(i)?, why))).collect();
             let odd = items.iter().map(|(id, it)| (*id, job::odd(it, &st))).filter(|(_, o)| !o.is_empty()).collect();
             let moves: Vec<&Step> = steps.iter().filter(|s| s.from != s.to).collect();
             let wait = moves.first().map(|s| Pacer::new(&st).pace(&s.from).total(moves.len())).unwrap_or_default();
@@ -401,6 +417,22 @@ impl Work {
         });
     }
 
+    /// What is beside a batch's files before more is saved for them.
+    pub fn beside(&mut self, b: Batch) {
+        self.run(Lane::Rename, move |t| t.say(Msg::Beside(wmr_core::rename::beside(&b))));
+    }
+
+    /// What was saved since belongs to the batch, so that Undo takes it away too.
+    pub fn also_made(&mut self, mut b: Batch, before: HashMap<PathBuf, u32>, st: Settings) {
+        self.run(Lane::Rename, move |t| {
+            wmr_core::rename::also_made(&mut b, &before);
+            if st.keep_history && let Some(mut db) = crate::cli::history(&st) && let Err(e) = db.save(&b) {
+                log::failure("The history wasn't told what was saved after the names", &e);
+            }
+            t.say(Msg::Also(Box::new(b)));
+        });
+    }
+
     pub fn clear_past(&mut self) {
         self.run(Lane::History, move |t| {
             let r = record::Db::open().and_then(|mut db| {
@@ -419,63 +451,280 @@ impl Work {
         });
     }
 
-    pub fn find_subs(&mut self, items: Vec<(Id, Arc<Item>)>, st: Settings, get: bool, mode: Mode) {
+    /// What each video has, and the best match for what is missing. It is fetched and looked at, not saved.
+    pub fn find_subs(&mut self, items: Vec<(Id, Arc<Item>)>, st: Settings) {
         self.run(Lane::Subs, move |t| {
             log::doing("finding subtitles");
             let total = items.len();
             let done = Mutex::new(0);
+            let wants = st.subtitle_wants();
             share(items, 2, t, |(id, it)| {
-                let langs = st.subtitle_languages.clone();
-                let have = subs::have(&it.path);
-                let want: Vec<String> = langs.into_iter().filter(|l| !get || !have.contains(l)).collect();
-                if want.is_empty() {
-                    t.say(Msg::SubNote(id, Ok("Has them already".into())));
-                } else {
-                    match subs::search(&st, &it.path, &it.info, &want) {
-                        Ok(all) => {
-                            t.say(Msg::Subs(id, Ok(all.clone())));
-                            if get {
-                                let mut got = Vec::new();
-                                let mut bad = String::new();
-                                for l in &want {
-                                    match all.iter().find(|s| s.language == *l).map(|s| get_one(&st, &it, s, false)) {
-                                        Some(Ok(_)) => got.push(l.to_uppercase()),
-                                        Some(Err(e)) => bad = e,
-                                        None => {}
-                                    }
-                                }
-                                t.say(Msg::SubNote(
-                                    id,
-                                    if got.is_empty() { Err(if bad.is_empty() { "None found".into() } else { bad }) } else { Ok(format!("Got {}", got.join(", "))) },
-                                ));
-                                details(&it, mode, &st, &[]);
-                            }
-                        }
-                        Err(e) => {
-                            log::failure(&format!("No subtitles for {}", it.name()), &e);
-                            t.say(Msg::Subs(id, Err(e)));
-                        }
-                    }
+                let has = submatch::has(&it.path);
+                let there = |w: &Want| has.iter().find(|h| h.want == *w).map(|h| h.place);
+                let mut langs: Vec<String> = wants.iter().filter(|w| there(w).is_none()).map(|w| w.language.clone()).collect();
+                langs.dedup();
+                let found = if langs.is_empty() { Ok(Vec::new()) } else { subs::search(&st, &it.path, &it.info, &langs) };
+                let length = if found.as_ref().is_ok_and(|f| !f.is_empty()) { wmr_core::probe::duration(&it.path) } else { None };
+                let slots = wants.iter().map(|w| {
+                    let state = match (there(w), &found) {
+                        (Some(p), _) => State::Has(p),
+                        (_, Err(e)) => State::Missing(format!("Couldn't search: {e}")),
+                        (None, Ok(all)) => fetch(&st, w, submatch::pick(w, all, &stem(&it), &it.info), length),
+                    };
+                    Slot::new(w.clone(), state)
+                });
+                let slots: Vec<Slot> = slots.collect();
+                if let Err(e) = &found {
+                    log::failure(&format!("No subtitles for {}", it.name()), e);
                 }
+                t.say(Msg::Slots(id, found.unwrap_or_default(), slots));
                 let mut d = done.lock().unwrap_or_else(|e| e.into_inner());
                 *d += 1;
-                t.say(Msg::Progress(Lane::Subs, format!("Subtitles: {} of {total}", *d), *d as f32 / total as f32));
+                t.say(Msg::Progress(Lane::Subs, format!("{} of {total} files", *d), *d as f32 / total as f32));
             });
         });
     }
 
-    pub fn get_sub(&mut self, id: Id, it: Arc<Item>, s: Sub, st: Settings, mode: Mode, anyway: bool) {
+    /// The next best, after one was turned down.
+    pub fn another_sub(&mut self, id: Id, n: usize, it: Arc<Item>, s: Slot, all: Vec<Sub>, st: Settings) {
         self.run(Lane::Subs, move |t| {
-            let r = get_one(&st, &it, &s, anyway);
-            if let Err(e) = &r
-                && e.starts_with(ODD)
-            {
-                t.say(Msg::SubDoubt(id, s.id.clone()));
+            let p = submatch::pick_after(&s.want, &all, &stem(&it), &it.info, &s.not);
+            let state = fetch(&st, &s.want, p, wmr_core::probe::duration(&it.path));
+            t.say(Msg::Slot(id, Some(n), Slot { not: s.not, ..Slot::new(s.want, state) }));
+        });
+    }
+
+    /// One chosen by hand, to be looked at before it is saved.
+    pub fn get_sub(&mut self, id: Id, it: Arc<Item>, sub: Sub, st: Settings) {
+        self.run(Lane::Subs, move |t| {
+            let w = Want { language: sub.language.clone(), kind: submatch::Type::of(&sub) };
+            let p = submatch::Pick { sub, sure: true, why: "Chosen by you" };
+            let state = fetch(&st, &w, Some(p), wmr_core::probe::duration(&it.path));
+            t.say(Msg::Slot(id, None, Slot { another: true, ..Slot::new(w, state) }));
+        });
+    }
+
+    pub fn save_subs(&mut self, jobs: Vec<SaveSub>, st: Settings, mode: Mode) {
+        self.run(Lane::Subs, move |t| {
+            let total = jobs.len();
+            let (mut saved, mut failed, mut place, mut folder) = (0, 0, None, None);
+            let mut did = Vec::new();
+            for (n, j) in jobs.iter().enumerate() {
+                if t.stopped() {
+                    break;
+                }
+                t.say(Msg::Progress(Lane::Subs, format!("Saving {} of {total}", n + 1), n as f32 / total as f32));
+                let r = subs::keep_as(&j.item.path, &j.sub, &j.data, mode, &j.set);
+                match &r {
+                    Ok(p) => {
+                        saved += 1;
+                        did.push(j.item.name());
+                        place = Some(*p);
+                        folder = folder.or_else(|| j.item.path.parent().map(PathBuf::from));
+                    }
+                    Err(e) => {
+                        failed += 1;
+                        log::failure(&format!("A subtitle of {} wasn't saved", j.item.name()), e);
+                    }
+                }
+                t.say(Msg::SubSaved(j.id, j.slot, r));
+                // Its other details go with it once the title is known.
+                if jobs.get(n + 1).is_none_or(|next| next.id != j.id) && j.item.found.is_some() {
+                    details(&j.item, mode, &st, &[]);
+                }
             }
-            if r.is_ok() {
-                details(&it, mode, &st, &[]);
+            tell_deed(&st, &format!("{} saved", crate::subs_page::subtitles(saved)), &did);
+            t.say(Msg::SubsDone { saved, failed, place, folder });
+        });
+    }
+
+    pub fn tools_read(&mut self, root: PathBuf) {
+        self.run(Lane::Tools, move |t| {
+            log::doing("looking at a folder for the library tools");
+            let tell = |c: Came| t.say(Msg::Tools(Box::new(c)));
+            let say = |n: usize| {
+                if n % 20 == 1 {
+                    t.say(Msg::Progress(Lane::Tools, format!("{n} folders looked at"), 0.0));
+                }
+                !t.stopped()
+            };
+            let r = folder::scan(&root, say);
+            let bad = r.is_err();
+            tell(Came::Owners(r));
+            if !bad {
+                let mut sets = Vec::new();
+                for d in extras::titles_in(&root) {
+                    if t.stopped() {
+                        break;
+                    }
+                    match extras::find(&d) {
+                        Ok(s) => sets.push(s),
+                        Err(e) => log::failure(&format!("The extras in {} weren't read", d.display()), &e),
+                    }
+                }
+                tell(Came::Sets(Ok(sets)));
             }
-            t.say(Msg::SubNote(id, r.map(|p| format!("Got {}", p.file_name().unwrap_or_default().to_string_lossy()))));
+            log::doing("");
+        });
+    }
+
+    pub fn tools_numbers(&mut self, dir: PathBuf, title: String, year: Option<i32>, st: Settings) {
+        self.run(Lane::Tools, move |t| t.say(Msg::Tools(Box::new(Came::Numbers(dir, extras::ask(&st, &title, year))))));
+    }
+
+    /// Files that are replaced or not needed any more go into the app's own folder, as a batch that can be put back.
+    pub fn tools_run(&mut self, jobs: Vec<(folder::Owner, Vec<folder::Go>)>, way: Way, clear: bool, st: Settings) {
+        self.run(Lane::Rename, move |t| {
+            log::doing("packing or unpacking files");
+            let aside = RefCell::new(Batch { action: Action::Move, ..Batch::default() });
+            let home = wmr_core::settings::data_dir().join("set-aside");
+            let pacer = Pacer::new(&st);
+            let bin = |p: &std::path::Path| {
+                let n = aside.borrow().steps.len();
+                let id = aside.borrow().id.clone();
+                let day = if id.is_empty() { jiff::Timestamp::now().strftime("%Y-%m-%d-%H%M%S").to_string() } else { id };
+                // Many videos have a file of the same name: each has a folder of its own.
+                let to = home.join(&day).join(n.to_string()).join(p.file_name().unwrap_or_default());
+                let (b, bad) = rename::apply(&[Step { from: p.to_path_buf(), to, info: None }], Action::Move, &pacer, |_, _| true)?;
+                if let Some((_, e)) = bad.into_iter().next() {
+                    rename::settle(&b);
+                    return Err(e);
+                }
+                rename::settle(&b);
+                let mut a = aside.borrow_mut();
+                if a.id.is_empty() {
+                    (a.id, a.when) = (day, b.when);
+                }
+                a.steps.extend(b.steps);
+                Ok(())
+            };
+            let (mut items, mut bad) = (0, Vec::new());
+            let mut done = Vec::new();
+            for (n, (o, go)) in jobs.iter().enumerate() {
+                if t.stopped() {
+                    break;
+                }
+                t.say(Msg::Progress(Lane::Rename, o.name(), n as f32 / jobs.len() as f32));
+                let out = || o.things.iter().zip(go).filter(|(_, g)| **g == folder::Go::Unpack).map(|(x, _)| &x.file);
+                let (did, b) = folder::carry_out(o, go, clear, &bin);
+                items += did;
+                if did > 0 {
+                    done.push(o.name());
+                }
+                if b.is_empty() {
+                    aside.borrow_mut().made.extend(out().filter_map(|p| rename::Made::of(p)));
+                }
+                b.iter().for_each(|e| log::failure("Not packed or unpacked", e));
+                bad.extend(b);
+            }
+            let mut batch = aside.into_inner();
+            if batch.id.is_empty() && !batch.made.is_empty() {
+                let now = jiff::Timestamp::now();
+                (batch.id, batch.when) = (now.strftime("%Y-%m-%d-%H%M%S").to_string(), now.to_string());
+            }
+            let kept = (!batch.id.is_empty()).then(|| Box::new(batch));
+            // With files set aside it is among the renames already, with its Undo.
+            if kept.as_ref().is_none_or(|b| b.steps.is_empty()) {
+                let what = match way {
+                    Way::Pack => "Packed into .wittyinfo files",
+                    Way::Unpack => "Taken out of .wittyinfo files",
+                    Way::Both => "Kept both, up to date",
+                };
+                tell_deed(&st, &format!("{what}: {items} item{}", if items == 1 { "" } else { "s" }), &done);
+            }
+            remember(&st, kept.as_deref(), &mut bad);
+            t.say(Msg::Tools(Box::new(Came::Done { way, items, bad, batch: kept })));
+            log::doing("");
+        });
+    }
+
+    pub fn gaps_ask(&mut self, list: Vec<extras::Set>, st: Settings) {
+        self.run(Lane::Tools, move |t| {
+            log::doing("looking for missing episodes");
+            for (n, s) in list.iter().enumerate() {
+                if t.stopped() {
+                    break;
+                }
+                t.say(Msg::Progress(Lane::Tools, s.title.clone(), n as f32 / list.len() as f32));
+                let r = crate::tools_page::check(s, &st);
+                if let Err(e) = &r {
+                    log::failure(&format!("What is missing from {} isn't known", s.title), e);
+                }
+                t.say(Msg::Tools(Box::new(Came::Gaps(s.dir.clone(), r))));
+            }
+            log::doing("");
+        });
+    }
+
+    pub fn gaps_keep(&mut self, jobs: Vec<(extras::Set, String, Vec<wmr_core::gaps::Season>)>) {
+        self.run(Lane::Rename, move |t| {
+            let (mut did, mut bad) = (Vec::new(), Vec::new());
+            for (s, key, all) in jobs {
+                match wmr_core::gaps::keep(&s, &key, &all) {
+                    Ok(_) => did.push(s.dir),
+                    Err(e) => bad.push(format!("{}: {e}", s.title)),
+                }
+            }
+            t.say(Msg::Tools(Box::new(Came::GapsKept(did, bad))));
+        });
+    }
+
+    pub fn gaps_unwanted(&mut self, s: extras::Set, all: std::collections::BTreeSet<(u32, u32)>) {
+        self.run(Lane::Rename, move |t| t.say(Msg::Tools(Box::new(Came::Unwanted(wmr_core::gaps::keep_unwanted(&s, &all).map(drop))))));
+    }
+
+    pub fn tools_list(&mut self, s: extras::Set) {
+        self.run(Lane::Rename, move |t| {
+            let r = extras::list(&s).map(drop);
+            let s = found_again(s);
+            t.say(Msg::Tools(Box::new(Came::Listed(Box::new(s), r))));
+        });
+    }
+
+    pub fn tools_sort(&mut self, mut s: extras::Set, steps: Vec<Step>, st: Settings) {
+        self.run(Lane::Rename, move |t| {
+            log::doing("sorting extras into folders");
+            let on = |i: usize, n: usize| {
+                t.say(Msg::Progress(Lane::Rename, format!("{i} of {n}"), i as f32 / n.max(1) as f32));
+                !t.stopped()
+            };
+            let (n, mut bad, batch) = match rename::apply(&steps, Action::Move, &Pacer::new(&st), on) {
+                Ok((b, bad)) => {
+                    let bad: Vec<String> = bad.iter().map(|(s, e)| format!("{}: {e}", s.from.display())).collect();
+                    extras::moved(&mut s, &b.steps);
+                    (b.steps.len(), bad, Some(Box::new(b)))
+                }
+                Err(e) => (0, vec![e], None),
+            };
+            remember(&st, batch.as_deref(), &mut bad);
+            if let Some(b) = &batch {
+                rename::settle(b);
+            }
+            if let Err(e) = extras::list(&s) {
+                bad.push(e);
+            }
+            bad.iter().for_each(|e| log::failure("An extra wasn't sorted", e));
+            let s = found_again(s);
+            t.say(Msg::Tools(Box::new(Came::Sorted { set: Box::new(s), n, bad, batch })));
+            log::doing("");
+        });
+    }
+
+    pub fn saved_subs(&mut self, id: Id, path: PathBuf) {
+        self.run(Lane::Names, move |t| t.say(Msg::SavedSubs(id, submatch::saved(&path))));
+    }
+
+    pub fn saved_lines(&mut self, id: Id, path: PathBuf, file: String) {
+        self.run(Lane::Names, move |t| {
+            let l = submatch::read_saved(&path, &file).map(|s| submatch::lines(&s, 20_000));
+            t.say(Msg::SubLines(id, file, l));
+        });
+    }
+
+    pub fn adjust_sub(&mut self, id: Id, path: PathBuf, file: String, timing: submatch::Timing, first: bool, look: Option<submatch::Look>) {
+        self.run(Lane::Subs, move |t| {
+            t.say(Msg::Said(submatch::adjust(&path, &file, timing, first, look.as_ref()).map(|()| "The subtitle's changes are saved inside the .wittyinfo file".into())));
+            t.say(Msg::SavedSubs(id, submatch::saved(&path)));
         });
     }
 
@@ -510,7 +759,7 @@ impl Work {
                     t.say(Msg::SubNote(*id, r.and_then(|v| match (v.failed.first(), v.made.len()) {
                         (Some(e), _) => Err(e.clone()),
                         (None, 0) => Err("No new text tracks".into()),
-                        (None, n) => Ok(format!("{n} taken out")),
+                        (None, n) => Ok(format!("{n} copied out")),
                     })));
                 }
             }
@@ -538,6 +787,7 @@ impl Work {
             log::doing("finding chapters");
             let total = items.len();
             let done = Mutex::new(0);
+            let did = Mutex::new(Vec::new());
             share(items, 3, t, |(id, it)| {
                 match probe::ffprobe(&it.path) {
                     Some(p) => {
@@ -548,7 +798,11 @@ impl Work {
                         if let Some((witty, video)) = save.filter(|_| sets.iter().any(fits)) {
                             // Without a person looking, only lists that are known to fit.
                             sets.retain(fits);
-                            t.say(Msg::ChapterNote(id, save_chapters(&it.path, &sets, witty, video)));
+                            let r = save_chapters(&it.path, &sets, witty, video);
+                            if r.is_ok() {
+                                did.lock().unwrap_or_else(|e| e.into_inner()).push(it.name());
+                            }
+                            t.say(Msg::ChapterNote(id, r));
                         }
                     }
                     None => t.say(Msg::ChapterNote(id, Err("ffprobe couldn't read this file".into()))),
@@ -557,19 +811,27 @@ impl Work {
                 *d += 1;
                 t.say(Msg::Progress(Lane::Chapters, format!("Chapters: {} of {total}", *d), *d as f32 / total as f32));
             });
+            let did = did.into_inner().unwrap_or_else(|e| e.into_inner());
+            tell_deed(&st, &format!("Chapters saved for {}", crate::bars::files(did.len())), &did);
         });
     }
 
-    pub fn save_chapters(&mut self, list: Vec<(Id, PathBuf, Vec<Set>)>, witty: bool, video: bool) {
+    pub fn save_chapters(&mut self, list: Vec<(Id, PathBuf, Vec<Set>)>, witty: bool, video: bool, st: Settings) {
         self.run(Lane::Chapters, move |t| {
             let total = list.len();
+            let mut did = Vec::new();
             for (n, (id, p, sets)) in list.into_iter().enumerate() {
                 if t.stopped() {
-                    return;
+                    break;
                 }
                 t.say(Msg::Progress(Lane::Chapters, format!("Saving chapters: {} of {total}", n + 1), n as f32 / total as f32));
-                t.say(Msg::ChapterNote(id, save_chapters(&p, &sets, witty, video)));
+                let r = save_chapters(&p, &sets, witty, video);
+                if r.is_ok() {
+                    did.push(p.file_name().unwrap_or_default().to_string_lossy().into_owned());
+                }
+                t.say(Msg::ChapterNote(id, r));
             }
+            tell_deed(&st, &format!("Chapters saved for {}", crate::bars::files(did.len())), &did);
         });
     }
 
@@ -580,7 +842,7 @@ impl Work {
     pub fn details_again(&mut self, id: Id, it: Arc<Item>, st: Settings, orders: Arc<Vec<Order>>) {
         self.run(Lane::Other, move |t| {
             let a = About { info: &it.info, found: it.found.as_ref(), ep: it.ep.as_ref(), names: it.names.as_deref(), titles: it.titles.as_deref(), orders: &orders };
-            let w = metadata::write(&it.path, &a, st.metadata, st.artwork);
+            let w = metadata::write(&it.path, &a, st.metadata, st.want());
             t.say(Msg::Details(id, w.problems.first().cloned()));
         });
     }
@@ -588,7 +850,7 @@ impl Work {
     pub fn save_names(&mut self, it: Arc<Item>, st: Settings, orders: Arc<Vec<Order>>) {
         self.run(Lane::Other, move |t| {
             let a = About { info: &it.info, found: it.found.as_ref(), ep: it.ep.as_ref(), names: it.names.as_deref(), titles: it.titles.as_deref(), orders: &orders };
-            let w = metadata::write(&it.path, &a, Mode::Witty, st.artwork);
+            let w = metadata::write(&it.path, &a, Mode::Witty, st.want());
             t.say(Msg::Said(match w.problems.first() {
                 Some(e) => Err(e.clone()),
                 None => Ok(format!("The names of {} are saved", it.info.title)),
@@ -792,29 +1054,73 @@ fn one_group(t: &Tell, g: &[(Id, Arc<Item>)], st: &Settings, numbering: &HashMap
 }
 
 fn past(t: &Tell, db: &record::Db, words: &str) {
-    match db.rows(words, 20_000).and_then(|r| Ok((r, db.count()?))) {
-        Ok((r, n)) => t.say(Msg::Past(r, n)),
+    match db.rows(words, 20_000).and_then(|r| Ok((r, db.deeds(words, 5000)?, db.count()?))) {
+        Ok((r, d, n)) => t.say(Msg::Past(r, d, n)),
         Err(e) => t.say(Msg::Said(Err(e))),
     }
 }
 
-const ODD: &str = "Odd data: ";
+fn stem(it: &Item) -> String {
+    it.path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+}
 
-fn get_one(st: &Settings, it: &Item, s: &Sub, anyway: bool) -> Result<PathBuf, String> {
-    let to = subs::path_for(&it.path, s);
-    if wmr_core::disk::exists(&to) {
-        return Err("It has one already".into());
+/// Fetches what was picked and looks for what is wrong with it.
+fn fetch(st: &Settings, want: &Want, pick: Option<submatch::Pick>, length: Option<f64>) -> State {
+    let Some(pick) = pick else { return State::Missing("None was found".into()) };
+    match subs::download(st, &pick.sub) {
+        Err(e) => State::Missing(format!("One was found, but it couldn't be fetched: {e}")),
+        Ok(data) => {
+            let text = subs::to_utf8(&data);
+            let mut doubts: Vec<String> = vet::subtitle(pick.sub.source.label(), &data, length).into_iter().map(|d| d.what).collect();
+            if !submatch::letters_fit(&want.language, &text) {
+                doubts.push(format!("The text doesn't look like {}", wmr_core::lang::name(&want.language)));
+            }
+            State::Got(Got { pick, lines: Arc::new(submatch::lines(&text, 20_000)), data: Arc::new(data), doubts })
+        }
     }
-    let data = subs::download(st, s)?;
-    if !anyway && let Some(d) = vet::subtitle(s.source.label(), &data, None).first() {
-        return Err(format!("{ODD}{}", d.what));
+}
+
+/// A subtitle to save, with what a person set about it.
+pub struct SaveSub {
+    pub id: Id,
+    pub slot: usize,
+    pub item: Arc<Item>,
+    pub sub: Sub,
+    pub data: Arc<Vec<u8>>,
+    pub set: subs::Set,
+}
+
+/// So that the history can put it back.
+/// Read from the disk again. The numbers that were offered online stay known, or a special that waits for its number
+/// would be taken for any other extra.
+fn found_again(old: extras::Set) -> extras::Set {
+    let Ok(mut s) = extras::find(&old.dir) else { return old };
+    for x in s.extras.iter_mut().filter(|x| x.numbers.is_empty()) {
+        if let Some(o) = old.extras.iter().find(|o| o.file == x.file) {
+            x.numbers = o.numbers.clone();
+        }
     }
-    let to = subs::path_of(&it.path, s, &data);
-    if wmr_core::disk::exists(&to) {
-        return Err("It has one already".into());
+    s
+}
+
+/// Told in the history, besides renames.
+fn tell_deed(st: &Settings, what: &str, files: &[String]) {
+    if !files.is_empty()
+        && let Some(mut db) = crate::cli::history(st)
+        && let Err(e) = db.tell(what, files)
+    {
+        log::failure("The history wasn't told what was done", &e);
     }
-    wmr_core::settings::write_whole(&to, &data, false).map_err(|e| e.to_string())?;
-    Ok(to)
+}
+
+fn remember(st: &Settings, b: Option<&Batch>, bad: &mut Vec<String>) {
+    if let Some(b) = b.filter(|b| !b.steps.is_empty())
+        && st.keep_history
+        && let Some(mut db) = crate::cli::history(st)
+        && let Err(e) = db.save(b)
+    {
+        bad.push(e);
+    }
 }
 
 fn details(it: &Item, mode: Mode, st: &Settings, orders: &[Order]) {

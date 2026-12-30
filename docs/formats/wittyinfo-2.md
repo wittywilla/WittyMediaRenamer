@@ -79,6 +79,7 @@ An episode's own file beats the season's, which beats the show's. Season and sho
 | `trivia` | Facts. | kept |
 | `orders` | Orders to watch in. | kept |
 | `extras` | Trailers and extras beside the film. | kept |
+| `gaps` | What a person's copy of a show doesn't have, in the show's file. | kept |
 | `disc` | What is on the disc. | kept |
 | `image` | The picture. | kept |
 | `sound` | The sound. | kept |
@@ -287,11 +288,15 @@ A **safety mark** is about harm. It is not hidden behind the filters' settings.
 | `kind` | What it is for. Default `full`. Known: `full`, `forced`, `sdh`, `easy-read`, `signs`, `commentary`, `karaoke`. | used |
 | `style` | A style in `access.subtitleStyles`. | kept |
 | `cut` | The cut it is timed for. | used |
-| `offset` | Seconds to show it later. | kept |
+| `offset` | Seconds to show it later, or earlier when below zero. −600 to 600. | kept |
+| `rate` | What its times are multiplied by, before `offset`. For a subtitle made for another frame rate. Default 1. | kept |
+| `default` | The one to show first among those of its language. | kept |
 | `source` | A source. | kept |
 | `license` | Its licence. | kept |
 
-A file in the item's own `.wittyinfo` (`file`, timed for the cut that plays) is offered while playing, with its `language`, `label` and `kind` (`forced`, `sdh` and `commentary` mark the track). `offset` is not applied yet.
+A file in the item's own `.wittyinfo` (`file`, timed for the cut that plays) is offered while playing, with its `language`, `label` and `kind` (`forced`, `sdh` and `commentary` mark the track). `offset`, `rate`, `default` and `style` are not applied yet.
+
+**As many as there are.** One item can hold up to 5000 subtitle files, several of one language too, and they count toward no limit of size or number ([container, part 5](container-2.md#5-reading-a-strangers-file)). A line is shown at `time × rate + offset`. The file itself is never rewritten for it, so the change can always be taken back.
 
 ### Styles
 
@@ -305,6 +310,14 @@ A file in the item's own `.wittyinfo` (`file`, timed for the cut that plays) is 
 | `backgroundOpacity` | How solid the box is. | kept |
 | `outline` | An outline. | kept |
 | `place` | Where. Known: `bottom`, `top`. | kept |
+| `font` | A family of letters, never the name of a font file. Known: `sans`, `serif`, `mono`, `rounded`, `casual`. | kept |
+| `bold`, `italic` | Bold or slanted letters. | kept |
+| `opacity` | How solid the letters are. | kept |
+| `outlineColour`, `outlineWidth` | The outline, and how thick it is against the height of the letters. | kept |
+| `shadow` | A shadow. | kept |
+| `align` | Where in the line. Known: `left`, `centre`, `right`. | kept |
+| `height` | How far up the picture: 0 at the bottom, 1 at the top. Wins over `place`. | kept |
+| `spacing` | The distance between lines, against the usual. | kept |
 
 ### Timed texts
 
@@ -377,7 +390,7 @@ One disc is one item in the library. Something on it is found by the item and th
 | `season` | For an episode: its season. | kept |
 | `episode` | For an episode: its number. | kept |
 | `work` | The work it is, with its ids. | kept |
-| `extraKind` | For an extra: what sort. Known: `trailer`, `teaser`, `making-of`, `deleted-scene`, `interview`, `short`, `bloopers`. | kept |
+| `extraKind` | For an extra: what sort. Known: `trailer`, `teaser`, `making-of`, `behind-the-scenes`, `featurette`, `deleted-scene`, `scene`, `clip`, `interview`, `short`, `bloopers`, `other`. | kept |
 | `duration` | Its length. Also used to know the disc again. | kept |
 | `picture` | A picture in `pictures`. | kept |
 | `description` | What it shows. | kept |
@@ -452,11 +465,44 @@ Extras that are files of their own:
 | `id` (required) | Its id. | kept |
 | `kind` (required) | What it is. Known: `trailer`, `teaser`, `making-of`, `deleted-scene`, `interview`, `short`, `bloopers`. | kept |
 | `title` | Its title. | kept |
-| `beside` (required) | The file in the same folder. | kept |
+| `beside` (required) | The file's name. It lies in the same folder, or in the one `folders` leads to. | kept |
+| `folders` | The folders below this one that lead to the file, the outermost first. Each is a plain name. | kept |
+| `for` | The seasons and episodes it goes with. None: the whole film or show. | kept |
+| `special` | It is also an official special, and shows among the specials. | kept |
 | `duration` | Its length. | kept |
 | `language` | Its language. | kept |
 | `picture` | A picture in `pictures`. | kept |
 | `description` | What it shows. | kept |
+
+What it goes with, an entry in `for`: `season` (required) and `episode`; without `episode` it is the whole season.
+
+An official special, in `special`:
+
+| Field | What it is | Status |
+| --- | --- | --- |
+| `episode` (required) | Its number in season 0, the one that counts. | kept |
+| `from` | The service in `numbers` whose number that is. None: a person chose it. | kept |
+| `numbers` | What each service lists it as: `system` (required), `season` (default 0), `episode` (required), `itemId` (its id there: a number can change, an id doesn't), `title`. | kept |
+
+The three are apart from each other. An entry can be a special, go with an episode and be a making-of film all at once; a reader shows it in each place, and the file is there once.
+
+```json
+"extras": [
+  { "id": "x1", "kind": "short", "title": "Before the Harbor", "beside": "Harbor - S00E01 - Before the Harbor.mkv", "folders": ["Season 00"],
+    "for": [ { "season": 2, "episode": 1 } ],
+    "special": { "episode": 1, "from": "tvdb", "numbers": [ { "system": "tvdb", "episode": 1, "itemId": "9001" }, { "system": "tmdb", "episode": 3, "itemId": "77" } ] } }
+]
+```
+
+What isn't there is in `gaps`, in a show's file:
+
+| Field | What it is | Status |
+| --- | --- | --- |
+| `checked` (required) | When it was looked at. What a reader finds in the folder later goes before it. | kept |
+| `system` (required) | The service whose list it is, as in `ids`. | kept |
+| `seasons` (required) | Seasons with something missing: `season` (required), `listed` (how many had aired), `have` (0: the whole season is missing), `missing` (required). Season 0 is the specials. | kept |
+
+An entry in `missing` has `episode` (required), `title`, `aired` and `itemId`. Episodes that hadn't aired yet aren't missing, and aren't in it.
 
 What to watch before and after is in `related`:
 

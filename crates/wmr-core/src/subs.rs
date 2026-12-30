@@ -1,6 +1,7 @@
 //! Subtitles: found online, taken out of the video, or paired with files that lie beside it under another name.
 
 use crate::disk;
+use crate::metadata::Mode;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -10,6 +11,7 @@ use crate::lang;
 use crate::model::Info;
 use crate::net::{self, Ask, enc};
 use crate::settings::Settings;
+use crate::submatch::{self, Look, Timing, Type, retimed};
 use crate::text::ext_of;
 
 /// Who has a subtitle.
@@ -672,7 +674,143 @@ pub fn path_for(video: &Path, x: &Sub) -> PathBuf {
     video.with_file_name(format!("{stem}.{language}{kind}.{ext}"))
 }
 
-/// Languages a video has a subtitle for already, beside it.
+/// Where a subtitle was saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kept {
+    Inside,
+    Beside,
+    Both,
+}
+
+impl Kept {
+    pub fn label(self) -> &'static str {
+        match self {
+            Kept::Inside => "inside the .wittyinfo file",
+            Kept::Beside => "beside the video",
+            Kept::Both => "inside the .wittyinfo file and beside the video",
+        }
+    }
+    /// Where they go with this choice of details: a `.wittyinfo` is there so that few other files are.
+    pub fn with(mode: Mode) -> Kept {
+        match mode {
+            Mode::Witty => Kept::Inside,
+            Mode::Both => Kept::Both,
+            Mode::Standard | Mode::None => Kept::Beside,
+        }
+    }
+}
+
+const THERE: &str = "It has one already";
+
+/// What a person set about a subtitle before it was saved.
+#[derive(Debug, Clone, Default)]
+pub struct Set {
+    pub timing: Timing,
+    /// The one to show first among those of its language.
+    pub default: bool,
+    pub look: Option<Look>,
+    /// Beside another of the same language and type, under the next number.
+    pub another: bool,
+}
+
+/// Saves a downloaded subtitle where the choice of details says. Nothing that is there is replaced.
+pub fn keep(video: &Path, x: &Sub, data: &[u8], mode: Mode) -> Result<Kept, String> {
+    keep_as(video, x, data, mode, &Set::default())
+}
+
+/// The same with what a person set. A `.wittyinfo` keeps that beside the text. A file beside the video can't, so its
+/// own times are changed; how it looks is left to the player there.
+pub fn keep_as(video: &Path, x: &Sub, data: &[u8], mode: Mode, set: &Set) -> Result<Kept, String> {
+    let to = path_of(video, x, data);
+    let ext = ext_of(&to.to_string_lossy());
+    let fits = witty_format::edit::SUBTITLE_EXTS.contains(&format!(".{ext}").as_str());
+    // The format has no place for the oldest kinds.
+    let want = if fits { Kept::with(mode) } else { Kept::Beside };
+    let beside = || {
+        let mut to = to.clone();
+        let mut n = 2;
+        while disk::exists(&to) {
+            if !set.another || n > 99 {
+                return Err(THERE.to_owned());
+            }
+            to = path_of(video, x, data).with_extension(format!("{n}.{ext}"));
+            n += 1;
+        }
+        let moved;
+        let data = if set.timing == Timing::default() {
+            data
+        } else {
+            moved = retimed(&to_utf8(data), set.timing);
+            moved.as_bytes()
+        };
+        crate::settings::write_whole(&to, data, false).map_err(|e| e.to_string())
+    };
+    match want {
+        Kept::Beside => beside()?,
+        Kept::Inside => put_inside(video, &to, x, data, set)?,
+        Kept::Both => match (put_inside(video, &to, x, data, set), beside()) {
+            (Ok(()), Ok(())) => {}
+            // One place had it already: now both have.
+            (Ok(()), Err(e)) | (Err(e), Ok(())) if e == THERE => {}
+            (Err(e), _) | (_, Err(e)) => return Err(e),
+        },
+    }
+    Ok(want)
+}
+
+fn put_inside(video: &Path, name: &Path, x: &Sub, data: &[u8], set: &Set) -> Result<(), String> {
+    let path = video.with_extension("wittyinfo");
+    let (mut p, _) = crate::metadata::open(&path, &witty_format::WITTYINFO)?;
+    let stem = video.file_stem().unwrap_or_default().to_string_lossy();
+    let name = name.file_name().unwrap_or_default().to_string_lossy();
+    let first = format!("subtitles/{}", name.strip_prefix(&format!("{stem}.")).unwrap_or(&name));
+    let there = |m: &str| {
+        let listed = p.doc.get("/subtitles").and_then(Value::as_array);
+        p.files.contains_key(m) || listed.into_iter().flatten().any(|s| s["file"] == m)
+    };
+    let mut member = first.clone();
+    let mut n = 2;
+    while there(&member) {
+        // The same words again are of no use to anyone.
+        if !set.another || p.files.get(&member).is_some_and(|b| b.as_slice() == data) {
+            return Err(THERE.into());
+        }
+        let (a, b) = first.rsplit_once('.').unwrap_or((&first, "srt"));
+        member = format!("{a}.{n}.{b}");
+        n += 1;
+    }
+    let cut = p.doc.get("/cuts/0").is_none().then(|| crate::metadata::cut_of(video)).flatten();
+    let mut style = None;
+    p.change(|m| {
+        style = set.look.as_ref().map(|l| submatch::put_look(m, l));
+        if !m.contains_key("scope") {
+            m.insert("scope".into(), "item".into());
+        }
+        if let Some(c) = cut {
+            m.insert("cuts".into(), json!([c]));
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    let mut entry = serde_json::Map::new();
+    if let Some(l) = lang::code(&x.language) {
+        entry.insert("language".into(), l.into());
+    }
+    entry.insert("kind".into(), Type::of(x).word().into());
+    submatch::mark(&mut entry, set.timing, set.default, style);
+    p.put_subtitle(&member, data.to_vec(), entry).map_err(|e| e.to_string())?;
+    crate::metadata::save(&path, p, &mut crate::metadata::Written::default())
+}
+
+/// Languages of the subtitles in the video's `.wittyinfo`.
+fn have_inside(video: &Path) -> Vec<String> {
+    let Ok((p, _)) = crate::metadata::open(&video.with_extension("wittyinfo"), &witty_format::WITTYINFO) else {
+        return Vec::new();
+    };
+    let all = p.doc.get("/subtitles").and_then(Value::as_array).into_iter().flatten();
+    all.map(|s| s["language"].as_str().and_then(lang::code).unwrap_or("und").to_owned()).collect()
+}
+
+/// Languages a video has a subtitle for already, beside it or in its `.wittyinfo`.
 pub fn have(video: &Path) -> Vec<String> {
     let stem = video.file_stem().unwrap_or_default().to_string_lossy().into_owned();
     let Some(dir) = video.parent() else { return Vec::new() };
@@ -686,6 +824,7 @@ pub fn have(video: &Path) -> Vec<String> {
             crate::detect::SUBTITLE.contains(&ext_of(&n).as_str()).then_some(())?;
             Some(rest.split('.').find_map(lang::code).unwrap_or("und").to_owned())
         })
+        .chain(have_inside(video))
         .collect();
     v.sort();
     v.dedup();

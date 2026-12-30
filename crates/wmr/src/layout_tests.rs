@@ -46,6 +46,7 @@ fn every_page(l: Layout, tag: &str) {
                 r.doubts = bad.clone();
             }
         }
+        crate::guide_tests::some_subtitles(a);
         a.plan();
         let at = a.view.iter().position(|i| a.rows[*i].name.contains("e02")).unwrap();
         a.pick(at, false, false);
@@ -62,18 +63,63 @@ fn every_page(l: Layout, tag: &str) {
 }
 
 #[test]
-fn workbench_pages() {
-    every_page(Layout::Workbench, "a");
+fn wide_pages() {
+    every_page(Layout::Compact, "compact");
 }
 
+/// The columns, their order and whole names are chosen in one menu, and what is chosen for a file is a press away.
 #[test]
-fn wide_pages() {
-    every_page(Layout::Wide, "b");
+fn compact_lines_are_set_out() {
+    use crate::app::Sort;
+    let (_d, mut h) = open(vec2(1280.0, 800.0), false, Layout::Compact, 3);
+    let press = |h: &mut H, n: &str| {
+        h.get_by_label(n).click();
+        h.step();
+        h.step();
+    };
+    press(&mut h, "Sort by episode or track");
+    let a = app(&mut h);
+    let last = |a: &App| a.rows[*a.view.last().unwrap()].item.info.episode_title.clone();
+    assert_eq!((a.sort, last(a).as_str()), ((Sort::Episode, false), "Where Is It?"));
+    press(&mut h, "Columns");
+    shot(&mut h, "compact-columns");
+    press(&mut h, "Old name and new name");
+    press(&mut h, "Cut from the old name");
+    assert_eq!(app(&mut h).sort.0, Sort::Cut);
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    h.get_by_label("Sort by new name");
+    shot(&mut h, "compact-whole");
+    // The number is reached with one press, and Play opens the player.
+    let a = app(&mut h);
+    let at = a.view.iter().position(|i| a.rows[*i].name.contains("e02")).unwrap();
+    a.pick(at, false, false);
+    h.step();
+    press(&mut h, "Change number");
+    assert!(h.ctx.text_edit_focused());
+    press(&mut h, "Old and new name");
+    press(&mut h, "Play");
+    shot(&mut h, "compact-play");
+    press(&mut h, "Close the player");
+    h.get_by_label("Play");
+    press(&mut h, "All keys");
+    assert!(app(&mut h).show_keys);
+}
+
+/// A press on the map goes to that part of the list.
+#[test]
+fn the_map_goes_there() {
+    let (_d, mut h) = open(vec2(1280.0, 800.0), false, Layout::Compact, 200);
+    assert!(app(&mut h).scrolled < 1.0);
+    h.get_by_label("Map of the list").click();
+    (0..3).for_each(|_| h.step());
+    let half = app(&mut h).view.len() as f32 * crate::table::H / 2.0;
+    let at = app(&mut h).scrolled;
+    assert!((half - 400.0..half).contains(&at), "{at} of {half}");
 }
 
 #[test]
 fn title_pages() {
-    every_page(Layout::Titles, "c");
+    every_page(Layout::Covers, "covers");
 }
 
 /// Keys, a filter by kind, and the main button do the same in each.
@@ -88,8 +134,12 @@ fn the_same_work_in_each() {
         key(&mut h, Modifiers::NONE, Key::Escape);
         h.ctx.memory_mut(|m| m.stop_text_input());
         // The video format stays when it is asked to.
+        h.get_by_label("More…").click();
+        h.step();
+        h.step();
         h.get_by_label("Video format").click();
         h.step();
+        key(&mut h, Modifiers::NONE, Key::Escape);
         until(&mut h, "the format in the names", |a| a.settled() && a.rows.iter().any(|r| r.shown.ends_with("- x264.mkv")));
         let n = app(&mut h).counts.ready;
         h.get_by_label(&format!("Rename {n} files")).click();
@@ -105,7 +155,7 @@ fn the_same_work_in_each() {
 
 #[test]
 fn titles_open_and_are_walked_through() {
-    let (_d, mut h) = open(vec2(1240.0, 760.0), false, Layout::Titles, 5);
+    let (_d, mut h) = open(vec2(1240.0, 760.0), false, Layout::Covers, 5);
     let a = app(&mut h);
     // Every file is under exactly one title.
     assert_eq!(a.groups.list.iter().map(|g| g.to - g.from).sum::<usize>(), a.rows.len());
@@ -115,6 +165,9 @@ fn titles_open_and_are_walked_through() {
     h.step();
     assert!(names(app(&mut h)).iter().all(|n| n.contains("arbour")));
     assert_eq!(app(&mut h).sel.len(), 4);
+    // A short one is open from the start.
+    assert!(app(&mut h).groups.is_open(show));
+    key(&mut h, Modifiers::NONE, Key::ArrowLeft);
     assert!(!app(&mut h).groups.is_open(show));
     key(&mut h, Modifiers::NONE, Key::ArrowRight);
     assert!(app(&mut h).groups.is_open(show));
@@ -143,15 +196,43 @@ fn titles_open_and_are_walked_through() {
     assert_eq!(app(&mut h).rows.iter().filter(|r| !r.item.picked).count(), 4);
 }
 
+/// A cover goes to its title, and what stands in the list is what will be written.
+#[test]
+fn the_wall_leads_to_the_list() {
+    let (_d, mut h) = open(vec2(1280.0, 800.0), false, Layout::Covers, 20);
+    h.query_all_by_label_contains("Harbour Lights 2019, 4 files").next().expect("its cover").click();
+    (0..4).for_each(|_| h.step());
+    assert!(names(app(&mut h)).iter().all(|n| n.contains("arbour")));
+    let a = app(&mut h);
+    for r in a.rows.iter().filter(|r| r.stand() == Stand::Ready) {
+        assert!(r.shown.contains(&a.written(r, &r.item.info.episode_title).expect("its title")), "{}", r.shown);
+    }
+    let line = h.get_by_label_contains("Use harbour.lights.s01e02").rect();
+    assert!(line.bottom() < 700.0, "in sight: {line:?}");
+    // The details stay with one place: the panel at the right takes over from what was open in the list.
+    shot(&mut h, "covers-title-dark");
+    h.get_by_label("Wrong show?").click();
+    (0..4).for_each(|_| h.step());
+    shot(&mut h, "covers-wrong-dark");
+    h.get_by_label("Wrong title? Search again");
+    h.get_by_label("All details").click();
+    (0..4).for_each(|_| h.step());
+    h.get_by_label("Wrong title? Search again");
+    h.get_by_label("Copy parts out…");
+    shot(&mut h, "covers-panel-dark");
+}
+
 #[test]
 fn a_question_is_answered_in_the_list() {
-    let (_d, mut h) = open(vec2(1240.0, 760.0), false, Layout::Titles, 0);
+    let (_d, mut h) = open(vec2(1240.0, 760.0), false, Layout::Covers, 0);
     let a = app(&mut h);
     let bad = Arc::new(vec![wmr_core::vet::Doubt { source: "TVmaze".into(), what: "The title has HTML in it".into(), value: "<b>".into() }]);
     a.rows.iter_mut().filter(|r| r.name.contains("arbour")).for_each(|r| r.doubts = bad.clone());
     a.sel.clear();
     a.plan();
     until(&mut h, "held back", |a| a.settled() && a.counts.look == 4);
+    h.get_by_label("Needs you 4").click();
+    (0..3).for_each(|_| h.step());
     h.get_by_label("Use it anyway").click();
     h.step();
     until(&mut h, "let through", |a| a.settled() && a.counts.look == 0);
@@ -201,7 +282,7 @@ fn savings_and_held_files() {
     use crate::saves::Held;
     use wmr_core::convert::Made;
     use wmr_core::estimate::{Measured, Sizes};
-    for (l, tag) in [(Layout::Workbench, "a"), (Layout::Wide, "b"), (Layout::Titles, "c")] {
+    for (l, tag) in [(Layout::Compact, "compact"), (Layout::Covers, "covers")] {
         for (size, end) in [(vec2(1280.0, 800.0), "dark"), (vec2(900.0, 560.0), "small")] {
             let d = tempfile::tempdir().unwrap();
             let names = ["Night Ferry (1987).mkv", "The Glass Orchard (2011).mkv", "Harbour Lights - S01E01.mkv", "Harbour Lights - S01E02.mkv", "Harbour Lights - S01E03.mkv"];
@@ -260,7 +341,13 @@ fn savings_and_held_files() {
             until(&mut h, "kept", |a| a.settled() && a.counts.held == 2);
             assert!(d.path().join("0 new.mkv").exists() && !d.path().join("0 (check this).mkv").exists());
             assert_eq!(app(&mut h).rows[0].conv, Some(Ok(1.0)));
-            h.get_by_label("Discard all").click();
+            h.step();
+            h.step();
+            h.get_by_label("Delete 2 new files…").click();
+            h.step();
+            h.step();
+            shot(&mut h, &format!("{tag}-delete-{end}"));
+            h.get_by_label("Delete 2 files").click();
             until(&mut h, "discarded", |a| a.settled() && a.counts.held == 0);
             assert!(!d.path().join("2 (check this).mkv").exists() && !d.path().join("2 new.mkv").exists());
             assert!(names.iter().all(|n| d.path().join(n).exists()));
@@ -274,7 +361,7 @@ fn savings_and_held_files() {
 fn logos_of_companies() {
     use wmr_core::companies::{Company, Logo};
     use wmr_core::titles::Names;
-    for (l, tag) in [(Layout::Workbench, "a"), (Layout::Wide, "b"), (Layout::Titles, "c")] {
+    for (l, tag) in [(Layout::Compact, "compact"), (Layout::Covers, "covers")] {
         for (size, end) in [(vec2(1280.0, 800.0), "dark"), (vec2(900.0, 560.0), "small")] {
             let d = tempfile::tempdir().unwrap();
             let names = ["Night Ferry (1987).mkv", "The Glass Orchard (2011).mkv", "Harbour Lights - S01E01.mkv"];
@@ -314,7 +401,7 @@ fn logos_of_companies() {
             }
             h.step();
             // One company, once in the details. The title row has it too.
-            assert_eq!(shown(&h), if tag == "c" { 2 } else { 1 }, "{tag} {end}");
+            assert_eq!(shown(&h), if l == Layout::Covers { 2 } else { 1 }, "{tag} {end}");
             assert!(h.query_by_label("Paper Boat").is_some());
             shot(&mut h, &format!("{tag}-logos-{end}"));
             app(&mut h).st.logos = false;
@@ -388,9 +475,9 @@ fn a_renamed_file_is_shown_by_its_new_name() {
         app(&mut h).rename();
         until(&mut h, "renamed", |a| a.rows.iter().all(|r| r.stand() == Stand::Done) && a.settled());
         let a = app(&mut h);
-        assert!(a.rows.iter().all(|r| r.name.starts_with("Harbour Lights (2019) - S01E0") && r.item.path.exists()));
+        assert!(a.rows.iter().all(|r| r.shown.contains("Harbour Lights (2019) - S01E0") && r.called(Tab::Subtitles).starts_with("Harbour Lights (2019) - S01E0") && r.name.starts_with("harbour") && r.item.path.exists()));
         let i = a.rows.iter().position(|r| r.item.path == one).unwrap();
-        assert!(a.rows[i].says().starts_with("Renamed, but") && a.has_problems());
+        assert!(a.rows[i].says().starts_with("Renamed, but") && !a.problems.is_empty());
         assert_eq!(a.rows.iter().filter(|r| r.lacks.is_some()).count(), 1);
         let id = a.rows[i].id;
         a.sel = [id].into();
@@ -401,10 +488,10 @@ fn a_renamed_file_is_shown_by_its_new_name() {
             h.render().unwrap().save(format!("{o}/lacks-{l:?}.png")).unwrap();
         }
         std::fs::remove_dir_all(&block).unwrap();
-        h.get_by_label("Save the details again").click();
+        h.get_by_label("Save the info again").click();
         h.step();
         until(&mut h, "saved", |a| a.rows[i].lacks.is_none());
-        assert!(block.is_file() && !app(&mut h).has_problems());
+        assert!(block.is_file() && app(&mut h).problems.is_empty());
     }
 }
 

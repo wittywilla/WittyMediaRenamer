@@ -54,7 +54,7 @@ pub struct Watch {
 pub type Found = Vec<(PathBuf, Folder)>;
 
 /// Whether the system can tell of changes there. For anything on a network it can't be relied on.
-fn is_near(p: &Path) -> bool {
+pub(crate) fn is_near(p: &Path) -> bool {
     !netfs::is_remote(p) && !matches!(Place::of(p), Place::Mounted | Place::Smb | Place::Nfs)
 }
 

@@ -132,7 +132,7 @@ pub const SURE: f64 = 0.72;
 
 pub fn find(st: &Settings, path: &Path, info: &Info) -> Result<(Vec<Found>, Option<Found>), String> {
     let all = if info.kind == Kind::Game { crate::games::identify(path, info)? } else { lookup::search(st, info)? };
-    let best = match all.first().filter(|f| f.score >= SURE) {
+    let best = match all.first().filter(|f| f.score >= SURE && !tied(info, &all)) {
         Some(f) => {
             let mut f = f.clone();
             let more = lookup::elsewhere(st, info, &all, &f);
@@ -148,6 +148,44 @@ pub fn find(st: &Settings, path: &Path, info: &Info) -> Result<(Vec<Found>, Opti
         None => None,
     };
     Ok((all, best))
+}
+
+/// Whether another title fits as well, so that only a person can tell: two of one name from different years, and no year
+/// in the file's name.
+pub fn tied(info: &Info, all: &[Found]) -> bool {
+    let Some(best) = all.first() else { return false };
+    let key = |f: &Found| crate::text::key(&f.title);
+    info.year.is_none()
+        && info.ids.is_empty()
+        && all.iter().skip(1).filter(|f| f.score >= SURE && best.score - f.score < 0.03 && f.kind == best.kind).any(|f| {
+            // The same one at two services may differ by a year, or lack it.
+            key(f) == key(best) && f.year.zip(best.year).is_some_and(|(a, b)| a.abs_diff(b) > 1)
+        })
+}
+
+/// After a person gave an episode another number, as the names count it: its title, day and details follow, so that
+/// nothing of the old one is kept.
+pub fn corrected(item: &mut Item, orders: &[Order], n: &Numbering) {
+    if item.found.is_none() || orders.is_empty() || !item.info.kind.is_series() {
+        return;
+    }
+    let pick = |k: &str| orders.iter().find(|o| o.key == k).or(orders.first());
+    let (Some(from), Some(to)) = (pick(&n.from), pick(&n.to)) else { return };
+    let mut i = item.info.clone();
+    i.date.clear();
+    i.episode_title.clear();
+    i.absolute = None;
+    item.ep = if i.season.is_some() && !i.episodes.is_empty() { lookup::number(&mut i, to, to) } else { None };
+    item.problem.clear();
+    if item.ep.is_none() && !i.sxe().is_empty() {
+        item.problem = format!("{} isn't in “{}”", i.sxe(), to.label);
+    }
+    // What the file is read as changes with it: another order chosen later starts from there.
+    let mut back = i.clone();
+    if item.ep.is_some() && lookup::number(&mut back, to, from).is_some() {
+        (item.read.season, item.read.episodes, item.read.absolute) = (back.season, back.episodes, None);
+    }
+    item.info = i;
 }
 
 /// Which order a show's files are numbered in, and which to write.
@@ -204,6 +242,11 @@ fn name_of(item: &Item, st: &Settings, chars: &Chars) -> Result<String, String> 
         if i.season.is_none() && i.kind.is_series() { pattern.replace("/Season {season:02}", "") } else { pattern };
     let old = item.path.file_stem().unwrap_or_default().to_string_lossy();
     template::render_with(&pattern, i, &old, chars)
+}
+
+/// The path a file has after this action.
+pub fn path_for(item: &Item, st: &Settings, action: Action) -> Result<PathBuf, String> {
+    if action == Action::Info { Ok(item.path.clone()) } else { new_path(item, st) }
 }
 
 /// The new path of a file: its own when it is to keep it.
@@ -345,7 +388,7 @@ pub fn run(
                     orders: os,
                 },
                 what.metadata,
-                st.artwork,
+                st.want(),
                 st.keep_name.then(|| it.name()).as_deref(),
             );
             written.extend(w.made.iter().map(|m| m.path.clone()));
@@ -358,7 +401,7 @@ pub fn run(
         rename::details_for("");
         crate::settings::flush(&written);
     }
-    if !out.batch.steps.is_empty() {
+    if !out.batch.steps.is_empty() || !out.batch.made.is_empty() {
         let mut safe = true;
         if let Some(db) = db
             && let Err(e) = db.save(&out.batch)

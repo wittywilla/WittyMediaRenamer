@@ -146,7 +146,6 @@ impl Vlc {
             type Format = unsafe extern "C" fn(*mut P, *mut c_char, *mut c_uint, *mut c_uint, *mut c_uint, *mut c_uint) -> c_uint;
             let formats: Symbol<unsafe extern "C" fn(P, Format, unsafe extern "C" fn(P))> = s.f("libvlc_video_set_format_callbacks")?;
             formats(player, format, cleanup);
-            drop((callbacks, formats));
             Ok(s)
         }
     }
@@ -219,6 +218,9 @@ pub fn helper(dir: Option<PathBuf>) {
     });
     let mut volume = 60;
     let mut want: Option<i64> = None;
+    let mut own_words = true;
+    // The video's own subtitle that was put away.
+    let mut away = None;
     let mut last = (false, false, -2, -2);
     loop {
         match rx.recv_timeout(Duration::from_millis(15)) {
@@ -226,6 +228,7 @@ pub fn helper(dir: Option<PathBuf>) {
                 let (word, rest) = l.split_once(' ').unwrap_or((&l, ""));
                 match word {
                     "open" => {
+                        (want, away) = (None, None);
                         if let Err(e) = vlc.open(rest) {
                             fail(&mut out, &e);
                         }
@@ -242,6 +245,7 @@ pub fn helper(dir: Option<PathBuf>) {
                     "pause" => vlc.call("libvlc_media_player_set_pause", 1),
                     "seek" => want = rest.parse().ok(),
                     "volume" => volume = rest.parse().unwrap_or(volume),
+                    "words" => own_words = rest != "off",
                     "stop" => {
                         vlc.int("libvlc_media_player_stop");
                     }
@@ -255,8 +259,19 @@ pub fn helper(dir: Option<PathBuf>) {
             // The app is gone.
             Err(_) => std::process::exit(0),
         }
-        if let Some(t) = want.take() {
+        // Playing or paused: before that a place in the video is forgotten.
+        let open = matches!(vlc.int("libvlc_media_player_get_state"), 3 | 4);
+        if open && let Some(t) = want.take() {
             vlc.seek(t);
+        }
+        if open {
+            let shows = vlc.int("libvlc_video_get_spu");
+            if !own_words && shows >= 0 {
+                away = Some(shows);
+                vlc.call("libvlc_video_set_spu", -1);
+            } else if own_words && let Some(n) = away.take() {
+                vlc.call("libvlc_video_set_spu", n);
+            }
         }
         if vlc.int("libvlc_audio_get_volume") != volume {
             vlc.call("libvlc_audio_set_volume", volume);

@@ -17,6 +17,9 @@ use crate::settings::Settings;
 use crate::titles::Names;
 use crate::{text, vet};
 
+/// What people have to know before they use or pass on a logo.
+pub const RIGHTS: &str = "Logos belong to the companies they stand for. Most are trademarks and many are under copyright, even where Wikimedia Commons calls one \"public domain\". They are meant for your own library. Before you publish, share or sell anything with a logo in it, read its page on Wikimedia Commons and ask its owner if you are unsure. WittyMediaRenamer and the Wikimedia Foundation give you no right to use them.";
+
 /// What a company can have done, and how it is called.
 pub const ROLES: &[(&str, &str)] = &[
     ("network", "Network"),
@@ -188,6 +191,88 @@ fn logo_of(e: &Value) -> Logo {
     if fits { Logo::Url(format!("https://commons.wikimedia.org/wiki/Special:FilePath/{}?width=500", enc(&name))) } else { Logo::None }
 }
 
+const COMMONS: &str = "https://commons.wikimedia.org/";
+
+/// The file's name out of an address of Wikimedia Commons, or a name as it stands there. For the logo a person picks.
+pub fn commons_logo(typed: &str) -> Option<Logo> {
+    let t = typed.trim();
+    let name = if let Some(rest) = t.strip_prefix(COMMONS) {
+        // Of a gallery's address too: `...#/media/File:Name.svg`.
+        let i = rest.rfind("File:")?;
+        decoded(rest[i + 5..].split(['?', '#', '&']).next()?)
+    } else {
+        t.strip_prefix("File:")?.to_owned()
+    };
+    let name = name.replace('_', " ").trim().to_owned();
+    let kind = [".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif"].iter().any(|e| name.to_lowercase().ends_with(e));
+    let fits = kind && name.len() < 250 && !name.contains(['/', '\\', '|', '#']) && !name.chars().any(char::is_control);
+    fits.then(|| Logo::Url(format!("{COMMONS}wiki/Special:FilePath/{}?width=500", enc(&name))))
+}
+
+/// `%20` and the like as what they stand for.
+fn decoded(t: &str) -> String {
+    let b = t.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        let two = b.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+        match two.filter(|_| b[i] == b'%') {
+            Some(c) => {
+                out.push(c);
+                i += 3;
+            }
+            None => {
+                out.push(b[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Where a logo of Wikimedia Commons is described, and what is said there of its rights.
+fn commons_rights(url: &str) -> Option<(String, String)> {
+    static SAID: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Mutex::default);
+    let name = url.strip_prefix(COMMONS)?.strip_prefix("wiki/Special:FilePath/")?.split('?').next()?.to_owned();
+    let page = format!("{COMMONS}wiki/File:{name}");
+    if let Some(t) = SAID.lock().unwrap_or_else(|e| e.into_inner()).get(&name) {
+        return Some((page, t.clone()));
+    }
+    let ask = format!("{COMMONS}w/api.php?format=json&action=query&prop=imageinfo&iiprop=extmetadata&iiextmetadatafilter=LicenseShortName|Restrictions&titles=File:{name}");
+    let v = net::json(&ask, &[]).unwrap_or_default();
+    let info = v["query"]["pages"].as_object().and_then(|p| p.values().next()).map(|p| p["imageinfo"][0]["extmetadata"].clone()).unwrap_or_default();
+    let said = |k: &str| cut(&s(&info[k]["value"]));
+    let license = said("LicenseShortName");
+    let mut t = if license.is_empty() { "Its rights couldn't be read".to_owned() } else { format!("{license}, says Wikimedia Commons") };
+    if said("Restrictions").contains("trademark") {
+        t.push_str(". Marked there as a trademark");
+    }
+    t.push_str(". The logo belongs to its owner: read its page before you pass it on");
+    if !license.is_empty() {
+        SAID.lock().unwrap_or_else(|e| e.into_inner()).insert(name, t.clone());
+    }
+    Some((page, t))
+}
+
+/// Notes at a picture where it is from and whose it is, so that it is known wherever the file goes.
+pub(crate) fn credit(p: &mut Package, file: &str, url: &str) {
+    let Some((page, rights)) = commons_rights(url) else { return };
+    let _ = p.change(|m| {
+        let Some(list) = m.entry("record").or_insert_with(|| json!({})).as_object_mut().map(|r| r.entry("sources").or_insert_with(|| json!([]))).and_then(Value::as_array_mut) else { return };
+        let there = list.iter().find(|x| x["link"]["url"] == page.as_str()).map(|x| s(&x["id"]));
+        let id = there.unwrap_or_else(|| {
+            let id = (1..).map(|n| format!("source{n}")).find(|id| !list.iter().any(|x| x["id"] == id.as_str())).expect("endless");
+            list.push(json!({"id": id, "kind": "service", "label": "Wikimedia Commons", "link": {"label": "Wikimedia Commons", "url": page}, "license": rights}));
+            id
+        });
+        let all = m.get_mut("pictures").and_then(Value::as_array_mut).into_iter().flatten();
+        for x in all.filter(|x| x["file"] == file) {
+            x["source"] = id.clone().into();
+            x["license"] = rights.clone().into();
+        }
+    });
+}
+
 fn ask(ids: &[String]) -> Option<Value> {
     net::json(&format!("{WD}wbgetentities&props=labels|claims&languages=en|mul&ids={}", enc(&ids.join("|"))), &[]).ok()
 }
@@ -307,21 +392,28 @@ pub fn fill(st: &Settings, title: &str, f: &mut Found) {
             }
         }
     }
-    for c in list.iter_mut().filter(|c| c.role == "network" && c.logo == Logo::None) {
-        c.logo = channel_logo(&c.name);
+    // Few: each is a question or two, and the service takes only so many.
+    for role in ["network", "studio"] {
+        for c in list.iter_mut().filter(|c| c.role == role && c.logo == Logo::None).take(2) {
+            c.logo = logo_by_name(&c.name, role);
+        }
     }
     std::sync::Arc::make_mut(&mut f.names).companies = list;
 }
 
-/// The logo of a channel or a streaming service, by its exact name: a service that names one often gives no more.
-fn channel_logo(name: &str) -> Logo {
-    let key = format!("channel {}", text::key(name));
+/// The logo of a channel, a streaming service or a studio, by its exact name: a service that names one often gives no more.
+fn logo_by_name(name: &str, role: &str) -> Logo {
+    let key = format!("{role} {}", text::key(name));
     if let Some((_, l)) = KNOWN.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return l.clone();
     }
     let plain: String = name.chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect();
     // Station, channel, network, specialty channel, streaming service.
-    let kinds = ["Q1616075", "Q2001305", "Q1254874", "Q561068", "Q59152282", "Q63789565"].map(|k| format!("P31={k}")).join("|");
+    let channels = &["Q1616075", "Q2001305", "Q1254874", "Q561068", "Q59152282", "Q63789565"][..];
+    // Film production company, television production company, film studio, animation studio, film distributor.
+    let studios = &["Q1762059", "Q10689397", "Q375336", "Q1107679", "Q368290"][..];
+    let kinds = if role == "studio" { studios } else { channels };
+    let kinds = kinds.iter().map(|k| format!("P31={k}")).collect::<Vec<_>>().join("|");
     let ids = search(&format!("{plain} haswbstatement:P154 haswbstatement:{kinds}"));
     let Some(v) = (if ids.is_empty() { Some(Value::Null) } else { ask(&ids) }) else { return Logo::None };
     let e = ids.iter().map(|i| &v["entities"][i]).find(|e| text::key(&label(e)) == text::key(name));
@@ -429,6 +521,7 @@ pub(crate) fn store(p: &mut Package, n: &Names, by_hand: bool, logos: bool, out:
     // A logo for each company, not for each thing it did.
     let mut members: BTreeMap<String, String> = BTreeMap::new();
     let mut added = Vec::new();
+    let mut credits: Vec<(String, String)> = Vec::new();
     for c in &list {
         let key = text::key(&c.name);
         if members.contains_key(&key) {
@@ -457,6 +550,9 @@ pub(crate) fn store(p: &mut Package, n: &Names, by_hand: bool, logos: bool, out:
         match put {
             Ok(f) => {
                 added.push(f.clone());
+                if let Logo::Url(u) = &c.logo {
+                    credits.push((f.clone(), u.clone()));
+                }
                 members.insert(key, f);
             }
             Err(e) => out.problems.push(format!("The logo of {} was left out: {e}", text::printable(&c.name))),
@@ -484,6 +580,9 @@ pub(crate) fn store(p: &mut Package, n: &Names, by_hand: bool, logos: bool, out:
             m.shift_remove("extensions");
         }
     });
+    if done.is_ok() {
+        credits.iter().for_each(|(f, u)| credit(p, f, u));
+    }
     let mut maybe_gone = added;
     match done {
         Err(e) => out.problems.push(format!("Networks, studios and labels were left out: {e}")),
@@ -655,6 +754,21 @@ fn for_a_game(list: &[Company], members: &BTreeMap<String, String>, pictures: &H
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_logo_by_the_address_of_its_page() {
+        let want = Some(Logo::Url("https://commons.wikimedia.org/wiki/Special:FilePath/Lantern%20Works%20logo.svg?width=500".into()));
+        for t in [
+            "https://commons.wikimedia.org/wiki/File:Lantern_Works_logo.svg",
+            " https://commons.wikimedia.org/wiki/Category:Logos#/media/File:Lantern%20Works%20logo.svg?x=1 ",
+            "File:Lantern Works logo.svg",
+        ] {
+            assert_eq!(commons_logo(t), want, "{t}");
+        }
+        for t in ["", "https://example.com/wiki/File:A.svg", "https://commons.wikimedia.org/wiki/Main_Page", "File:../../a.svg", "File:A.exe", "File:A%2Fb.svg|x.png"] {
+            assert_eq!(commons_logo(t), None, "{t}");
+        }
+    }
 
     #[test]
     fn what_services_say() {

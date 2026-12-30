@@ -33,6 +33,8 @@ pub enum Tab {
     History,
     /// Converts by itself what arrives in watched folders.
     Auto,
+    /// Tidies up what is on the disk already.
+    Tools,
     Prefs,
 }
 
@@ -55,16 +57,21 @@ pub enum Filter {
     #[default]
     All,
     Go,
+    Guess,
     Look,
     Right,
     Done,
 }
 
+/// In place of a run's name: undo brings back what was taken off the list.
+pub const LIST: &str = "list";
+
 impl Filter {
     fn takes(self, s: Stand) -> bool {
         match self {
             Filter::All => true,
-            Filter::Go => matches!(s, Stand::Ready | Stand::Read),
+            Filter::Go => s == Stand::Ready,
+            Filter::Guess => s == Stand::Read,
             Filter::Look => matches!(s, Stand::Failed | Stand::Doubt | Stand::Blocked | Stand::Choose),
             Filter::Right => s == Stand::Right,
             Filter::Done => s == Stand::Done,
@@ -78,6 +85,11 @@ pub enum Sort {
     Added,
     Name,
     New,
+    Title,
+    Year,
+    Number,
+    Episode,
+    Cut,
     Stand,
     Kind,
     Size,
@@ -104,9 +116,12 @@ pub struct Row {
     /// It was renamed, but not all of its details could be written.
     pub lacks: Option<String>,
     pub subs: Vec<Sub>,
+    /// The languages and types wanted for it, and how far each is.
+    pub slots: Vec<crate::subs_page::Slot>,
+    /// The subtitles in its `.wittyinfo`: as changed here, and as saved.
+    pub saved: Option<Vec<(wmr_core::submatch::Saved, wmr_core::submatch::Saved)>>,
+    pub saved_asked: bool,
     pub sub_note: Option<Result<String, String>>,
-    /// The subtitle that looked odd when it came.
-    pub sub_odd: Option<String>,
     pub sets: Vec<(bool, Set)>,
     pub set_note: Option<Result<String, String>>,
     pub conv: Option<Result<f32, String>>,
@@ -137,8 +152,8 @@ impl Row {
     pub fn says(&self) -> String {
         match self.stand() {
             Stand::Failed => self.done.as_ref().and_then(|d| d.as_ref().err()).cloned().unwrap_or_default(),
-            Stand::Looking => "Looking it up".into(),
-            Stand::Done => self.lacks.as_ref().map_or_else(|| "Renamed".into(), |e| format!("Renamed, but its details weren't all saved: {e}")),
+            Stand::Looking => "Searching online".into(),
+            Stand::Done => self.lacks.as_ref().map_or_else(|| "Renamed".into(), |e| format!("Renamed, but not all of its info was saved: {e}")),
             Stand::Doubt => format!("Odd data: {}", self.doubts[0].what),
             Stand::Choose => self.why.clone().unwrap_or_default(),
             Stand::Blocked => match (&self.clash, &self.to) {
@@ -147,17 +162,26 @@ impl Row {
                 _ => String::new(),
             },
             Stand::Right => "Has the right name".into(),
-            Stand::Read => "Named by its old name: not looked up".into(),
+            Stand::Read => "A guess from the old file name: not searched yet".into(),
             Stand::Ready => "Ready".into(),
         }
     }
 
-    pub fn goes(&self) -> bool {
-        self.item.picked && matches!(self.to, Some(Ok(_))) && matches!(self.stand(), Stand::Ready | Stand::Read)
+    /// What it is called: on the page for names what it was called before, elsewhere what it is called now.
+    pub fn called(&self, tab: Tab) -> std::borrow::Cow<'_, str> {
+        if tab == Tab::Rename { (&*self.name).into() } else { self.item.name().into() }
+    }
+
+    /// Whether something would come of it: a new name, or only its info.
+    pub fn fits(&self, a: Action) -> bool {
+        matches!(self.to, Some(Ok(_))) && (matches!(self.stand(), Stand::Ready | Stand::Read) || a == Action::Info && self.stand() == Stand::Right)
     }
 
     pub fn edit(&mut self) -> &mut Item {
-        self.done = None;
+        // The name it was given is the old one from here on.
+        if self.done.take().is_some_and(|d| d.is_ok()) {
+            self.name = self.item.name();
+        }
         Arc::make_mut(&mut self.item)
     }
 }
@@ -174,11 +198,13 @@ pub struct Toast {
 pub struct Counts {
     pub all: usize,
     pub go: usize,
+    pub guess: usize,
     pub look: usize,
     pub right: usize,
     pub done: usize,
-    /// Ticked and able to be renamed.
+    /// Ticked and able to be renamed: with a title that was found, and only guessed from the old name.
     pub ready: usize,
+    pub guessed: usize,
     pub ticked: usize,
     pub odd: usize,
     pub unasked: usize,
@@ -228,6 +254,8 @@ pub struct App {
     /// Where old names end, in each layout.
     pub split: [f32; 3],
     pub laid: Shape,
+    pub lines: crate::table::Lines,
+    pub splice: crate::splice::Splice,
     pub groups: crate::groups::Groups,
     pub facets: crate::layout::Facets,
     pub kind_only: Option<Kind>,
@@ -251,12 +279,15 @@ pub struct App {
     records: Option<(Vec<PathBuf>, usize, bool)>,
     pub hide_odd: bool,
     pub past: Vec<Past>,
+    pub deeds: Vec<wmr_core::record::Deed>,
     pub past_all: i64,
     pub past_find: String,
     pub past_sel: Option<String>,
-    held: HashMap<String, Batch>,
+    pub held: HashMap<String, Batch>,
     pub last: Option<String>,
     pub presets: Vec<Preset>,
+    /// What was last taken off the list, and where it was.
+    gone: Vec<(usize, Row)>,
     pub preset: usize,
     pub saving: crate::saves::Measuring,
     pub logos: crate::names::Logos,
@@ -265,14 +296,34 @@ pub struct App {
     /// The new file is looked at, not the old one.
     pub see_new: Option<Id>,
     pub into: (bool, bool),
+    /// What the last job did, until it is closed.
+    pub report: Option<crate::guide::Report>,
+    pub watch: Option<crate::subs_page::Watch>,
+    pub tools: crate::tools_page::Tools,
+    /// The page the list was last narrowed down for.
+    sifted_for: Tab,
     closing: bool,
     pub prefs: Prefs,
     /// What is typed in the Format menu.
     pub typed: wmr_pages::naming::Typed,
     pub page: Page,
+    /// "Tell me more" is open.
+    pub learn: bool,
     pub inside: Option<crate::inside::Inside>,
     pub names: Option<crate::names::NamesWindow>,
-    setup: Option<Setup>,
+    pub setup: Option<Setup>,
+    /// The rest of a run, after the names.
+    pub run: Option<crate::run::Run>,
+    /// Files came that are to be searched for.
+    pub fresh: bool,
+    /// Names that are only guesses are renamed too.
+    pub guesses_too: bool,
+    /// Jobs take the selected files instead of the ticked ones.
+    pub only_sel: bool,
+    /// Asked before the videos are replaced.
+    pub sure: bool,
+    /// The tutorial that runs, and its step.
+    pub tour: Option<(&'static str, usize)>,
     tools_asked: bool,
 }
 
@@ -306,7 +357,9 @@ impl App {
             follow: false,
             scrolled: 0.0,
             split: [0.43, 0.36, 0.55],
-            laid: Shape::Workbench,
+            laid: Shape::Covers,
+            lines: Default::default(),
+            splice: Default::default(),
             groups: Default::default(),
             facets: Default::default(),
             kind_only: None,
@@ -330,29 +383,43 @@ impl App {
             records: None,
             hide_odd: false,
             past: Vec::new(),
+            deeds: Vec::new(),
             past_all: 0,
             past_find: String::new(),
             past_sel: None,
             held: HashMap::new(),
             last: None,
             presets: convert::presets(),
-            preset: 0,
+            gone: Vec::new(),
+            preset: crate::saves::first(),
             saving: Default::default(),
             logos: Default::default(),
             auto: Default::default(),
             results: Default::default(),
             see_new: None,
             into: (true, false),
+            report: None,
+            watch: None,
+            tools: Default::default(),
+            sifted_for: Tab::Rename,
             closing: false,
             prefs,
             typed: wmr_pages::naming::Typed::default(),
             page: Page::General,
+            learn: false,
             inside: None,
             names: None,
             setup,
+            tour: None,
+            run: None,
+            fresh: false,
+            guesses_too: false,
+            only_sel: false,
+            sure: false,
             tools_asked: false,
         };
 
+        a.into = crate::guide::chapters_into(a.st.metadata);
         if !open.is_empty() {
             a.add(open);
         }
@@ -386,10 +453,14 @@ impl App {
         self.cursor.filter(|c| self.sel.contains(c)).and_then(|c| self.at(c))
     }
 
-    /// The selected files, or all that are ticked when there is one or none.
-    pub fn chosen(&self) -> Vec<(Id, Arc<Item>)> {
-        let many = self.sel.len() > 1;
-        self.rows.iter().filter(|r| if many { self.sel.contains(&r.id) } else { r.item.picked }).map(|r| (r.id, r.item.clone())).collect()
+    /// Whether only the selected files are worked on: chosen beside the main button.
+    pub fn narrowed(&self) -> bool {
+        self.only_sel && self.sel.len() > 1
+    }
+
+    /// Whether a job takes this file. Everywhere the same: the ticked ones, unless only the selected are asked for.
+    pub fn takes(&self, r: &Row) -> bool {
+        if self.narrowed() { self.sel.contains(&r.id) } else { r.item.picked }
     }
 
     pub fn toast(&mut self, text: impl Into<String>, good: bool) {
@@ -435,36 +506,44 @@ impl App {
         if self.is_busy(Lane::Match) {
             return;
         }
-        let many = self.sel.len() > 1 || !only_new;
+        let many = !only_new;
         let list: Vec<_> = self
             .rows
             .iter()
-            .filter(|r| if many { self.sel.contains(&r.id) } else { r.item.picked && r.item.found.is_none() && r.done.is_none() })
+            .filter(|r| if many { self.sel.contains(&r.id) } else { self.takes(r) && r.item.found.is_none() && r.done.is_none() })
             .map(|r| (r.id, r.item.clone()))
             .collect();
         if list.is_empty() {
-            return self.toast("Every ticked file has been looked up", true);
+            return self.toast("Every ticked file has been searched for", true);
         }
+        self.report = None;
         self.start(Lane::Match);
         self.work.find(list, self.st.clone(), self.numbering.clone());
     }
 
     pub fn rename(&mut self) {
+        // Undo is about the last thing that was done.
+        self.toasts.retain(|t| t.undo.as_deref() != Some(LIST));
         if self.held_up() || self.is_busy(Lane::Match) || self.plan_at.is_some() || self.is_busy(Lane::Plan) {
             return;
         }
         let list: Vec<(Item, PathBuf)> =
-            self.rows.iter().filter(|r| r.goes()).filter_map(|r| Some(((*r.item).clone(), r.to.as_ref()?.as_ref().ok()?.clone()))).collect();
+            self.rows.iter().filter(|r| self.takes(r) && r.fits(self.action) && (self.guesses_too || r.stand() != Stand::Read)).filter_map(|r| Some(((*r.item).clone(), r.to.as_ref()?.as_ref().ok()?.clone()))).collect();
         if list.is_empty() {
             return;
         }
         self.preview.stop();
+        self.report = None;
         self.start(Lane::Rename);
         let orders = self.orders.iter().map(|(k, v)| (k.clone(), (**v).clone())).collect();
         self.work.rename(list, self.st.clone(), Order2 { action: self.action, metadata: self.st.metadata }, orders);
     }
 
     pub fn undo(&mut self, id: String) {
+        if id == LIST {
+            self.toasts.retain(|t| t.undo.as_deref() != Some(LIST));
+            return self.put_back_rows();
+        }
         if self.held_up() {
             return self.toast("Wait until the running job is done", false);
         }
@@ -497,14 +576,22 @@ impl App {
         Arc::new(found.map(|f| vet::title(f, orders)).unwrap_or_default())
     }
 
+    /// An answer about files that aren't shown any more.
+    fn hush(&mut self, _: &Msg) {}
+
     fn hear(&mut self, ctx: &egui::Context, m: Msg) {
+        if self.rows.first().is_none_or(|r| r.id < crate::tools_page::FIRST) && crate::tools_page::is_ours(&m) {
+            return self.with_tools(|a| if a.rows.is_empty() { a.hush(&m) } else { a.hear(ctx, m) });
+        }
         match m {
+            Msg::Tools(c) => self.tools_came(*c),
             Msg::Found(items) => {
                 let have: std::collections::HashSet<PathBuf> = self.rows.iter().map(|r| r.item.path.clone()).collect();
                 for it in items.into_iter().filter(|i| !have.contains(&i.path)) {
                     let id = self.next;
                     self.next += 1;
                     self.rows.push(Row { id, name: it.name(), item: Arc::new(it), ..Row::default() });
+                    self.fresh |= self.st.search_added && id < crate::tools_page::FIRST;
                 }
                 self.plan();
             }
@@ -593,8 +680,8 @@ impl App {
                         if let Some(to) = o.moved.get(&r.item.path) {
                             r.lacks = o.lacking.get(&r.item.path).cloned();
                             let it = Arc::make_mut(&mut r.item);
+                            // The list goes on showing what it was called before.
                             it.path = to.clone();
-                            r.name = it.name();
                             r.done = Some(Ok(()));
                         } else if let Some(e) = bad.remove(&r.item.path) {
                             r.done = Some(Err(e));
@@ -605,20 +692,42 @@ impl App {
                     let (n, x) = (o.moved.len(), o.failed.len());
                     let s = |n: usize| if n == 1 { "" } else { "s" };
                     let text = match (n, x) {
-                        (n, 0) if !o.lacking.is_empty() => format!("{n} file{} renamed. Details of {} weren't all saved", s(n), o.lacking.len()),
+                        (n, 0) if !o.lacking.is_empty() => format!("{n} file{} renamed. The info of {} wasn't all saved", s(n), o.lacking.len()),
                         (n, 0) => format!("{n} file{} renamed", s(n)),
                         (n, x) => format!("{n} file{} renamed, {x} not", s(n)),
                     };
                     let id = o.batch.id.clone();
+                    let folder = o.moved.values().next().and_then(|p| p.parent()).map(PathBuf::from);
+                    let more = match (x, o.lacking.len(), self.st.metadata) {
+                        (x, ..) if x > 0 => "The ones that didn't work are still there under their old names. Each says why.",
+                        (_, l, _) if l > 0 => "Some have no info yet. Select one to see why, and press “Save the info again”.",
+                        (.., wmr_core::metadata::Mode::None) => "Only the names changed.",
+                        (.., wmr_core::metadata::Mode::Witty) => "Their info is saved in .wittyinfo files.",
+                        _ => "Their info is saved beside them.",
+                    };
+                    let (good, said) = (x == 0 && o.lacking.is_empty(), text.clone());
                     if !o.batch.steps.is_empty() {
                         self.last = Some(id.clone());
                         self.held.insert(id.clone(), o.batch);
                     }
                     let undo = self.last.clone().filter(|l| *l == id);
-                    self.toast_undo(text, x == 0, undo);
+                    let report = crate::guide::Report { tab: Tab::Rename, good, head: said, more: more.into(), folder, undo: undo.clone() };
+                    let now: std::collections::HashSet<&PathBuf> = o.moved.values().collect();
+                    let ids = self.rows.iter().filter(|r| now.contains(&r.item.path)).map(|r| r.id).collect();
+                    let report = self.go_on(report, ids);
+                    self.report = report;
+                    if self.tab != Tab::Rename {
+                        self.toast_undo(text, x == 0, undo);
+                    }
                     self.plan();
                 }
             },
+            Msg::Beside(m) => {
+                if let Some(r) = &mut self.run {
+                    r.before = m;
+                }
+            }
+            Msg::Also(b) => drop(self.held.insert(b.id.clone(), *b)),
             Msg::Undone { id, back, failed, batch } => {
                 let to: HashMap<PathBuf, PathBuf> = back.into_iter().collect();
                 for r in &mut self.rows {
@@ -636,28 +745,50 @@ impl App {
                     self.held.insert(id, *batch);
                 }
                 let n = to.len();
+                self.report = None;
+                self.tools_undone(&to);
                 self.toast(if failed.is_empty() { format!("{n} put back") } else { format!("{n} put back, {} not", failed.len()) }, failed.is_empty());
                 self.plan();
             }
-            Msg::Subs(id, r) => {
+            Msg::Slots(id, all, slots) => self.slots_came(id, all, slots),
+            Msg::Slot(id, n, s) => {
                 if let Some(i) = self.at(id) {
-                    match r {
-                        Ok(v) => {
-                            self.rows[i].sub_note = v.is_empty().then(|| Err("None found".into())).or(Some(Ok(format!("{} found", v.len()))));
-                            self.rows[i].subs = v;
-                        }
-                        Err(e) => self.rows[i].sub_note = Some(Err(e)),
+                    match n.and_then(|n| self.rows[i].slots.get_mut(n)) {
+                        Some(old) => *old = s,
+                        None => self.rows[i].slots.push(s),
                     }
                 }
             }
+            Msg::SubSaved(id, n, r) => {
+                if let Some(i) = self.at(id)
+                    && let Some(s) = self.rows[i].slots.get_mut(n)
+                {
+                    s.take = false;
+                    match r {
+                        Ok(p) => s.state = crate::subs_page::State::Saved(p),
+                        Err(e) => {
+                            if let crate::subs_page::State::Got(g) = &mut s.state {
+                                g.doubts.push(format!("It wasn't saved: {e}"));
+                            }
+                        }
+                    }
+                    self.rows[i].saved = None;
+                    self.rows[i].saved_asked = false;
+                }
+            }
+            Msg::SubsDone { saved, failed, place, folder } => match &mut self.run {
+                Some(r) => (r.saved, r.failed) = (saved, failed),
+                None => self.subs_done(saved, failed, place, folder),
+            },
+            Msg::SavedSubs(id, v) => {
+                if let Some(i) = self.at(id) {
+                    self.rows[i].saved = Some(v.into_iter().map(|s| (s.clone(), s)).collect());
+                }
+            }
+            Msg::SubLines(id, file, r) => self.lines_came(id, &file, r),
             Msg::SubNote(id, r) => {
                 if let Some(i) = self.at(id) {
                     self.rows[i].sub_note = Some(r);
-                }
-            }
-            Msg::SubDoubt(id, sub) => {
-                if let Some(i) = self.at(id) {
-                    self.rows[i].sub_odd = Some(sub);
                 }
             }
             Msg::Chapters(id, sets, problems) => {
@@ -701,8 +832,9 @@ impl App {
                     w.took.failed.extend(t.failed);
                 }
             }
-            Msg::Past(v, n) => {
+            Msg::Past(v, d, n) => {
                 self.past = v;
+                self.deeds = d;
                 self.past_all = n;
             }
             Msg::Details(id, e) => {
@@ -733,7 +865,8 @@ impl App {
                 }
                 self.prefs.signed_in(r);
             }
-            Msg::Parts(p, v) => {
+            Msg::Parts(p, mut v) => {
+                v.insert("VLC", wmr_preview::vlc::find(&crate::tools()).map(|p| (p, String::new())));
                 if let Some(s) = &mut self.setup {
                     s.tools(p.clone(), v.clone());
                 }
@@ -778,12 +911,14 @@ impl App {
         if self.save_at.is_some_and(|t| t <= begin) {
             self.save_now();
         }
+        self.run_on();
+        self.search_new();
         if let Some(t) = self.plan_at {
             let free = ![Lane::Plan, Lane::Rename, Lane::Scan].iter().any(|l| self.is_busy(*l));
             if free && t <= begin {
                 self.plan_at = None;
                 self.start(Lane::Plan);
-                self.work.plan(self.rows.iter().map(|r| (r.id, r.item.clone())).collect(), self.st.clone());
+                self.work.plan(self.rows.iter().map(|r| (r.id, r.item.clone())).collect(), self.st.clone(), self.action);
             } else if free {
                 ctx.request_repaint_after(t - begin);
             }
@@ -799,7 +934,7 @@ impl App {
         if before != self.toasts.len() {
             ctx.request_repaint();
         }
-        if self.dirty {
+        if self.dirty || self.sifted_for != self.listed() {
             self.dirty = false;
             self.saving.over = false;
             self.sift();
@@ -826,13 +961,17 @@ impl App {
         self.from_only = self.from_only.take().filter(|p| self.facets.places.iter().any(|x| x.0 == *p));
         let mut c = Counts { all: self.rows.len(), ..Counts::default() };
         let mut view = Vec::new();
+        let filter = if self.listed() == Tab::Rename { self.filter } else { Filter::All };
+        self.sifted_for = self.listed();
         for (i, r) in self.rows.iter().enumerate() {
             let s = r.stand();
             c.go += usize::from(Filter::Go.takes(s));
             c.look += usize::from(Filter::Look.takes(s));
             c.right += usize::from(s == Stand::Right);
             c.done += usize::from(s == Stand::Done);
-            c.ready += usize::from(r.goes());
+            c.guess += usize::from(s == Stand::Read);
+            c.ready += usize::from(r.item.picked && r.fits(self.action) && s != Stand::Read);
+            c.guessed += usize::from(r.item.picked && r.fits(self.action) && s == Stand::Read);
             c.ticked += usize::from(r.item.picked);
             c.odd += usize::from(!r.odd.is_empty() && !matches!(s, Stand::Done | Stand::Right));
             c.held += usize::from(r.held.is_some());
@@ -842,38 +981,57 @@ impl App {
                 words.iter().all(|w| t.contains(w))
             };
             let narrowed = self.kind_only.is_none_or(|k| r.item.info.kind == k) && self.from_only.as_ref().is_none_or(|p| r.item.path.starts_with(p));
-            if self.filter.takes(s) && hit && narrowed {
+            if filter.takes(s) && hit && narrowed {
                 view.push(i);
             }
         }
-        let rows = &self.rows;
-        match self.sort.0 {
-            Sort::Added => {}
-            Sort::Name => view.sort_by_cached_key(|i| job::natural(&rows[*i].name)),
-            Sort::New => view.sort_by_cached_key(|i| job::natural(&rows[*i].shown)),
-            Sort::Stand => view.sort_by_key(|i| rows[*i].stand()),
-            Sort::Kind => view.sort_by_key(|i| rows[*i].item.info.kind),
-            Sort::Size => view.sort_by_key(|i| std::cmp::Reverse(rows[*i].item.size)),
-        }
+        self.order(&mut view);
         if self.sort.1 {
             view.reverse();
         }
         self.view = view;
         self.counts = c;
-        if self.st.layout == Shape::Titles {
+        self.lines.forget();
+        if self.st.layout == Shape::Covers {
             self.gather();
         }
     }
 
     pub fn remove(&mut self, ids: &BTreeSet<Id>) {
         let next = self.next_after(ids);
-        self.rows.retain(|r| !ids.contains(&r.id));
+        let (gone, stay): (Vec<_>, Vec<_>) = std::mem::take(&mut self.rows).into_iter().enumerate().partition(|(_, r)| ids.contains(&r.id));
+        self.rows = stay.into_iter().map(|x| x.1).collect();
+        self.gone = gone;
+        self.toasts.retain(|t| t.undo.as_deref() != Some(LIST));
+        self.toast_undo(format!("{} taken off the list. The files themselves stay", crate::bars::files(self.gone.len())), true, Some(LIST.into()));
         self.sel = next.into_iter().collect();
         (self.cursor, self.anchor) = (next, next);
         self.preview.stop();
         // At once: the list is drawn before the next look at the rows.
         self.sift();
         self.plan();
+    }
+
+    /// What was taken off the list last comes back where it was.
+    fn put_back_rows(&mut self) {
+        let have: std::collections::HashSet<PathBuf> = self.rows.iter().map(|r| r.item.path.clone()).collect();
+        let mut stay = std::mem::take(&mut self.rows).into_iter();
+        for (at, r) in std::mem::take(&mut self.gone) {
+            if have.contains(&r.item.path) {
+                continue;
+            }
+            let n = at.saturating_sub(self.rows.len());
+            self.rows.extend(stay.by_ref().take(n));
+            self.rows.push(r);
+        }
+        self.rows.extend(stay);
+        self.sift();
+        self.plan();
+    }
+
+    /// Whether the last thing done was to take files off the list, and that can still be taken back.
+    pub fn list_undo(&self) -> bool {
+        self.toasts.iter().any(|t| t.undo.as_deref() == Some(LIST))
     }
 
     pub fn tick_rows(&mut self, ids: &BTreeSet<Id>, on: bool) {
@@ -907,15 +1065,20 @@ impl App {
     }
 
     pub fn modal_open(&self) -> bool {
-        self.setup.is_some() || self.inside.is_some() || self.names.is_some() || self.show_keys || self.network.open || self.records.is_some() || self.show_problems || self.closing
+        self.setup.is_some() || self.inside.is_some() || self.names.is_some() || self.show_keys || self.network.open || self.records.is_some() || self.show_problems || self.sure || self.closing
     }
 
     pub fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         ctx.set_theme(if self.st.light { egui::Theme::Light } else { egui::Theme::Dark });
-        if self.laid == Shape::Titles && !matches!(self.tab, Tab::Prefs | Tab::History | Tab::Auto) {
+        let size = if self.st.text_size.is_finite() { self.st.text_size.clamp(0.8, 2.0) } else { 1.0 };
+        if (ctx.zoom_factor() - size).abs() > 0.01 {
+            ctx.set_zoom_factor(size);
+        }
+        if self.laid == Shape::Covers && !matches!(self.tab, Tab::Prefs | Tab::History | Tab::Auto | Tab::Tools) {
             self.title_keys(&ctx);
         }
+        self.tour_keys(&ctx);
         self.auto_keys(&ctx);
         self.keys(&ctx);
         let k = colors(ui);
@@ -943,7 +1106,9 @@ impl App {
         self.names_window(&ctx);
         self.keys_window(&ctx);
         self.windows(&ctx);
+        self.tour_show(&ctx);
         self.show_toasts(&ctx);
+        wmr_ui::widgets::focus_ring(&ctx);
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let r = ctx.content_rect().shrink(6.0);
             let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop")));
@@ -967,25 +1132,23 @@ impl App {
                 (Tab::Subtitles, "Subtitles"),
                 (Tab::Chapters, "Chapters"),
                 (Tab::Convert, "Convert"),
-                (Tab::History, "History"),
+                (Tab::Tools, "Library tools"),
                 (Tab::Auto, "Automatic"),
+                (Tab::History, "History"),
             ] {
                 let on = self.tab == t;
-                let g = ui.painter().layout_no_wrap(name.into(), if on { bold(12.5) } else { wmr_ui::theme::font(12.5) }, if on { k.text } else { k.dim });
+                let g = ui.painter().layout_no_wrap(name.into(), if on { bold(13.0) } else { wmr_ui::theme::font(13.0) }, if on { k.text } else { k.dim });
                 let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0, 26.0), egui::Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, name));
                 if resp.hovered() || resp.has_focus() {
                     ui.painter().rect_filled(r, 5.0, k.hover);
                 }
                 if on {
-                    ui.painter().line_segment([r.left_bottom() + vec2(10.0, -1.0), r.right_bottom() + vec2(-10.0, -1.0)], egui::Stroke::new(2.0, k.accent));
+                    ui.painter().line_segment([r.left_bottom() + vec2(10.0, -1.0), r.right_bottom() + vec2(-10.0, -1.0)], egui::Stroke::new(2.0, k.text));
                 }
                 ui.painter().galley(r.center() - g.size() / 2.0, g, k.text);
-                if resp.clicked() {
-                    self.tab = t;
-                    if t == Tab::History {
-                        self.ask_past();
-                    }
+                if resp.on_hover_text(crate::keys::page_key(ui.ctx(), t)).clicked() {
+                    self.go_to(t);
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1009,11 +1172,8 @@ impl App {
                 self.check_tools();
             }
         }
+        self.tour_button(ui);
         self.lanes(ui, 190.0);
-    }
-
-    pub fn has_problems(&self) -> bool {
-        !self.problems.is_empty()
     }
 
     pub fn problem_button(&mut self, ui: &mut Ui, words: bool) {
@@ -1042,11 +1202,31 @@ impl App {
         lanes.into_iter().take(2).map(of).collect()
     }
 
-    pub fn busy_now(&self) -> usize {
-        self.running().len()
-    }
-
     fn windows(&mut self, ctx: &egui::Context) {
+        if self.sure {
+            let list = self.works();
+            let size: u64 = list.iter().map(|(_, i)| i.size).sum();
+            let mut done = false;
+            let m = egui::Modal::new(egui::Id::unique("sure")).show(ctx, |ui| {
+                ui.set_width(430.0);
+                ui.label(RichText::new(format!("Replace {} with new copies?", crate::bars::files(list.len()))).font(bold(14.0)));
+                ui.label(format!("To put chapters into a video, it is copied ({} in all) and the copy takes its place. Picture and sound stay the same, but this can't be undone.", wmr_panes::network::size(size)));
+                note(ui, "Only lists that surely fit are saved. For WittyMediaServer, “Inside the .wittyinfo file” does the same without touching your videos.");
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if primary(ui, "Find chapters and replace the videos", true).clicked() {
+                        done = true;
+                        self.preview.stop();
+                        self.start(Lane::Chapters);
+                        self.work.find_chapters(list.clone(), self.st.clone(), Some(self.into));
+                    }
+                    done |= ui.add(egui::Button::new("Cancel").min_size(vec2(0.0, 26.0))).clicked();
+                });
+            });
+            if done || m.should_close() {
+                self.sure = false;
+            }
+        }
         if let Some((dirs, n, mut keep)) = self.records.take() {
             let mut open = true;
             let m = egui::Modal::new(egui::Id::unique("records")).show(ctx, |ui| {
@@ -1055,10 +1235,10 @@ impl App {
                 note(ui, &format!("{} folder{} here keep a .wittymediarenamer file, with {n} renames your history doesn't have. Added to the history, they can be searched and put back.", dirs.len(), if dirs.len() == 1 { "" } else { "s" }));
                 egui::ScrollArea::vertical().max_height(90.0).show(ui, |ui| {
                     for d in dirs.iter().take(200) {
-                        wmr_ui::widgets::cut(ui, RichText::new(d.display().to_string()).size(11.0).color(colors(ui).faint));
+                        wmr_ui::widgets::cut(ui, RichText::new(d.display().to_string()).size(12.0).color(colors(ui).faint));
                     }
                 });
-                ui.checkbox(&mut keep, "Do the same from now on, without asking");
+                wmr_ui::widgets::check(ui, &mut keep, "Do the same from now on, without asking");
                 ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                     let yes = primary(ui, "Add to history", true).clicked();
                     let no = ui.add(egui::Button::new("Leave them").min_size(vec2(0.0, 26.0))).clicked();
@@ -1174,6 +1354,7 @@ impl App {
                     self.start(Lane::Other);
                     self.work.sign_in(key, user, password);
                 }
+                Ask::Tutorial(k) => self.tour_start(k),
                 Ask::OpenNetwork => self.network.open = true,
                 Ask::OpenFolder(p) => open(&p),
                 Ask::ImportFolder(p) => {

@@ -178,6 +178,15 @@ impl Office {
         Ok(())
     }
 
+    /// Files that were looked through for damage so far, and when the last one was.
+    pub fn checked(&self) -> R<(i64, i64)> {
+        self.db()
+            .query_row("SELECT COUNT(DISTINCT print), COALESCE(MAX(at), 0) FROM health", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .map_err(e)
+    }
+
     /// Files whose last look found damage: where they were, when, and what is wrong.
     pub fn damaged(&self) -> R<Vec<(PathBuf, i64, Health)>> {
         let c = self.db();

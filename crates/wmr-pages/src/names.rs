@@ -2,15 +2,15 @@
 
 use std::collections::BTreeMap;
 
-use eframe::egui::{self, Align, Layout, RichText, ScrollArea, Ui, vec2};
+use eframe::egui::{self, Align, Layout, RichText, Ui, vec2};
 use wmr_core::chars::{Chars, ODD, Way};
 use wmr_core::model::{Info, Kind};
 use wmr_core::template::{keeping_format, render_with};
 use wmr_ui::theme::{Icon, bold, colors};
-use wmr_ui::widgets::{cut, edit, icon_button, named, note};
+use wmr_ui::widgets::{cut, edit, icon_button, named};
 
 use crate::naming;
-use crate::parts::{Cx, cell, edged, spot, wide};
+use crate::parts::{Cx, card, cell, edged, heading, note, section, spot, wide};
 
 const LABEL: f32 = 112.0;
 
@@ -68,9 +68,10 @@ fn sample(kind: Kind) -> (Info, &'static str) {
             },
             "01 aria",
         ),
-        Kind::MusicVideo => {
-            (Info { title: s("Snappy Songs"), artist: s("Sissle and Blake"), year: Some(1923), ..base }, "sissle_and_blake_snappy_songs")
-        }
+        Kind::MusicVideo => (
+            Info { title: s("Snappy Songs"), artist: s("Sissle and Blake"), year: Some(1923), ..base },
+            "sissle_and_blake_snappy_songs",
+        ),
         Kind::Audiobook => (
             Info {
                 title: s("Moby Dick"),
@@ -146,27 +147,23 @@ pub fn full(kind: Kind) -> Info {
 }
 
 pub fn page(ui: &mut Ui, cx: &mut Cx<'_>) {
-    spot(ui, "Naming style", |ui| {
-        ui.add_space(6.0);
-        presets(ui, cx);
-    });
-    ui.add_space(2.0);
-    let size = ui.available_size();
-    let high = (size.y - 128.0).max(150.0);
-    let list = (size.x * 0.4).clamp(230.0, 440.0);
+    heading(ui, "Names", "Press a kind to change how its files are called.");
+    spot(ui, "Naming style", |ui| presets(ui, cx));
+    ui.add_space(6.0);
+    let list = (ui.available_width() * 0.4).clamp(230.0, 340.0);
     spot(ui, "Patterns", |ui| {
         ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(vec2(list, high), Layout::top_down(Align::Min), |ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            ui.allocate_ui_with_layout(vec2(list, 0.0), Layout::top_down(Align::Min), |ui| {
                 ui.set_width(list);
-                ScrollArea::vertical().id_salt("kinds").auto_shrink(false).show(ui, |ui| kinds(ui, cx));
+                kinds(ui, cx);
             });
-            let w = (ui.available_width() - 4.0).max(200.0);
-            ui.allocate_ui_with_layout(vec2(w, high), Layout::top_down(Align::Min), |ui| {
-                ui.set_width(w);
-                ScrollArea::vertical().id_salt("change").auto_shrink(false).show(ui, |ui| {
-                    ui.set_width(ui.available_width() - 12.0);
+            let w = ui.available_width();
+            ui.allocate_ui_with_layout(vec2(w, 0.0), Layout::top_down(Align::Min), |ui| {
+                card(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
                     let kind = cx.held.kind;
-                    ui.label(RichText::new(kind.label()).font(bold(14.0)));
+                    ui.label(RichText::new(kind.label()).font(bold(16.0)));
                     let (info, old) = sample(kind);
                     if naming::editor(ui, cx.st, &mut cx.held.typed, &info, old, &full(kind)) {
                         cx.changed();
@@ -175,13 +172,13 @@ pub fn page(ui: &mut Ui, cx: &mut Cx<'_>) {
             });
         });
     });
-    ui.separator();
-    spot(ui, "Odd characters", |ui| odd(ui, cx));
+    section(ui, "Odd characters");
+    spot(ui, "Odd characters", |ui| card(ui, |ui| odd(ui, cx)));
 }
 
 /// Which preset is in use, and what can be done with it.
 fn presets(ui: &mut Ui, cx: &mut Cx<'_>) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let c = colors(ui).dim;
         ui.label(RichText::new("Preset").color(c));
         if naming::preset_pick(ui, cx.st, 210.0, "Preset") {
@@ -243,27 +240,32 @@ fn presets(ui: &mut Ui, cx: &mut Cx<'_>) {
 fn kinds(ui: &mut Ui, cx: &mut Cx<'_>) {
     let k = colors(ui);
     ui.spacing_mut().item_spacing.y = 1.0;
-    let w = ui.available_width() - 12.0;
+    let w = ui.available_width();
     for kind in Kind::ALL {
         let (info, old) = sample(kind);
-        let (r, resp) = ui.allocate_exact_size(vec2(w, 36.0), egui::Sense::click());
+        let (r, resp) = ui.allocate_exact_size(vec2(w, 40.0), egui::Sense::click());
         let on = cx.held.kind == kind;
-        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, format!("Change {}", kind.label())));
+        resp.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Button, true, on, format!("Change {}", kind.label()))
+        });
         if resp.clicked() {
             cx.held.kind = kind;
         }
         if on || resp.hovered() || resp.has_focus() {
-            ui.painter().rect_filled(r, 5.0, if on { k.accent.gamma_multiply(0.35) } else { k.hover });
+            ui.painter().rect_filled(r, 8.0, if on { k.accent.gamma_multiply(0.35) } else { k.hover });
         }
         let p = cx.st.pattern(kind);
         let own = p != cx.st.base_style().pattern(kind);
         let p = if cx.st.keep_format { keeping_format(p, kind) } else { p };
         let name = render_with(&p, &info, old, &cx.st.chars).unwrap_or_else(|e| e);
-        let mut ui = ui.new_child(egui::UiBuilder::new().id_salt(kind.key()).max_rect(r.shrink2(vec2(8.0, 2.0))));
+        let mut ui = ui.new_child(egui::UiBuilder::new().id_salt(kind.key()).max_rect(r.shrink2(vec2(10.0, 4.0))));
         ui.spacing_mut().item_spacing.y = 0.0;
         let head = if own { format!("{} · changed", kind.label()) } else { kind.label().to_owned() };
         // Text that can be selected would take the click.
-        for t in [RichText::new(head).size(12.5), RichText::new(name.rsplit('/').next().unwrap_or(&name)).size(11.5).color(k.accent_text)] {
+        for t in [
+            RichText::new(head).size(13.0),
+            RichText::new(name.rsplit('/').next().unwrap_or(&name)).size(12.0).color(k.accent_text),
+        ] {
             ui.add(egui::Label::new(t).selectable(false).truncate());
         }
     }
@@ -282,7 +284,7 @@ fn odd(ui: &mut Ui, cx: &mut Cx<'_>) {
     ui.scope(|ui| {
         ui.spacing_mut().interact_size.y = 20.0;
         ui.horizontal(|ui| {
-            label(ui, "Odd characters");
+            label(ui, "Instead of them");
             for way in Way::ALL {
                 let r = cell(ui, w, |ui| edged(ui, |ui| ui.radio(c.way == way, way.label())));
                 if r.on_hover_text(way.about()).clicked() {
@@ -298,7 +300,7 @@ fn odd(ui: &mut Ui, cx: &mut Cx<'_>) {
                 like.way = way;
                 let t = like.clean(TITLE);
                 let col = if c.way == way { k.accent_text } else { k.dim };
-                cell(ui, w, |ui| cut(ui, RichText::new(t).size(11.5).color(col)));
+                cell(ui, w, |ui| cut(ui, RichText::new(t).size(12.0).color(col)));
             }
         });
     });
@@ -315,7 +317,7 @@ fn odd(ui: &mut Ui, cx: &mut Cx<'_>) {
             let e = wide(edit(&mut t), 42.0)
                 .char_limit(8)
                 .text_color(k.accent_text)
-                .hint_text(RichText::new(hint).size(10.5));
+                .hint_text(RichText::new(hint).size(12.0));
             let r = ui.add(e);
             named(&r, &format!("Instead of {o}"));
             if r.changed() {

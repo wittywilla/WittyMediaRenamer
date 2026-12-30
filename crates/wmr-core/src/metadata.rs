@@ -12,11 +12,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use witty_format::{Format, Package, WITTYAUDIO, WITTYINFO, WITTYPLAY};
 
+use crate::companies;
 use crate::lookup::{ABSOLUTE, AIRED, Ep, Found, Order};
 use crate::model::{Info, Kind};
 use crate::rename::Made;
 use crate::rename::write_detail as write_whole;
-use crate::companies;
 use crate::titles::{self, Names, Title};
 
 const PROGRAM: &str = "WittyMediaRenamer";
@@ -37,18 +37,18 @@ impl Mode {
     pub const ALL: [Mode; 4] = [Mode::Witty, Mode::Standard, Mode::Both, Mode::None];
     pub fn label(self) -> &'static str {
         match self {
-            Mode::Witty => "Witty files",
-            Mode::Standard => "Standard (NFO + pictures)",
-            Mode::Both => "Both",
-            Mode::None => "None",
+            Mode::Witty => "One file",
+            Mode::Standard => "Separate files",
+            Mode::Both => "Both together",
+            Mode::None => "No info or pictures",
         }
     }
     pub fn about(self) -> &'static str {
         match self {
-            Mode::Witty => ".wittyinfo, .wittyaudio or .wittyplay, for WittyMediaServer",
-            Mode::Standard => ".nfo, poster and fanart files, for Kodi, Jellyfin, Emby and Plex",
-            Mode::Both => "Both kinds, side by side",
-            Mode::None => "Only the job itself: no details are written",
+            Mode::Witty => "For WittyMediaServer. One .wittyinfo file beside each video, with everything inside: info, posters, logos, chapters and subtitles. Music gets .wittyaudio and games .wittyplay",
+            Mode::Standard => "For Plex, Jellyfin, Emby and Kodi. Files beside each video: an .nfo file with the info, pictures, and subtitles as .srt files",
+            Mode::Both => "The .wittyinfo file and the separate files. Takes more room, and works with every server",
+            Mode::None => "Only the file names change. Subtitles are still saved if you ask for them",
         }
     }
     pub fn from_key(s: &str) -> Option<Mode> {
@@ -73,6 +73,20 @@ pub struct About<'a> {
     /// The same for an episode's title in other languages.
     pub titles: Option<&'a [Title]>,
     pub orders: &'a [Order],
+}
+
+/// What is saved of what was found. A bare `bool` stands for the pictures, with the info.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Want {
+    /// The story, the people, the genres and so on.
+    pub info: bool,
+    pub pictures: bool,
+}
+
+impl From<bool> for Want {
+    fn from(pictures: bool) -> Want {
+        Want { info: true, pictures }
+    }
 }
 
 /// What was written, and what couldn't be.
@@ -124,8 +138,16 @@ pub(crate) fn read_there(path: &Path, most: u64) -> std::io::Result<Vec<u8>> {
     disk::read(path)
 }
 
-fn open(path: &Path, format: &'static Format) -> Result<(Package, bool), String> {
-    match read_there(path, witty_format::limits::MAX_FILE + witty_format::limits::MAX_SAVES) {
+/// Reads a Witty file. With many subtitles it may be large, so what a large one holds is looked at before it is read.
+pub(crate) fn read_witty(path: &Path) -> std::io::Result<Vec<u8>> {
+    if disk::metadata(path)?.len() > witty_format::limits::MAX_FILE {
+        witty_format::archive::Archive::open(disk::File::open(path)?).map_err(std::io::Error::other)?;
+    }
+    disk::read(path)
+}
+
+pub(crate) fn open(path: &Path, format: &'static Format) -> Result<(Package, bool), String> {
+    match read_witty(path) {
         Ok(b) => {
             let p = Package::load(&b).map_err(|e| format!("{} was left alone: {e}", path.display()))?;
             // Ours to correct only while no one else worked on it.
@@ -165,7 +187,7 @@ fn list(v: &[String]) -> Value {
     v.iter().map(|s| clip(s, 200)).filter(|s| !s.is_empty()).take(50).collect::<Vec<_>>().into()
 }
 
-fn save(path: &Path, mut p: Package, out: &mut Written) -> Result<(), String> {
+pub(crate) fn save(path: &Path, mut p: Package, out: &mut Written) -> Result<(), String> {
     let now = jiff::Timestamp::now().to_string();
     p.stamp("", PROGRAM, env!("CARGO_PKG_VERSION"), &now).map_err(|e| e.to_string())?;
     if !p.changed() {
@@ -230,7 +252,12 @@ fn art(p: &mut Package, role: &str, url: &str, out: &mut Written) {
         return;
     }
     match crate::net::picture(url).and_then(|b| p.put_picture(role, b, false).map_err(|e| e.to_string())) {
-        Ok(_) => {}
+        // The title's own logo comes from Wikimedia Commons too.
+        Ok(_) => {
+            if let Some(f) = p.pictures_of(role).first() {
+                companies::credit(p, f, url);
+            }
+        }
         Err(e) => out.problems.push(format!("The {role} picture was left out: {e}")),
     }
 }
@@ -293,7 +320,9 @@ pub const FILE_KEY: &str = "wittymediarenamer.file";
 
 /// Keeps the old name. One that is there already is older still, and stays.
 fn called(m: &mut Map<String, Value>, file: &Path, was: Option<&str>) {
-    let Some(was) = was.filter(|w| !w.is_empty() && file.file_name().is_none_or(|n| n.to_string_lossy() != *w)) else { return };
+    let Some(was) = was.filter(|w| !w.is_empty() && file.file_name().is_none_or(|n| n.to_string_lossy() != *w)) else {
+        return;
+    };
     let Some(all) = m.entry("extensions").or_insert_with(|| json!({})).as_object_mut() else { return };
     let Some(own) = all.entry(FILE_KEY).or_insert_with(|| json!({})).as_object_mut() else { return };
     if !own.contains_key("originalName") {
@@ -329,15 +358,18 @@ pub fn names_there(file: &Path, info: &Info) -> (Option<Names>, Option<Names>) {
 }
 
 fn package(p: &Path) -> Option<Package> {
-    Package::load(&read_there(p, witty_format::limits::MAX_FILE).ok()?).ok()
+    Package::load(&read_witty(p).ok()?).ok()
 }
 
 fn own_file(file: &Path, info: &Info) -> PathBuf {
-    with_ext(file, match info.kind {
-        Kind::Music | Kind::Audiobook => ".wittyaudio",
-        Kind::Game => ".wittyplay",
-        _ => ".wittyinfo",
-    })
+    with_ext(
+        file,
+        match info.kind {
+            Kind::Music | Kind::Audiobook => ".wittyaudio",
+            Kind::Game => ".wittyplay",
+            _ => ".wittyinfo",
+        },
+    )
 }
 
 /// The witty file that keeps the logos of a media file: the show's, when it has one.
@@ -357,6 +389,7 @@ fn witty_video(file: &Path, a: &About<'_>, artwork: bool, was: Option<&str>, out
     let i = a.info;
     let path = with_ext(file, ".wittyinfo");
     let (mut p, ours) = open(&path, &WITTYINFO)?;
+    let before = p.doc.get("/work/ids").cloned();
     let series = i.kind.is_series();
     let kind = match i.kind {
         k if k.is_series() => "episode",
@@ -449,6 +482,20 @@ fn witty_video(file: &Path, a: &About<'_>, artwork: bool, was: Option<&str>, out
         }
     })
     .map_err(|e| format!("{}: {e}", path.display()))?;
+    // It was taken for something else before: those pictures aren't of this one.
+    let now = p.doc.get("/work/ids").cloned();
+    let other = |a: &Value, b: &Value| {
+        let (Some(a), Some(b)) = (a.as_object(), b.as_object()) else { return false };
+        let shared: Vec<bool> = a.iter().filter_map(|(k, v)| b.get(k).map(|w| w == v)).collect();
+        !shared.is_empty() && !shared.contains(&true)
+    };
+    if ours && before.zip(now).is_some_and(|(a, b)| other(&a, &b)) {
+        for role in ["poster", "backdrop", "logo", "thumb"] {
+            if !p.pictures_of(role).is_empty() {
+                p.remove_pictures(role, None).map_err(|e| e.to_string())?;
+            }
+        }
+    }
     if artwork {
         match (series, a.found, a.ep) {
             (true, _, Some(e)) => art(&mut p, "thumb", &e.image, out),
@@ -722,9 +769,48 @@ impl Nfo {
             }
         }
     }
+    fn episode_id(&mut self, f: &Found, id: &str) {
+        let by = f.source.label().to_lowercase();
+        let _ = writeln!(self.0, "  <uniqueid type=\"{}\" default=\"true\">{}</uniqueid>", by.trim_start_matches("the"), esc(id));
+    }
+    /// Without the lines a file begins with.
+    fn part(self) -> String {
+        let all = self.done();
+        all.split_once(MARK).map_or(all.clone(), |(_, rest)| rest.trim_start().to_owned())
+    }
     fn done(mut self) -> String {
         let _ = writeln!(self.0, "</{}>", self.1);
         self.0
+    }
+}
+
+/// Whether the `.nfo` here is this program's own and about something else: a title that was wrong, and is corrected now.
+fn fresh(nfo: &Path, a: &About<'_>) -> bool {
+    let Ok(b) = read_there(nfo, 16 << 20) else { return false };
+    let old = String::from_utf8_lossy(&b).into_owned();
+    if !old.contains(MARK) || !old.contains("<uniqueid") {
+        return false;
+    }
+    let ids: Vec<&String> = match a.ep {
+        Some(e) => vec![&e.id],
+        None => a.info.ids.values().collect(),
+    };
+    !ids.is_empty() && !ids.iter().any(|i| !i.is_empty() && old.contains(&format!(">{}</uniqueid>", esc(i))))
+}
+
+/// Takes away the pictures that came with the title that was here: those saved right after its `.nfo`. Any other may be a
+/// person's own, so it stays.
+fn gone(nfo: &Path, base: &Path) {
+    let when = |p: &Path| disk::metadata(p).ok()?.modified().ok();
+    let Some(then) = when(nfo) else { return };
+    for e in [".jpg", ".png", ".webp", ".jpeg"] {
+        let mut p = base.as_os_str().to_owned();
+        p.push(e);
+        let p = Path::new(&p);
+        let with_it = when(p).is_some_and(|t| t.duration_since(then).is_ok_and(|d| d.as_secs() < 120));
+        if with_it {
+            let _ = disk::remove_file(p);
+        }
     }
 }
 
@@ -773,16 +859,51 @@ fn picture_file(base: &Path, url: &str, out: &mut Written) {
     }
 }
 
-fn standard(file: &Path, a: &About<'_>, artwork: bool, out: &mut Written) {
+fn standard(file: &Path, a: &About<'_>, want: Want, out: &mut Written) {
+    let artwork = want.pictures;
+    let text_file = |path: &Path, text: &str, out: &mut Written| {
+        if want.info {
+            text_file(path, text, out);
+        }
+    };
     let i = a.info;
     let nfo = with_ext(file, ".nfo");
     match i.kind {
         k if k.is_series() => {
+            // Of another episode or show than the one that was here: its picture goes too.
+            let other = fresh(&nfo, a);
+            if other {
+                gone(&nfo, &with_ext(file, "-thumb"));
+            }
             // A file with several episodes has a part for each, one after the other.
+            let listed = |n: u32| {
+                let first = a.ep?;
+                let at = a.orders.iter().find(|o| o.eps.iter().any(|e| e.id == first.id && Some(e.season) == i.season && e.number == first.number))?;
+                at.eps.iter().find(|e| Some(e.season) == i.season && e.number == n)
+            };
+            let mut whole = String::new();
+            for (n, number) in i.episodes.iter().enumerate().skip(1) {
+                let Some(e) = listed(*number) else { continue };
+                let mut x = Nfo::new("episodedetails");
+                x.tag("title", if e.title.is_empty() { format!("Episode {number}") } else { e.title.clone() });
+                x.tag("showtitle", &i.title);
+                x.num("season", i.season);
+                x.tag("episode", number);
+                x.tag("aired", &e.aired);
+                x.tag("plot", &e.overview);
+                if let Some(f) = a.found {
+                    x.episode_id(f, &e.id);
+                }
+                debug_assert!(n > 0);
+                whole.push_str(&x.part());
+            }
+            let parted = !whole.is_empty();
             let mut x = Nfo::new("episodedetails");
             x.tag(
                 "title",
-                if i.episode_title.is_empty() {
+                if parted && let Some(e) = a.ep.filter(|e| !e.title.is_empty()) {
+                    e.title.clone()
+                } else if i.episode_title.is_empty() {
                     format!("Episode {}", i.episode().unwrap_or(0))
                 } else {
                     i.episode_title.clone()
@@ -791,22 +912,19 @@ fn standard(file: &Path, a: &About<'_>, artwork: bool, out: &mut Written) {
             x.tag("showtitle", &i.title);
             x.num("season", i.season);
             x.num("episode", i.episode());
-            if let [_, .., last] = i.episodes[..] {
+            if let [_, .., last] = i.episodes[..]
+                && !parted
+            {
                 x.tag("episodenumberend", last);
             }
             x.tag("aired", &i.date);
             if let Some(e) = a.ep {
                 x.tag("plot", &e.overview);
                 if let Some(f) = a.found {
-                    let _ = writeln!(
-                        x.0,
-                        "  <uniqueid type=\"{}\" default=\"true\">{}</uniqueid>",
-                        f.source.label().to_lowercase().trim_start_matches("the"),
-                        esc(&e.id)
-                    );
+                    x.episode_id(f, &e.id);
                 }
             }
-            text_file(&nfo, &x.done(), out);
+            text_file(&nfo, &(x.done() + &whole), out);
             if artwork && let Some(e) = a.ep {
                 picture_file(&with_ext(file, "-thumb"), &e.image, out);
             }
@@ -844,6 +962,11 @@ fn standard(file: &Path, a: &About<'_>, artwork: bool, out: &mut Written) {
                 x.tag("studio", &i.channel);
             }
             x.ids(i.ids.iter());
+            if fresh(&nfo, a) {
+                for e in ["-poster", "-thumb", "-fanart", "-clearlogo"] {
+                    gone(&nfo, &with_ext(file, e));
+                }
+            }
             text_file(&nfo, &x.done(), out);
             if artwork && let Some(f) = a.found {
                 picture_file(
@@ -906,16 +1029,36 @@ fn standard(file: &Path, a: &About<'_>, artwork: bool, out: &mut Written) {
 }
 
 /// Writes a file's details the way a job asks for.
-pub fn write(file: &Path, a: &About<'_>, mode: Mode, artwork: bool) -> Written {
-    write_with(file, a, mode, artwork, None)
+pub fn write(file: &Path, a: &About<'_>, mode: Mode, want: impl Into<Want>) -> Written {
+    write_with(file, a, mode, want, None)
 }
 
 /// The same, with the name the file had before, to be kept in its Witty file.
-pub fn write_with(file: &Path, a: &About<'_>, mode: Mode, artwork: bool, was: Option<&str>) -> Written {
+pub fn write_with(file: &Path, a: &About<'_>, mode: Mode, want: impl Into<Want>, was: Option<&str>) -> Written {
+    let want = want.into();
+    let artwork = want.pictures;
     let mut out = Written::default();
     // A person's own studios come before what was found.
-    let mine = a.found.zip(a.names).filter(|(_, n)| n.own_companies).map(|(f, n)| Found { studios: companies::studios(&n.companies), ..f.clone() });
+    let mine = a
+        .found
+        .zip(a.names)
+        .filter(|(_, n)| n.own_companies)
+        .map(|(f, n)| Found { studios: companies::studios(&n.companies), ..f.clone() });
     let a = &About { found: mine.as_ref().or(a.found), ..*a };
+    // Without the info, a Witty file still says which work it belongs to: its pictures mean nothing without that.
+    let bare = a.found.filter(|_| !want.info).map(|f| Found {
+        source: f.source,
+        id: f.id.clone(),
+        ids: f.ids.clone(),
+        title: f.title.clone(),
+        year: f.year,
+        poster: f.poster.clone(),
+        backdrop: f.backdrop.clone(),
+        logo: f.logo.clone(),
+        ..Found::default()
+    });
+    let part = a.ep.filter(|_| !want.info).map(|e| Ep { overview: String::new(), ..e.clone() });
+    let a = &About { found: bare.as_ref().or(a.found), ep: part.as_ref().or(a.ep), ..*a };
     if mode.witty() {
         let done = match a.info.kind {
             Kind::Music | Kind::Audiobook => witty_audio(file, a, artwork, was, &mut out),
@@ -934,7 +1077,7 @@ pub fn write_with(file: &Path, a: &About<'_>, mode: Mode, artwork: bool, was: Op
         }
     }
     if mode.standard() {
-        standard(file, a, artwork, &mut out);
+        standard(file, a, want, &mut out);
     }
     out
 }

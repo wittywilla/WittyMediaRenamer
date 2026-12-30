@@ -62,7 +62,8 @@ fn limit_of(kind: Kind) -> u64 {
         Kind::Manifest => MAX_MANIFEST,
         Kind::Image => MAX_IMAGE,
         Kind::Clip => MAX_CLIP,
-        Kind::Subtitle => MAX_SUBTITLE,
+        // As long as they are: only what a ZIP file itself can hold.
+        Kind::Subtitle => MAX_ARCHIVE,
         Kind::Data => MAX_DATA,
         Kind::Fingerprint => MAX_FINGERPRINT,
         Kind::Signature => MAX_SIGNATURE,
@@ -214,11 +215,8 @@ fn end_of<R: Read + Seek>(r: &mut R, len: u64) -> Result<(usize, u64, u64), Erro
     if count == u16::MAX || size == u32::MAX || offset == u32::MAX {
         return Err(broken("it uses ZIP64"));
     }
-    if usize::from(count) > MAX_MEMBERS {
-        return Err(Error::one("", format!("the archive has more than {MAX_MEMBERS} members")));
-    }
     let end_at = len - tail_len + at as u64;
-    if u64::from(offset) + u64::from(size) != end_at || size > 1 << 20 {
+    if u64::from(offset) + u64::from(size) != end_at || u64::from(size) > MAX_LIST {
         return Err(broken("its list is not where it says"));
     }
     Ok((usize::from(count), u64::from(offset), u64::from(size)))
@@ -228,8 +226,8 @@ impl<R: Read + Seek> Archive<R> {
     /// Reads and checks the list and every member's header. Nothing is unpacked.
     pub fn open(mut reader: R) -> Result<Archive<R>, Error> {
         let len = reader.seek(SeekFrom::End(0)).map_err(|e| broken(e.to_string()))?;
-        if len > MAX_FILE + MAX_SAVES {
-            return Err(Error::one("", format!("the file is larger than {}", mb(MAX_FILE))));
+        if len > MAX_ARCHIVE {
+            return Err(broken("it is larger than a ZIP file without ZIP64 can be"));
         }
         let (count, list_at, list_len) = end_of(&mut reader, len)?;
         let list = read_at(&mut reader, list_at, list_len)?;
@@ -237,6 +235,8 @@ impl<R: Read + Seek> Archive<R> {
         let mut spans = Vec::with_capacity(count);
         let mut seen = BTreeSet::new();
         let (mut total, mut others, mut saves, mut saves_packed) = (0u64, 0u64, 0u64, 0u64);
+        // Subtitles count toward nothing: a file may hold every language there is.
+        let (mut subtitles, mut subtitles_packed) = (0usize, 0u64);
         let mut manifest_first = false;
         let mut at = 0usize;
         for _ in 0..count {
@@ -317,8 +317,14 @@ impl<R: Read + Seek> Archive<R> {
             if size > 1 << 20 && size > packed.max(1).saturating_mul(MAX_RATIO) {
                 return Err(refuse("packed too tightly to be ordinary content"));
             }
-            total += size;
+            if kind != Kind::Subtitle {
+                total += size;
+            }
             match kind {
+                Kind::Subtitle => {
+                    subtitles += 1;
+                    subtitles_packed += packed;
+                }
                 Kind::Other => others += size,
                 Kind::Save => {
                     saves += size;
@@ -335,7 +341,10 @@ impl<R: Read + Seek> Archive<R> {
         if spans.windows(2).any(|w| w[0].1 > w[1].0) {
             return Err(broken("its members overlap"));
         }
-        if len.saturating_sub(saves_packed) > MAX_FILE {
+        if count - subtitles > MAX_MEMBERS {
+            return Err(Error::one("", format!("the archive has more than {MAX_MEMBERS} members besides subtitles")));
+        }
+        if len.saturating_sub(saves_packed + subtitles_packed) > MAX_FILE {
             return Err(Error::one("", format!("the file is larger than {}", mb(MAX_FILE))));
         }
         if total > MAX_UNPACKED {
@@ -414,12 +423,13 @@ pub fn write<'a>(
     let mut out = Vec::new();
     let mut list = Vec::new();
     let mut count = 0usize;
-    // Saves have their own limit and do not count toward the file's.
-    let mut saves = 0u64;
+    // Saves have their own limit and subtitles none: neither counts toward the file's.
+    let (mut saves, mut subtitles, mut subtitles_packed) = (0u64, 0usize, 0u64);
     let all = std::iter::once((MANIFEST, manifest)).chain(members);
     for (name, data) in all {
         count += 1;
-        if count > MAX_MEMBERS {
+        subtitles += usize::from(kind_of(name) == Kind::Subtitle);
+        if count - subtitles > MAX_MEMBERS || count >= usize::from(u16::MAX) {
             return Err(Error::one("", format!("the archive would have more than {MAX_MEMBERS} members")));
         }
         if !valid_member_name(name) || data.len() as u64 > limit_of(kind_of(name)) {
@@ -437,7 +447,14 @@ pub fn write<'a>(
         if kind_of(name) == Kind::Save {
             saves += body.len() as u64;
         }
-        if saves > MAX_SAVES || (out.len() as u64 + body.len() as u64).saturating_sub(saves) > MAX_FILE {
+        if kind_of(name) == Kind::Subtitle {
+            subtitles_packed += body.len() as u64;
+        }
+        let whole = out.len() as u64 + body.len() as u64;
+        if whole + MAX_LIST > MAX_ARCHIVE {
+            return Err(Error::one("", "the file would be larger than a ZIP file without ZIP64 can be"));
+        }
+        if saves > MAX_SAVES || whole.saturating_sub(saves + subtitles_packed) > MAX_FILE {
             return Err(Error::one("", format!("the file would be larger than {}", mb(MAX_FILE))));
         }
         // What the two headers share: version, flags, method, time, sum, sizes and the name's length.
@@ -445,7 +462,7 @@ pub fn write<'a>(
         for v in [20u16, 0, if store { 0 } else { 8 }, time.time, time.date] {
             common.extend_from_slice(&v.to_le_bytes());
         }
-        // All of these fit: the limits above are far under 4 GB.
+        // All of these fit: the whole was held under 4 GB above.
         for v in [crc32fast::hash(data), body.len() as u32, data.len() as u32] {
             common.extend_from_slice(&v.to_le_bytes());
         }
@@ -466,6 +483,9 @@ pub fn write<'a>(
         list.extend_from_slice(&offset.to_le_bytes());
         list.extend_from_slice(name.as_bytes());
     }
+    if list.len() as u64 > MAX_LIST {
+        return Err(Error::one("", "the archive would have too many members"));
+    }
     let (at, len) = (out.len() as u32, list.len() as u32);
     out.extend_from_slice(&list);
     out.extend_from_slice(b"PK\x05\x06\0\0\0\0");
@@ -474,7 +494,7 @@ pub fn write<'a>(
     out.extend_from_slice(&len.to_le_bytes());
     out.extend_from_slice(&at.to_le_bytes());
     out.extend_from_slice(&[0, 0]);
-    if (out.len() as u64).saturating_sub(saves) > MAX_FILE {
+    if (out.len() as u64).saturating_sub(saves + subtitles_packed) > MAX_FILE {
         return Err(Error::one("", format!("the file would be larger than {}", mb(MAX_FILE))));
     }
     Ok(out)

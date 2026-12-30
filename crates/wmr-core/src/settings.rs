@@ -35,33 +35,33 @@ impl TitleStyle {
     }
 }
 
-/// How the window is laid out.
+/// How the window is laid out. Another one needs an entry here, a drawing in the preferences and an arm in the window's
+/// `arrange`: words, buttons and what they do are the same in all of them. Names of layouts that are gone lead to the one
+/// that took their place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Layout {
-    /// Tabs above, the list, and a panel beside it.
+    /// Posters to go by, and the files under their show, film or album.
     #[default]
-    Workbench,
-    /// Whole names over the full width, everything else below.
-    Wide,
-    /// Files gathered under their show, movie or album.
-    Titles,
+    #[serde(alias = "titles")]
+    Covers,
+    /// One line for each file, for thousands of them.
+    #[serde(alias = "workbench", alias = "wide")]
+    Compact,
 }
 
 impl Layout {
-    pub const ALL: [Layout; 3] = [Layout::Workbench, Layout::Wide, Layout::Titles];
+    pub const ALL: [Layout; 2] = [Layout::Covers, Layout::Compact];
     pub fn label(self) -> &'static str {
         match self {
-            Layout::Workbench => "Workbench",
-            Layout::Wide => "Wide list",
-            Layout::Titles => "By title",
+            Layout::Covers => "Covers",
+            Layout::Compact => "Compact",
         }
     }
     pub fn about(self) -> &'static str {
         match self {
-            Layout::Workbench => "One list, with the details beside it",
-            Layout::Wide => "Long names in full, with the details below",
-            Layout::Titles => "Files gathered under their show, movie or album",
+            Layout::Covers => "Posters, with the files under each title",
+            Layout::Compact => "One line for each file, for very long lists",
         }
     }
 }
@@ -103,6 +103,8 @@ pub struct Settings {
     pub keep_name: bool,
     pub metadata: Mode,
     pub artwork: bool,
+    /// The story, the people and the like are saved. Off: only names, and the pictures if those are wanted.
+    pub story: bool,
     /// Look for the logos of titles, networks, studios and labels, and keep them in the witty files.
     pub logos: bool,
     pub title_style: TitleStyle,
@@ -115,6 +117,10 @@ pub struct Settings {
     /// Two-letter codes.
     pub subtitle_languages: Vec<String>,
     pub hearing_impaired: bool,
+    /// The types wanted in each of these languages.
+    pub subtitle_types: Vec<crate::submatch::Type>,
+    /// How the text of saved subtitles looks; none for as the player likes.
+    pub subtitle_look: Option<crate::submatch::Look>,
     /// Where renamed files go; empty for where they are.
     pub output: String,
     pub convert_output: String,
@@ -124,6 +130,8 @@ pub struct Settings {
     pub read_streams: bool,
     pub light: bool,
     pub layout: Layout,
+    /// How much larger everything is drawn.
+    pub text_size: f32,
     /// Keep the rename database.
     pub keep_history: bool,
     /// Write a `.wittymediarenamer` into each folder.
@@ -138,6 +146,18 @@ pub struct Settings {
     pub pace: crate::pace::Choice,
     /// A person's own waits, by kind of place; the rest have [`crate::pace::Place::preset`].
     pub paces: BTreeMap<crate::pace::Place, crate::pace::Pace>,
+    /// Search for the titles of files as soon as they are added.
+    pub search_added: bool,
+    /// Subtitles are found and saved in the same run as the names, where a match is sure.
+    pub also_subtitles: bool,
+    /// The same for chapters.
+    pub also_chapters: bool,
+    /// Offer a tutorial when a page is opened for the first time.
+    pub tutorials: bool,
+    /// These start by themselves then: chosen in the first run.
+    pub tutorials_wanted: std::collections::BTreeSet<String>,
+    /// Seen or passed over: not offered again.
+    pub tutorials_seen: std::collections::BTreeSet<String>,
     /// The first-run pages were seen.
     pub set_up: bool,
 }
@@ -162,6 +182,7 @@ impl Default for Settings {
             keep_name: true,
             metadata: Mode::Witty,
             artwork: true,
+            story: true,
             logos: true,
             title_style: TitleStyle::English,
             other_titles: Default::default(),
@@ -169,6 +190,8 @@ impl Default for Settings {
             title_languages: Vec::new(),
             subtitle_languages: vec!["en".into()],
             hearing_impaired: false,
+            subtitle_types: Vec::new(),
+            subtitle_look: None,
             output: String::new(),
             convert_output: String::new(),
             ffmpeg: String::new(),
@@ -176,7 +199,8 @@ impl Default for Settings {
             handbrake: String::new(),
             read_streams: true,
             light: false,
-            layout: Layout::Workbench,
+            layout: Layout::Covers,
+            text_size: 1.0,
             keep_history: true,
             record_files: true,
             import_records: Remember::Ask,
@@ -184,6 +208,12 @@ impl Default for Settings {
             sites: Vec::new(),
             pace: Default::default(),
             paces: BTreeMap::new(),
+            search_added: true,
+            also_subtitles: true,
+            also_chapters: false,
+            tutorials: true,
+            tutorials_wanted: Default::default(),
+            tutorials_seen: Default::default(),
             set_up: false,
         }
     }
@@ -349,6 +379,15 @@ fn write_file(path: &Path, data: &[u8], private: bool, sure: bool) -> std::io::R
 }
 
 impl Settings {
+    /// Every subtitle each video should have.
+    pub fn subtitle_wants(&self) -> Vec<crate::submatch::Want> {
+        use crate::submatch::Type;
+        // Before types could be chosen there was one tick for those with sounds.
+        let old = [if self.hearing_impaired { Type::Sdh } else { Type::Full }];
+        let types = if self.subtitle_types.is_empty() { &old[..] } else { &self.subtitle_types };
+        crate::submatch::wants(&self.subtitle_languages, types)
+    }
+
     pub fn load() -> Settings {
         let path = data_dir().join("settings.json");
         let mut s: Settings = match std::fs::read(&path) {
@@ -375,6 +414,11 @@ impl Settings {
         s.old_patterns();
         s.use_tools();
         s
+    }
+
+    /// What of the things found is saved.
+    pub fn want(&self) -> crate::metadata::Want {
+        crate::metadata::Want { info: self.story, pictures: self.artwork }
     }
 
     /// Whether the files get all that the services know.

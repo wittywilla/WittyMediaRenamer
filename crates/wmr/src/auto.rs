@@ -1,4 +1,5 @@
-//! The page for automatic conversion: its queue, flows, watched folders, checks, figures, and the computers that work.
+//! The page for automatic work: recipes first, then the queue, watched folders and checks. The editor of recipes, the
+//! figures and the queue's options lie behind a button of the page they belong to.
 //!
 //! What it shows is read in the background, so a long queue or a slow disk never holds up the window.
 
@@ -18,12 +19,14 @@ use wmr_flow::office::{Job, State};
 use wmr_flow::{Do, Flow, Folder, Office, Output, Rules, Running, flow};
 use wmr_panes::network::size;
 use wmr_ui::theme::{Colors, Icon, bold, colors, font, icon};
-use wmr_ui::widgets::{callout, icon_text, named, note, primary, progress, section, segmented};
+use wmr_ui::tour::Mark;
+use wmr_ui::widgets::{callout, named, note, primary, progress, section, segmented};
 
 use crate::app::{App, Tab};
 use crate::bars::{files, thousands};
+use crate::calm;
 
-pub const ROW: f32 = 22.0;
+pub const ROW: f32 = 34.0;
 /// Kept free at the right of a list, so that its columns stay under their names when a scroll bar comes.
 const BAR: f32 = 10.0;
 /// How many lines of a long list are read at once.
@@ -32,22 +35,33 @@ const LOT: u32 = 600;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Place {
     #[default]
+    Recipes,
     Queue,
+    /// The recipes in full, to change them.
     Flows,
     Folders,
     Health,
     Figures,
-    Nodes,
+    Options,
 }
 
-const PLACES: [(Place, &str, &str); 6] = [
+const PLACES: [(Place, &str, &str); 4] = [
+    (Place::Recipes, "Recipes", "What is done by itself"),
     (Place::Queue, "Queue", "What runs, and what waits for its turn"),
-    (Place::Flows, "Flows", "Which files, what to do with them, and when to keep the result"),
     (Place::Folders, "Watched folders", "Where new files are looked for"),
     (Place::Health, "Health checks", "Files with damage"),
-    (Place::Figures, "Figures", "What it came to, and the originals that are still held"),
-    (Place::Nodes, "Nodes", "The computers that work, and when"),
 ];
+
+impl Place {
+    /// The tab it belongs to.
+    fn tab(self) -> Place {
+        match self {
+            Place::Flows => Place::Recipes,
+            Place::Figures | Place::Options => Place::Queue,
+            p => p,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Sums {
@@ -82,6 +96,12 @@ pub struct Seen {
     damaged: Vec<(PathBuf, i64, Health)>,
     held: Vec<Held>,
     decided: Vec<(PathBuf, String, bool)>,
+    pub names_on: bool,
+    /// New files that got a name, and those that were left, with the reason.
+    pub named: Vec<(PathBuf, i64, String)>,
+    pub left: Vec<(PathBuf, i64, String)>,
+    /// How many files were looked through for damage, and when the last one was.
+    checked: (i64, i64),
     from: u32,
 }
 
@@ -116,6 +136,13 @@ pub struct Auto {
     /// These flows name folders of this computer. Asked about once before they are written down.
     pub names: Vec<String>,
     forget: bool,
+    /// The rarer recipes are shown, and what was named.
+    pub more: bool,
+    pub show_named: bool,
+    /// What is asked about before it goes: a recipe or a folder.
+    pub sure: Option<String>,
+    /// Files to put into the list under Rename.
+    pub hand_over: Vec<PathBuf>,
     pub said: Vec<Said>,
     late: (Sender<Said>, Receiver<Said>),
 }
@@ -126,7 +153,7 @@ impl Default for Auto {
             desk: None,
             broken: None,
             asked_early: false,
-            place: Place::Queue,
+            place: Place::default(),
             want: Want::default(),
             seen: Seen::default(),
             got_any: false,
@@ -142,6 +169,10 @@ impl Default for Auto {
             rules: None,
             names: Vec::new(),
             forget: false,
+            more: false,
+            show_named: false,
+            sure: None,
+            hand_over: Vec::new(),
             said: Vec::new(),
             late: channel(),
         }
@@ -186,7 +217,7 @@ fn write_row(ui: &Ui, r: Rect, w: &[f32], cells: &[Cell], at: f32) {
             icon(ui.painter(), Rect::from_center_size(pos2(x + 6.0, r.center().y), vec2(11.0, 11.0)), *i, *c);
             gap = 17.0;
         }
-        let mut j = egui::text::LayoutJob::simple_singleline(s.clone(), font(12.0), *c);
+        let mut j = egui::text::LayoutJob::simple_singleline(s.clone(), font(13.5), *c);
         j.wrap = egui::text::TextWrapping::truncate_at_width((w - gap - 10.0).max(0.0));
         let g = ui.painter().layout_job(j);
         ui.painter().galley(pos2(x + gap, r.center().y - g.size().y / 2.0), g, *c);
@@ -236,10 +267,8 @@ fn line(ui: &mut Ui, w: &[f32], on: bool, tick: Option<bool>, name: &str, cells:
     (resp, hit)
 }
 
-fn blank(ui: &mut Ui, text: &str) {
-    ui.add_space(14.0);
-    let c = colors(ui).dim;
-    ui.vertical_centered(|ui| ui.label(RichText::new(text).color(c)));
+fn blank(ui: &mut Ui, title: &str, about: &str) {
+    calm::page(ui, "auto-blank", |ui| calm::heading(ui, title, about));
 }
 
 /// A name, and words beside it that wrap.
@@ -255,7 +284,7 @@ pub fn fact(ui: &mut Ui, name: &str, text: impl Into<RichText>) {
 }
 
 pub fn button(ui: &mut Ui, on: bool, text: &str) -> Response {
-    ui.add_enabled(on, egui::Button::new(text).min_size(vec2(0.0, 24.0)))
+    calm::quiet(ui, on, text)
 }
 
 fn name_of(p: &Path) -> String {
@@ -289,6 +318,14 @@ fn change(before: u64, after: u64) -> Option<String> {
     })
 }
 
+/// `About 80% smaller`: a guess, in the same round figures wherever it is told.
+fn will(before: u64, after: u64) -> Option<String> {
+    (before > 0 && after > 0).then(|| {
+        let s = wmr_core::estimate::Sizes { before, after, worst: after }.said(false);
+        s.replacen("about", "About", 1)
+    })
+}
+
 fn saved(n: i64) -> String {
     if n < 0 { format!("{} more used", size(n.unsigned_abs())) } else { size(n as u64) }
 }
@@ -306,7 +343,7 @@ fn rank(p: i32) -> String {
 pub fn goes(o: &Output) -> String {
     match o {
         Output::Beside => "Beside the original".into(),
-        Output::Replace { days } => format!("In its place, held {days} day{}", if *days == 1 { "" } else { "s" }),
+        Output::Replace { days } => format!("In its place, old one kept {days} day{}", if *days == 1 { "" } else { "s" }),
         Output::Into { folder } if folder.as_os_str().is_empty() => "No folder yet".into(),
         Output::Into { folder } => folder.display().to_string(),
     }
@@ -321,7 +358,7 @@ fn output(ui: &mut Ui, o: &mut Output, salt: &str) -> bool {
         Output::Replace { .. } => 1,
         Output::Into { .. } => 2,
     };
-    if segmented(ui, &mut n, &[(0, "Beside it", "The original stays"), (1, "In its place", "The original makes room, and is held for some days"), (2, "Elsewhere", "The original stays, and the result goes to another folder")]) {
+    if segmented(ui, &mut n, &[(0, "Beside it", "The original stays"), (1, "In its place", "The old video makes room, and is kept for some days, just in case"), (2, "Elsewhere", "The original stays, and the result goes to another folder")]) {
         *o = match n {
             0 => Output::Beside,
             1 => Output::Replace { days: 14 },
@@ -329,16 +366,16 @@ fn output(ui: &mut Ui, o: &mut Output, salt: &str) -> bool {
         };
     }
     match o {
-        Output::Beside => drop(note(ui, "The original stays. The result goes beside it, under a name of its own.")),
+        Output::Beside => drop(note(ui, "The old video stays. The new one goes beside it, under a name of its own.")),
         Output::Replace { days } => {
             ui.horizontal(|ui| {
-                ui.label("Hold the original for");
+                ui.label("Keep the old one for");
                 let unit = if *days == 1 { " day" } else { " days" };
                 let r = ui.add(egui::DragValue::new(days).clamp_existing_to_range(false).range(1..=3650).suffix(unit));
-                named(&r, "Days the original is held");
+                named(&r, "Days the old one is kept");
             });
             callout(ui, k.warn, |ui| {
-                note(ui, "After that the original is deleted for good, if the result is still there and whole. Until then it can be put back under Figures.");
+                note(ui, "After that the old video is deleted for good, but only if the new one is still there and plays. Until then you can put it back: Queue, Details, Old copies.");
             });
         }
         Output::Into { folder } => {
@@ -363,11 +400,12 @@ fn output(ui: &mut Ui, o: &mut Output, salt: &str) -> bool {
 
 fn read(o: &Office, e: &Mutex<Engine>, w: &Want) -> Result<Seen, String> {
     let view = e.lock().unwrap_or_else(|e| e.into_inner()).view();
-    let mut s = Seen { view, flows: o.flows()?, agreed: o.agreed()?, folders: o.folders()?, rules: o.rules()?, from: w.from, ..Seen::default() };
+    let mut s = Seen { view, flows: o.flows()?, agreed: o.agreed()?, folders: o.folders()?, rules: o.rules()?, names_on: o.names_on()?, from: w.from, ..Seen::default() };
     match w.place {
-        Place::Queue => s.queue = o.queue(w.only, w.from, LOT)?,
+        Place::Recipes => (s.named, s.left) = (o.named(false, 200)?, o.named(true, 200)?.into_iter().filter(|x| x.0.exists()).collect()),
+        Place::Queue => (s.queue, s.figures) = (o.queue(w.only, w.from, LOT)?, o.figures()?),
         Place::Folders => s.decided = o.decisions(&w.folder, true, 0, 100)?,
-        Place::Health => s.damaged = o.damaged()?,
+        Place::Health => (s.damaged, s.checked) = (o.damaged()?, o.checked()?),
         Place::Figures => {
             s.figures = o.figures()?;
             match w.sums {
@@ -376,7 +414,7 @@ fn read(o: &Office, e: &Mutex<Engine>, w: &Want) -> Result<Seen, String> {
                 Sums::By => {}
             }
         }
-        Place::Flows | Place::Nodes => {}
+        Place::Flows | Place::Options => {}
     }
     Ok(s)
 }
@@ -432,7 +470,19 @@ impl Auto {
 
     /// Something is on that has work to do, so the engine should run.
     fn wanted(&self) -> bool {
-        self.seen.flows.iter().any(|f| f.on) && (self.seen.folders.iter().any(|f| f.on) || self.seen.view.counts.waiting > 0)
+        self.seen.names_on && self.watches() || self.recipe_on() && (self.seen.folders.iter().any(|f| f.on) || self.seen.view.counts.waiting > 0)
+    }
+
+    pub fn recipe_on(&self) -> bool {
+        self.seen.flows.iter().any(|f| f.on)
+    }
+
+    pub fn watches(&self) -> bool {
+        self.seen.folders.iter().any(|f| f.on)
+    }
+
+    pub fn paused(&self) -> bool {
+        self.seen.view.mode != Running::Yes
     }
 
     /// Takes in what was read, and asks again when something changed. `shown`: the page is in sight.
@@ -515,7 +565,8 @@ impl Auto {
         let Some(f) = all.iter_mut().find(|f| f.id == id) else { return };
         if !f.on && let Some((key, _)) = f.own_options() && !self.seen.agreed.contains(&key) {
             self.cur.insert(Place::Flows, id.into());
-            return self.said.push(("This flow has encoder options of its own. Read them at the right and agree first".into(), false));
+            self.place = Place::Flows;
+            return self.said.push(("This recipe has options of its own. Read about them at the right first".into(), false));
         }
         f.on = !f.on;
         let on = f.on;
@@ -580,7 +631,7 @@ impl Auto {
         let k = colors(ui);
         self.open();
         let small = ui.available_width() < 800.0;
-        Panel::top("auto-top").frame(Frame::new().fill(k.tile).inner_margin(Margin::symmetric(8, 4))).resizable(false).show(ui, |ui| self.top(ui, small));
+        Panel::top("auto-top").frame(Frame::new().fill(k.tile).inner_margin(Margin::symmetric(12, 7))).resizable(false).show(ui, |ui| self.top(ui, small)).mark("auto-top");
         if let Some(e) = &self.broken {
             CentralPanel::no_frame().frame(Frame::new().fill(k.bg).inner_margin(12)).show(ui, |ui| {
                 callout(ui, k.bad, |ui| {
@@ -591,17 +642,19 @@ impl Auto {
             return;
         }
         self.want.only = self.want.only.filter(|_| self.place == Place::Queue);
-        Panel::top("auto-tools").frame(Frame::new().fill(k.tile).inner_margin(Margin::symmetric(8, 3))).resizable(false).show(ui, |ui| ui.horizontal(|ui| self.tools(ui)));
+        if self.has_tools() {
+            Panel::top("auto-tools").frame(Frame::new().fill(k.tile).inner_margin(Margin::symmetric(12, 5))).resizable(false).show(ui, |ui| ui.horizontal(|ui| self.tools(ui))).mark("auto-tools");
+        }
         if self.has_side() {
             let w = if small { 292.0 } else { 372.0 };
             Panel::right(egui::Id::unique(("auto-side", self.place)))
-                .frame(Frame::new().fill(k.tile).inner_margin(Margin::symmetric(10, 4)))
+                .frame(Frame::new().fill(k.tile).inner_margin(Margin::symmetric(16, 8)))
                 .resizable(true)
                 .default_size(w)
                 .size_range(260.0..=560.0)
                 .show(ui, |ui| {
                     ScrollArea::vertical().id_salt(("auto-side", self.place)).auto_shrink([false, false]).show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 5.0;
+                        ui.spacing_mut().item_spacing.y = 7.0;
                         self.side(ui, presets);
                         ui.add_space(8.0);
                     });
@@ -610,76 +663,135 @@ impl Auto {
         CentralPanel::no_frame().frame(Frame::new().fill(k.bg)).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             match self.place {
+                Place::Recipes => self.recipes(ui),
                 Place::Queue => self.queue(ui),
                 Place::Flows => self.flow_list(ui),
                 Place::Folders => self.folder_list(ui),
                 Place::Health => self.health(ui),
                 Place::Figures => self.sums(ui),
-                Place::Nodes => self.nodes(ui),
+                Place::Options => self.options(ui),
             }
         });
     }
 
     fn top(&mut self, ui: &mut Ui, small: bool) {
-        ui.horizontal_wrapped(|ui| {
-            let mut p = self.place;
+        let mut p = self.place.tab();
+        // The page of recipes says it in its heading.
+        let told = self.place == Place::Recipes;
+        ui.horizontal(|ui| {
             if segmented(ui, &mut p, &PLACES) {
-                self.place = p;
-                self.want.from = 0;
-                (self.names, self.forget) = (Vec::new(), false);
+                self.go(p);
             }
-            let modes = [
-                (Running::Yes, "Go on", "What waits is converted, one after the other"),
-                (Running::AfterThis, if small { "Finish" } else { "Finish, then pause" }, "What runs goes on to its end. Nothing new begins"),
-                (Running::No, "Pause", "What runs is stopped as well, and begins anew later"),
-            ];
-            let mut m = self.seen.view.mode;
-            ui.add_space(6.0);
-            if segmented(ui, &mut m, &modes) && self.change(|o| o.set_running(m)).is_some() {
-                self.seen.view.mode = m;
+            if !small && !told {
+                self.now(ui);
             }
+        });
+        if small && !told {
+            ui.horizontal(|ui| self.now(ui));
+        }
+    }
+
+    pub fn go(&mut self, p: Place) {
+        self.place = p;
+        self.want.from = 0;
+        (self.names, self.forget, self.sure) = (Vec::new(), false, None);
+    }
+
+    pub fn run(&mut self, m: Running) {
+        if self.change(|o| o.set_running(m)).is_some() {
+            self.seen.view.mode = m;
+        }
+    }
+
+    pub fn ask_watch(&mut self) {
+        if let Some(d) = rfd::FileDialog::new().pick_folder() {
+            self.watch(&d);
+        }
+    }
+
+    /// What is going on, and what can be done about it.
+    fn now(&mut self, ui: &mut Ui) {
+        let k = colors(ui);
+        let (i, s, bad) = self.state();
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            self.levers(ui, false);
+            ui.with_layout(Layout::left_to_right(Align::Center).with_main_align(Align::Max), |ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(13.0, 13.0), Sense::hover());
+                icon(ui.painter(), r, i, if bad { k.warn } else { k.dim });
+                wmr_ui::widgets::cut(ui, RichText::new(&s).color(if bad { k.warn } else { k.text })).on_hover_text(&s);
+            });
         });
     }
 
+    /// Start, pause and stop: only what fits now.
+    pub fn levers(&mut self, ui: &mut Ui, large: bool) {
+        let runs = self.seen.view.counts.running > 0;
+        let any = self.recipe_on() || self.seen.names_on;
+        let main = |ui: &mut Ui, t: &str| if large { calm::big(ui, t) } else { primary(ui, t, true) };
+        let other = |ui: &mut Ui, t: &str| if large { calm::quiet_big(ui, t) } else { button(ui, true, t) };
+        if self.paused() {
+            if main(ui, "Start").on_hover_text("What waits is done, one after the other").clicked() {
+                self.run(Running::Yes);
+            }
+        } else if any && !self.watches() {
+            if main(ui, "Choose a folder").clicked() {
+                self.ask_watch();
+            }
+        } else if (any || runs || self.seen.view.counts.waiting > 0) && other(ui, "Pause").on_hover_text("What runs goes on to its end. Nothing new begins").clicked() {
+            self.run(Running::AfterThis);
+        }
+        if runs && self.seen.view.mode != Running::No && other(ui, "Stop now").on_hover_text("What runs is stopped as well, and begins anew later").clicked() {
+            self.run(Running::No);
+        }
+    }
+
     /// Whether something is on at all, what runs, or why nothing does.
-    fn state(&self) -> (Icon, String, bool) {
+    pub fn state(&self) -> (Icon, String, bool) {
         let (s, v) = (&self.seen, &self.seen.view);
+        let waits = if v.counts.waiting == 1 { "1 video is waiting".into() } else { format!("{} videos are waiting", thousands(v.counts.waiting as usize)) };
         if let Some(p) = &v.problem {
             return (Icon::Warn, p.clone(), true);
         }
-        if v.looking.1 > 0 {
+        if v.looking.1 > 0 && !self.paused() {
             return (Icon::Dot, format!("Looking at files: {} of {}", thousands(v.looking.0), thousands(v.looking.1)), false);
         }
         if v.counts.running > 0 {
-            let more = if v.mode == Running::Yes { "" } else { ", then it pauses" };
-            return (Icon::Play, format!("{} at once, {} wait{more}", v.counts.running, thousands(v.counts.waiting as usize)), false);
+            let what = if v.counts.running == 1 { "1 video".into() } else { format!("{} videos", v.counts.running) };
+            return (Icon::Play, if self.paused() { format!("Finishing {what}, then it pauses. {waits}") } else { format!("Working on {what}. {waits}") }, false);
         }
-        if let Some(i) = &v.idle {
-            return (Icon::Pause, i.clone(), v.mode == Running::Yes);
+        if self.paused() {
+            return (Icon::Pause, if v.counts.waiting > 0 { format!("Paused. {waits}") } else { "Paused".into() }, true);
         }
         match () {
-            () if !s.flows.iter().any(|f| f.on) => (Icon::Ring, "Off: no flow is on".into(), false),
-            () if v.mode != Running::Yes => (Icon::Pause, "Paused by you".into(), false),
-            () if s.folders.iter().any(|f| f.on) => (Icon::Check, "Waiting for new files".into(), false),
-            () => (Icon::Ring, "On, but no folder is watched".into(), false),
+            () if !self.recipe_on() && !s.names_on => (Icon::Ring, "Nothing is on yet".into(), false),
+            () if !self.watches() && v.counts.waiting == 0 => (Icon::Warn, "Which folder should it look after?".into(), true),
+            () if v.idle.is_some() => (Icon::Pause, v.idle.clone().unwrap_or_default(), true),
+            () if v.names.is_some() => (Icon::Warn, format!("New files can't be named now: {}", v.names.as_deref().unwrap_or_default()), true),
+            () => (Icon::Check, "On, waiting for new files".into(), false),
         }
     }
 
     fn tools(&mut self, ui: &mut Ui) {
         let k = colors(ui);
         ui.spacing_mut().item_spacing.x = 6.0;
-        let on = self.seen.flows.iter().any(|f| f.on);
+        let on = self.recipe_on();
+        let up = self.place.tab();
+        if up != self.place && button(ui, true, if up == Place::Recipes { "Back to recipes" } else { "Back to the queue" }).clicked() {
+            return self.go(up);
+        }
         match self.place {
             Place::Queue => {
                 let c = self.seen.view.counts;
-                let words = |t: &str, n: u64| format!("{t} {}", thousands(n as usize));
-                let (all, run, wait, bad) = (words("All", c.waiting + c.running + c.failed), words("Running", c.running), words("Waiting", c.waiting), words("Failed", c.failed));
-                if segmented(ui, &mut self.want.only, &[(None, &all, ""), (Some(State::Running), &run, ""), (Some(State::Waiting), &wait, ""), (Some(State::Failed), &bad, "")]) {
-                    self.want.from = 0;
+                if c.waiting + c.running + c.failed > 0 {
+                    let words = |t: &str, n: u64| format!("{t} {}", thousands(n as usize));
+                    let (all, run, wait, bad) = (words("All", c.waiting + c.running + c.failed), words("Running", c.running), words("Waiting", c.waiting), words("Failed", c.failed));
+                    if segmented(ui, &mut self.want.only, &[(None, &all, ""), (Some(State::Running), &run, ""), (Some(State::Waiting), &wait, ""), (Some(State::Failed), &bad, "")]) {
+                        self.want.from = 0;
+                    }
                 }
-                if icon_text(ui, Icon::File, "Add files…").on_hover_text("They are looked at by the flows that are on").clicked() {
+                if button(ui, true, "Add files…").on_hover_text("They are looked at by the recipes that are on").clicked() {
                     if !on {
-                        self.said.push(("Turn on a flow first: it says what to do with the files".into(), false));
+                        self.said.push(("Turn on a recipe first: it says what to do with the files".into(), false));
                     } else if let Some(f) = rfd::FileDialog::new().pick_files() {
                         self.engine(|e| {
                             e.start();
@@ -687,16 +799,19 @@ impl Auto {
                         });
                     }
                 }
-                if c.failed > 0 && button(ui, true, "Try all failed again").clicked() {
+                if c.failed > 0 && button(ui, true, &format!("Try {} again", files(c.failed as usize))).on_hover_text("All that failed").clicked() {
                     self.change(|o| o.retry(None));
+                }
+                if button(ui, true, "Options").on_hover_text("How many at once, working hours, room to leave free").clicked() {
+                    self.go(Place::Options);
                 }
             }
             Place::Flows => self.flow_tools(ui),
             Place::Folders => {
-                if icon_text(ui, Icon::Folder, "Watch a folder…").clicked() && let Some(d) = rfd::FileDialog::new().pick_folder() {
-                    self.watch(&d);
+                if button(ui, true, "Watch another folder…").clicked() {
+                    self.ask_watch();
                 }
-                if button(ui, on && !self.seen.folders.is_empty(), "Look through all now").clicked() {
+                if button(ui, on || self.seen.names_on, "Look through all now").clicked() {
                     self.engine(|e| {
                         e.start();
                         e.look_now(None);
@@ -704,39 +819,46 @@ impl Auto {
                 }
             }
             Place::Health => {
-                let checks = self.seen.flows.iter().any(|f| f.on && f.act.iter().any(|a| matches!(a, Do::CheckHealth { .. })));
-                if checks {
-                    icon(ui.painter(), Rect::from_center_size(ui.cursor().left_center() + vec2(6.0, 0.0), vec2(11.0, 11.0)), Icon::Check, k.good);
-                    ui.add_space(16.0);
-                    ui.label("Files in watched folders are checked");
-                } else if button(ui, true, "Check the watched folders").on_hover_text("Turns on the flow “Look for damage”. It plays every file through without showing it, and changes nothing").clicked() {
+                if self.checks() {
+                    let (i, c, t) = if self.paused() { (Icon::Pause, k.dim, "Checks are paused") } else if self.watches() { (Icon::Check, k.good, "Files in watched folders are checked") } else { (Icon::Warn, k.warn, "No folder is chosen yet") };
+                    let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                    icon(ui.painter(), r, i, c);
+                    ui.label(t);
+                    if button(ui, true, "Stop checking").clicked() {
+                        let ids: Vec<String> = self.seen.flows.iter().filter(|f| f.on && checks_only(f)).map(|f| f.id.clone()).collect();
+                        ids.iter().for_each(|i| self.switch_flow(i));
+                    }
+                } else if button(ui, true, "Check the watched folders").clicked() {
                     self.turn_on_checks();
                 }
             }
             Place::Figures => {
-                if segmented(ui, &mut self.want.sums, &[(Sums::Done, "What was done", ""), (Sums::By, "By flow and folder", ""), (Sums::Held, "Held originals", "Originals that made room and can still be put back")]) {
+                if segmented(ui, &mut self.want.sums, &[(Sums::Done, "What was done", ""), (Sums::By, "By recipe and folder", ""), (Sums::Held, "Old copies", "Old videos we kept, just in case. They can still be put back")]) {
                     self.forget = false;
                 }
                 if self.want.sums == Sums::Done {
-                    let w = (ui.available_width() - 270.0).clamp(80.0, 240.0);
+                    let w = (ui.available_width() - 130.0).clamp(80.0, 240.0);
                     let r = ui.add(wmr_ui::widgets::edit(&mut self.want.words).hint_text("Find").desired_width(w));
                     named(&r, "Find in what was done");
                     self.write_down(ui);
                 }
             }
-            Place::Nodes => {}
+            Place::Options | Place::Recipes => {}
         }
-        let (i, s, bad) = self.state();
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.available_width() > 60.0 {
-                ui.with_layout(Layout::left_to_right(Align::Center).with_main_align(Align::Max), |ui| {
-                    let c = if bad { k.warn } else { k.dim };
-                    let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-                    icon(ui.painter(), r, i, c);
-                    wmr_ui::widgets::cut(ui, RichText::new(&s).size(12.0).color(c)).on_hover_text(&s);
-                });
-            }
-        });
+    }
+
+    /// Whether this place has a row of buttons: an empty one has them on its page.
+    fn has_tools(&self) -> bool {
+        match self.place {
+            Place::Recipes => false,
+            Place::Folders => !self.seen.folders.is_empty(),
+            Place::Health => self.checks() || self.seen.checked.0 > 0,
+            _ => true,
+        }
+    }
+
+    fn checks(&self) -> bool {
+        self.seen.flows.iter().any(|f| f.on && f.act.iter().any(|a| matches!(a, Do::CheckHealth { .. })))
     }
 
     fn write_down(&mut self, ui: &mut Ui) {
@@ -763,10 +885,9 @@ impl Auto {
 
     fn turn_on_checks(&mut self) {
         let mut all = self.seen.flows.clone();
-        let is = |f: &Flow| f.act.len() == 1 && matches!(f.act[0], Do::CheckHealth { .. });
-        match all.iter_mut().find(|f| is(f)) {
+        match all.iter_mut().find(|f| checks_only(f)) {
             Some(f) => f.on = true,
-            None => all.extend(flow::ready().into_iter().filter(is).map(|f| Flow { id: flow::new_id(), on: true, ..f })),
+            None => all.extend(flow::ready().into_iter().filter(checks_only).map(|f| Flow { on: true, ..f })),
         }
         if self.keep_flows(all) && self.seen.folders.is_empty() {
             self.place = Place::Folders;
@@ -798,7 +919,7 @@ impl Auto {
                 Sums::Held => self.chosen().is_some_and(|c| self.seen.held.iter().any(|h| h.id.to_string() == c)),
                 Sums::By => false,
             },
-            Place::Nodes => false,
+            Place::Recipes | Place::Options => false,
         }
     }
 
@@ -810,7 +931,7 @@ impl Auto {
             Place::Health => self.damage_side(ui),
             Place::Figures if self.want.sums == Sums::Held => self.held_side(ui),
             Place::Figures => self.line_side(ui),
-            Place::Nodes => {}
+            Place::Recipes | Place::Options => {}
         }
     }
 
@@ -861,6 +982,33 @@ impl Auto {
         self.seen.queue.iter().find(|j| j.id.to_string() == c)
     }
 
+    /// What came of it so far, in one line. All of it is behind its button.
+    fn sum_line(&mut self, ui: &mut Ui) {
+        let k = colors(ui);
+        let (f, held) = (self.seen.figures.all.clone(), self.seen.figures.held);
+        let n = files(f.converted as usize);
+        let (big, mut more) = match f.saved() {
+            _ if f.converted == 0 => (format!("{} in the queue", files((self.seen.view.counts.waiting + self.seen.view.counts.running + self.seen.view.counts.failed) as usize)), "Nothing converted so far".into()),
+            b if b > 0 => (format!("You got back {}", size(b as u64)), format!("{n} converted")),
+            _ if f.copies > 0 => (format!("{n} converted"), format!("The old ones stay, so the new ones take {} more", size(f.copies))),
+            _ => (format!("{n} converted"), String::new()),
+        };
+        if held > 0 {
+            more += &format!(". Old copies we kept, just in case: {}", size(held));
+        }
+        Frame::new().inner_margin(Margin::symmetric(16, 12)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(big).font(bold(20.0)));
+                ui.add_space(6.0);
+                ui.label(RichText::new(more).color(k.dim));
+                if button(ui, true, "Details").on_hover_text("What was done, by recipe and folder, and the old copies").clicked() {
+                    self.go(Place::Figures);
+                }
+            });
+        });
+    }
+
     fn queue(&mut self, ui: &mut Ui) {
         let c = self.seen.view.counts;
         let all = match self.want.only {
@@ -870,12 +1018,14 @@ impl Auto {
             Some(_) => c.running,
         } as usize;
         if all == 0 {
-            return if self.want.only.is_some() { blank(ui, "Nothing here at the moment") } else { self.begin(ui) };
+            return if self.want.only.is_some() { blank(ui, "Nothing here at the moment", "") } else { self.begin(ui) };
         }
-        let wide = ui.available_width() > 560.0;
-        let w = [if wide { 176.0 } else { 118.0 }, -1.4, if wide { -0.8 } else { 0.0 }, 76.0, if wide { 104.0 } else { 0.0 }, 64.0];
+        self.sum_line(ui);
+        // What there is no room for is told at the side.
+        let (wide, some) = (ui.available_width() > 800.0, ui.available_width() > 520.0);
+        let w = [if some { 150.0 } else { 104.0 }, -1.4, if wide { -0.8 } else { 0.0 }, 80.0, if some { 146.0 } else { 0.0 }, if wide { 70.0 } else { 0.0 }];
         let ids = self.seen.queue.iter().map(|j| j.id.to_string()).collect();
-        self.list(ui, &w, &["State", "File", "Flow", "Size", "Expected", "Priority"], all, self.seen.from as usize, ids, |a, n, k| {
+        self.list(ui, &w, &["State", "File", "Recipe", "Size", "Expected", "Priority"], all, self.seen.from as usize, ids, |a, n, k| {
             let j = &a.seen.queue[n];
             let name = name_of(&j.path);
             let (state, done) = match j.state {
@@ -884,40 +1034,29 @@ impl Auto {
                 State::Waiting if !j.error.is_empty() => (Cell(j.error.clone(), k.warn, Some(Icon::Warn)), None),
                 State::Waiting => (Cell("Waiting".into(), k.dim, Some(Icon::Ring)), None),
             };
-            let will = change(j.size, j.expected).unwrap_or_else(|| "–".into());
+            let will = will(j.size, j.expected).unwrap_or_else(|| "–".into());
             let c = if will.ends_with("larger") { k.warn } else { k.dim };
             (format!("{name}, {}", state.0), vec![state, cell(name, k.text), cell(&j.flow_name, k.dim), cell(size(j.size), k.dim), cell(will, c), cell(rank(j.priority), k.dim)], None, done)
         });
     }
 
-    /// What is missing before anything can be converted, step by step.
+    /// Nothing is there: why, and where to go.
     fn begin(&mut self, ui: &mut Ui) {
-        let k = colors(ui);
-        let flows = self.seen.flows.iter().filter(|f| f.on).count();
-        let folders = self.seen.folders.iter().filter(|f| f.on).count();
-        if flows > 0 && folders > 0 {
-            return blank(ui, "Nothing waits. New files are looked for in the watched folders");
+        let ready = self.recipe_on() && self.watches();
+        let done = self.seen.figures.all.converted > 0 || self.seen.figures.held > 0;
+        if done {
+            self.sum_line(ui);
         }
-        Frame::new().inner_margin(12).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            ui.label(RichText::new("Files that arrive are converted by themselves, once two things are set").font(bold(13.0)));
-            let step = |ui: &mut Ui, done: bool, text: &str, what: &str| {
-                ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-                    icon(ui.painter(), r, if done { Icon::Check } else { Icon::Ring }, if done { k.good } else { k.dim });
-                    let b = button(ui, true, what).clicked();
-                    ui.label(RichText::new(text).color(k.dim));
-                    b
-                })
-                .inner
-            };
-            if step(ui, flows > 0, if flows > 0 { "A flow is on" } else { "Which files, what to do with them, and when to keep the result" }, "Choose a flow") {
-                self.place = Place::Flows;
-            }
-            if step(ui, folders > 0, if folders > 0 { "A folder is watched" } else { "Where new files arrive" }, "Watch a folder") {
-                self.place = Place::Folders;
-            }
-            note(ui, "The original stays unless you decide otherwise for a folder. Every result is checked before it is kept.");
+        calm::page(ui, "auto-begin", |ui| {
+            calm::heading(ui, "Nothing is waiting", if ready { "New videos in the watched folders come here by themselves." } else { "Turn on a recipe and choose a folder. Its videos come here, one after the other." });
+            ui.horizontal(|ui| {
+                if !ready && calm::big(ui, "See the recipes").clicked() {
+                    self.go(Place::Recipes);
+                }
+                if !done && calm::quiet_big(ui, "What was done").clicked() {
+                    self.go(Place::Figures);
+                }
+            });
         });
     }
 
@@ -932,18 +1071,26 @@ impl Auto {
         }
         if !j.error.is_empty() {
             callout(ui, if j.state == State::Failed { k.bad } else { k.warn }, |ui| {
-                ui.label(RichText::new(if j.state == State::Failed { "It failed" } else { "It waits" }).font(bold(12.5)));
+                ui.label(RichText::new(if j.state == State::Failed { "It failed" } else { "It waits" }).font(bold(13.0)));
                 note(ui, &j.error);
                 if j.state == State::Waiting && j.after > wmr_flow::now() {
                     note(ui, &format!("Tried again after {}", day(j.after)));
                 }
             });
         }
-        fact(ui, "Flow", &j.flow_name);
+        let what = match j.flow.as_str() {
+            "ready-old" => "This is an old, bulky kind of video.",
+            "ready-smaller" => "This is a very large video.",
+            _ => "",
+        };
+        if let Some(c) = will(j.size, j.expected).filter(|c| c.ends_with("smaller")) {
+            ui.add(egui::Label::new(RichText::new(format!("{what} It can become {}.", c.replacen("About", "about", 1)).trim()).size(15.0)).wrap());
+        }
+        fact(ui, "Recipe", &j.flow_name);
         fact(ui, "Why", &j.why);
         fact(ui, "Size", size(j.size));
-        if let Some(c) = change(j.size, j.expected) {
-            fact(ui, "Expected", format!("{c}, about {}", size(j.expected)));
+        if let Some(c) = will(j.size, j.expected) {
+            fact(ui, "Expected", format!("{c}: {}", size(j.expected)));
         }
         fact(ui, "Runs on", if j.hands == wmr_flow::recipe::Hands::VideoChip { "The video chip" } else { "The processor" });
         if j.tries > 0 {
@@ -968,7 +1115,7 @@ impl Auto {
                 self.change(|o| o.retry(Some(j.id)));
             }
             let t = if j.state == State::Running { "Stop and take it off" } else { "Take off the queue" };
-            if button(ui, j.state != State::Placing, t).on_hover_text("The file is left alone until it or the flows change").clicked() {
+            if button(ui, j.state != State::Placing, t).on_hover_text("The file is left alone until it or the recipes change").clicked() {
                 self.take_off(&j.id.to_string());
             }
         });
@@ -978,16 +1125,23 @@ impl Auto {
 
     fn folder_list(&mut self, ui: &mut Ui) {
         if self.seen.folders.is_empty() {
-            return blank(ui, "No folder is watched. New files in one are looked at by the flows that are on");
+            return calm::page(ui, "auto-folders", |ui| {
+                calm::heading(ui, "Where do new videos arrive?", "Choose that folder. Whatever comes into it is looked at by your recipes. You can add more later.");
+                if calm::big(ui, "Choose a folder").clicked() {
+                    self.ask_watch();
+                }
+            });
         }
         let wide = ui.available_width() > 560.0;
         let w = [-0.8, if wide { -1.0 } else { 0.0 }, 58.0, if wide { 172.0 } else { 0.0 }, 84.0, if wide { 150.0 } else { 118.0 }];
         let ids: Vec<String> = self.seen.folders.iter().map(|f| f.id.clone()).collect();
-        let hit = self.list(ui, &w, &["Folder", "In", "Files", "Results go", "Looked", "State"], ids.len(), 0, ids, |a, n, k| {
+        let hit = self.list(ui, &w, &["Folder", "In", "Files", "New videos go", "Looked", "State"], ids.len(), 0, ids, |a, n, k| {
             let f = &a.seen.folders[n];
             let s = a.seen.view.folders.get(&f.id).cloned().unwrap_or_default();
             let state = match &s.problem {
                 _ if !f.on => Cell("Off".into(), k.dim, Some(Icon::Ring)),
+                _ if !a.recipe_on() && !a.seen.names_on => Cell("No recipe is on".into(), k.warn, Some(Icon::Ring)),
+                _ if a.paused() => Cell("Paused".into(), k.dim, Some(Icon::Pause)),
                 Some(p) => Cell(p.clone(), k.warn, Some(Icon::Warn)),
                 None if s.last == 0 => Cell("Not looked through yet".into(), k.dim, Some(Icon::Ring)),
                 None if s.settling > 0 => Cell(format!("{} still growing", files(s.settling)), k.info, Some(Icon::Dot)),
@@ -1011,14 +1165,14 @@ impl Auto {
         if let Some(p) = &s.problem {
             callout(ui, k.warn, |ui| drop(note(ui, p)));
         }
-        section(ui, "Results go");
+        section(ui, "New videos go");
         output(ui, &mut f.output, "auto-into");
-        section(ui, "Flows");
+        section(ui, "Recipes");
         let mut all = f.flows.is_empty();
         if segmented(ui, &mut all, &[(true, "All that are on", ""), (false, "Only some", "")]) {
             f.flows = if all { Vec::new() } else { self.seen.flows.iter().filter(|f| f.on).map(|f| f.id.clone()).collect() };
             if !all && f.flows.is_empty() {
-                self.said.push(("Turn on a flow first: then it can be chosen here".into(), false));
+                self.said.push(("Turn on a recipe first: then it can be chosen here".into(), false));
             }
         }
         if !f.flows.is_empty() {
@@ -1027,7 +1181,7 @@ impl Auto {
                 // The last one stays: none at all would mean every flow.
                 let last = on && f.flows.len() == 1;
                 let name = if x.on { x.name.clone() } else { format!("{} (off)", x.name) };
-                if ui.add_enabled(!last, egui::Checkbox::new(&mut on, name)).changed() {
+                if wmr_ui::widgets::edged(ui, |ui| ui.add_enabled(!last, egui::Checkbox::new(&mut on, name))).changed() {
                     if on { f.flows.push(x.id.clone()) } else { f.flows.retain(|i| *i != x.id) }
                 }
             }
@@ -1046,7 +1200,7 @@ impl Auto {
         if s.last > 0 {
             note(ui, if s.notices { "This folder tells of new files at once." } else { "This folder doesn't tell of new files, so they are found at the next look." });
         }
-        ui.checkbox(&mut f.room_unknown, "Go on when nobody can say how much room is left").on_hover_text("Most servers don't say it. A full one makes the conversion fail, and the original stays");
+        wmr_ui::widgets::check(ui, &mut f.room_unknown, "Carry on even if we can't tell how full the disk is").on_hover_text("Most servers don't say it. A full one makes the conversion fail, and the original stays");
         let changed = f != kept;
         let problem = f.problem().or_else(|| matches!(&f.output, Output::Into { folder } if folder.as_os_str().is_empty()).then(|| "Choose a folder for the results".into()));
         if let Some(p) = problem.as_ref().filter(|_| changed) {
@@ -1057,8 +1211,21 @@ impl Auto {
         let (mut look, mut gone) = (false, false);
         ui.horizontal_wrapped(|ui| {
             look = button(ui, kept.on, "Look through it now").clicked();
-            gone = button(ui, true, "Stop watching").on_hover_text("Its files stay as they are. What waits from it leaves the queue").clicked();
+            if button(ui, true, "Stop watching…").clicked() {
+                self.sure = Some(kept.id.clone());
+            }
         });
+        if self.sure.as_deref() == Some(&*kept.id) {
+            callout(ui, k.warn, |ui| {
+                ui.label(format!("Stop watching “{}”? Its files stay as they are. Those of it that wait leave the queue.", name_of(&kept.path)));
+                ui.horizontal(|ui| {
+                    if button(ui, true, "Keep watching").clicked() {
+                        self.sure = None;
+                    }
+                    gone = button(ui, true, "Stop watching it").clicked();
+                });
+            });
+        }
         if look {
             self.engine(|e| {
                 e.start();
@@ -1066,12 +1233,13 @@ impl Auto {
             });
         }
         if self.want.folder == kept.id && !self.seen.decided.is_empty() {
-            section(ui, "Files a flow wants");
+            section(ui, "Files a recipe takes");
             for (p, why, _) in self.seen.decided.iter().take(100) {
                 wmr_ui::widgets::cut(ui, RichText::new(name_of(p)).size(12.0)).on_hover_text(why);
             }
         }
         if gone {
+            self.sure = None;
             self.folders.remove(&kept.id);
             self.keep_folders(self.seen.folders.iter().filter(|x| x.id != kept.id).cloned().collect());
         } else if keep {
@@ -1091,9 +1259,25 @@ impl Auto {
     // ------------------------------------------------------------ health
 
     fn health(&mut self, ui: &mut Ui) {
-        if self.seen.damaged.is_empty() {
-            return blank(ui, "No damage was found so far");
+        let (n, at) = self.seen.checked;
+        let bad = self.seen.damaged.len();
+        let (title, about) = match (n, bad) {
+            (0, 0) => ("Not checked yet".into(), "A check plays your videos through without showing them, and lists those that are damaged. It changes nothing.".into()),
+            (_, 0) => ("No damage found".to_owned(), format!("{} looked through so far. The last look was {}.", files(n as usize), ago(at).to_lowercase())),
+            (_, b) => (if b == 1 { "1 file is damaged".into() } else { format!("{} files are damaged", thousands(b)) }, format!("{} looked through so far. The last look was {}.", files(n as usize), ago(at).to_lowercase())),
+        };
+        if bad == 0 {
+            return calm::page(ui, "auto-health", |ui| {
+                calm::heading(ui, &title, &about);
+                if n == 0 && !self.checks() && calm::big(ui, "Check my videos").clicked() {
+                    self.turn_on_checks();
+                }
+            });
         }
+        Frame::new().inner_margin(Margin::symmetric(16, 12)).show(ui, |ui| {
+            ui.label(RichText::new(title).font(bold(20.0)));
+            ui.label(RichText::new(about).color(colors(ui).dim));
+        });
         let ids: Vec<String> = self.seen.damaged.iter().map(|d| d.0.to_string_lossy().into_owned()).collect();
         self.list(ui, &[-1.0, -1.4, 70.0, 116.0], &["File", "What was found", "Look", "When"], ids.len(), 0, ids, |a, n, k| {
             let (p, at, h) = &a.seen.damaged[n];
@@ -1127,7 +1311,7 @@ impl Auto {
                 let part = f.all.before.max(1) as f64;
                 let pc = if f.all.saved() > 0 { format!("saved, {:.0}%", f.all.saved() as f64 / part * 100.0) } else { "saved".into() };
                 let mut all = vec![(saved(f.all.saved()), pc), (thousands(f.all.converted as usize), "converted".into())];
-                all.extend([(f.all.copies, "used by copies"), (f.held, "in held originals")].into_iter().filter(|x| x.0 > 0).map(|(n, t)| (size(n), t.into())));
+                all.extend([(f.all.copies, "used by copies"), (f.held, "in old copies we kept")].into_iter().filter(|x| x.0 > 0).map(|(n, t)| (size(n), t.into())));
                 all.extend([(f.all.not_kept, "not kept"), (f.all.failed, "failed"), (f.all.checked, "checked"), (f.all.damaged, "damaged")].into_iter().filter(|x| x.0 > 0).map(|(n, t)| (thousands(n as usize), t.into())));
                 for (n, t) in all {
                     ui.label(RichText::new(n).font(bold(14.0)));
@@ -1137,7 +1321,7 @@ impl Auto {
             });
             if self.forget {
                 callout(ui, k.warn, |ui| {
-                    ui.label("Clear the list of what was done? These figures begin at nothing again, and it can't be undone. No file is touched.");
+                    ui.label(format!("Clear the list of what was done ({})? The figures begin at nothing again, and it can't be undone. No video is touched.", files(self.seen.lines.len())));
                     ui.horizontal(|ui| {
                         if button(ui, true, "Clear the list").clicked() {
                             self.change(Office::clear_history);
@@ -1159,7 +1343,7 @@ impl Auto {
 
     fn done(&mut self, ui: &mut Ui) {
         if self.seen.lines.is_empty() {
-            return blank(ui, if self.want.words.is_empty() { "Nothing was done yet" } else { "Nothing with those words" });
+            return if self.want.words.is_empty() { blank(ui, "Nothing was done yet", "Every video that is converted or checked is listed here, with what came of it.") } else { blank(ui, "Nothing with those words", "") };
         }
         let wide = ui.available_width() > 560.0;
         let ids: Vec<String> = self.seen.lines.iter().map(|l| l.id.to_string()).collect();
@@ -1180,7 +1364,7 @@ impl Auto {
         fact(ui, "When", day(l.at));
         fact(ui, "Result", &l.said);
         if !l.flow.is_empty() {
-            fact(ui, "Flow", &l.flow);
+            fact(ui, "Recipe", &l.flow);
         }
         fact(ui, "Why", &l.why);
         if l.before > 0 && l.after > 0 {
@@ -1202,7 +1386,7 @@ impl Auto {
         self.ids.clear();
         let w = [-1.0, 72.0, 80.0, 80.0, 116.0, 66.0, 56.0];
         ScrollArea::vertical().id_salt("auto-by").auto_shrink([false, false]).show(ui, |ui| {
-            for (name, all) in [("Flow", &f.by_flow), ("Folder", &f.by_folder)] {
+            for (name, all) in [("Recipe", &f.by_flow), ("Folder", &f.by_folder)] {
                 head(ui, &w, &[name, "Converted", "Before", "After", "Saved", "Not kept", "Failed"], 0.0);
                 for (i, s) in all.iter().enumerate() {
                     let k = colors(ui);
@@ -1216,7 +1400,7 @@ impl Auto {
                     ui.push_id(("by", name, i), |ui| line(ui, &w, false, None, &format!("{name}: {} saved", saved(v)), &cells, None));
                 }
                 if all.is_empty() {
-                    blank(ui, "Nothing yet");
+                    note(ui, "Nothing yet");
                 }
                 ui.add_space(10.0);
             }
@@ -1229,14 +1413,14 @@ impl Auto {
 
     fn held(&mut self, ui: &mut Ui) {
         if self.seen.held.is_empty() {
-            return blank(ui, "No original is held. They are when results go in their place");
+            return blank(ui, "No old copies", "When a new video takes the old one's place, the old one is kept here for some days, just in case.");
         }
         let ids: Vec<String> = self.seen.held.iter().map(|h| h.id.to_string()).collect();
-        self.list(ui, &[-1.2, 80.0, 116.0, 116.0, -1.0], &["Original", "Size", "Since", "Held until", "State"], ids.len(), 0, ids, |a, n, k| {
+        self.list(ui, &[-1.2, 80.0, 136.0, 136.0, -0.8], &["Old video", "Size", "Since", "Kept until", "State"], ids.len(), 0, ids, |a, n, k| {
             let h = &a.seen.held[n];
             let name = name_of(&h.path);
             let state = if h.said.is_empty() { Cell("Can be put back".into(), k.good, Some(Icon::Check)) } else { Cell(h.said.clone(), k.warn, Some(Icon::Warn)) };
-            (format!("{name}, held until {}", day(h.until)), vec![cell(&name, k.text), cell(size(h.size), k.dim), cell(day(h.at), k.dim), cell(day(h.until), k.dim), state], None, None)
+            (format!("{name}, kept until {}", day(h.until)), vec![cell(&name, k.text), cell(size(h.size), k.dim), cell(day(h.at), k.dim), cell(day(h.until), k.dim), state], None, None)
         });
     }
 
@@ -1247,8 +1431,8 @@ impl Auto {
         fact(ui, "Is in", h.held.parent().unwrap_or(&h.held).display().to_string());
         fact(ui, "Instead", name_of(&h.result));
         fact(ui, "Until", day(h.until));
-        note(ui, "Then it is deleted for good, but only if the converted file is there and whole.");
-        if primary(ui, "Put the original back", h.state == "held").clicked() && let Some((o, _)) = self.desk.clone() {
+        note(ui, "Then it is deleted for good, but only if the new video is there and plays.");
+        if primary(ui, "Put the old one back", h.state == "held").clicked() && let Some((o, _)) = self.desk.clone() {
             // It may have to be copied from one server to another.
             let tx = self.late.0.clone();
             let (id, name, ctx) = (h.id, name_of(&h.path), ui.ctx().clone());
@@ -1257,23 +1441,20 @@ impl Auto {
                 ctx.request_repaint();
             });
         }
-        note(ui, "The converted file is held in turn, so nothing is lost by it. The original isn't converted again.");
+        note(ui, "The new video is kept for a while in turn, so nothing is lost. The old one isn't converted again.");
     }
 
-    // ------------------------------------------------------------ nodes
+    // ------------------------------------------------------------ options of the queue
 
-    fn nodes(&mut self, ui: &mut Ui) {
+    fn options(&mut self, ui: &mut Ui) {
         self.ids.clear();
         let k = colors(ui);
         let kept = self.seen.rules.clone();
         let mut r = self.rules.clone().unwrap_or_else(|| kept.clone());
-        let c = self.seen.view.counts;
-        ScrollArea::vertical().id_salt("auto-nodes").auto_shrink([false, false]).show(ui, |ui| {
-            head(ui, &[-1.0, 110.0, 110.0, -1.0], &["Node", "Processor", "Video chip", "Now"], 0.0);
-            let now = if c.running > 0 { Cell(format!("{} at work", files(c.running as usize)), k.accent_text, Some(Icon::Play)) } else { Cell("Nothing runs".into(), k.dim, Some(Icon::Ring)) };
-            line(ui, &[-1.0, 110.0, 110.0, -1.0], true, None, "This computer", &[cell("This computer", k.text), cell(format!("{} at once", kept.limits.processor), k.dim), cell(format!("{} at once", kept.limits.video_chip), k.dim), now], None);
-            Frame::new().inner_margin(Margin::symmetric(10, 2)).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 5.0;
+        ScrollArea::vertical().id_salt("auto-options").auto_shrink([false, false]).show(ui, |ui| {
+            Frame::new().inner_margin(Margin::symmetric(24, 16)).show(ui, |ui| {
+                calm::heading(ui, "How it works through the queue", "");
+                ui.spacing_mut().item_spacing.y = 8.0;
                 let two = ui.available_width() > 640.0;
                 let mut parts = |ui: &mut Ui, n: usize| match n {
                     0 => pace(ui, &mut r),
@@ -1290,11 +1471,6 @@ impl Auto {
                     callout(ui, k.bad, |ui| drop(note(ui, p)));
                 }
                 let (keep, back) = keep_row(ui, changed, problem.is_none());
-                ui.add_space(4.0);
-                callout(ui, k.info, |ui| {
-                    ui.label(RichText::new("Other computers: later").font(bold(12.5)));
-                    note(ui, "They will be able to take conversions from this queue. That isn't made yet, so none can be added, and nothing listens on the network.");
-                });
                 self.rules = if keep && self.change(|o| o.set_rules(&r)).is_some() {
                     self.seen.rules = r;
                     None
@@ -1304,6 +1480,11 @@ impl Auto {
             });
         });
     }
+}
+
+/// It looks for damage and does nothing else.
+pub fn checks_only(f: &Flow) -> bool {
+    f.act.len() == 1 && matches!(f.act[0], Do::CheckHealth { .. })
 }
 
 /// Keeps what was changed, or goes back to what was there.
@@ -1340,7 +1521,7 @@ fn at_once(ui: &mut Ui, l: &mut wmr_flow::hours::Limits) {
 fn pace(ui: &mut Ui, r: &mut Rules) {
     section(ui, "How many at once");
     ui.horizontal(|ui| at_once(ui, &mut r.limits));
-    section(ui, "At other times");
+    section(ui, "Working hours");
     let mut gone = None;
     for (i, s) in r.hours.iter_mut().enumerate() {
         ui.push_id(i, |ui| {
@@ -1370,15 +1551,15 @@ fn pace(ui: &mut Ui, r: &mut Rules) {
     if let Some(i) = gone {
         r.hours.remove(i);
     }
-    if ui.horizontal(|ui| button(ui, r.hours.len() < 20, "Add a time").clicked()).inner {
+    if ui.horizontal(|ui| button(ui, r.hours.len() < 20, "Add working hours").clicked()).inner {
         r.hours.push(wmr_flow::hours::Slot { from: "08:00".into(), to: "22:00".into(), limits: wmr_flow::hours::Limits { processor: 0, video_chip: 0 }, ..Default::default() });
     }
-    note(ui, "0 and 0: nothing begins at that time. The first line that holds is used.");
+    note(ui, "Set both to 0 to do nothing at that time. If two times overlap, the upper one counts.");
 }
 
 /// Care for disks and files.
 fn care(ui: &mut Ui, r: &mut Rules) {
-    section(ui, "Care");
+    section(ui, "Safety");
     ui.horizontal(|ui| {
         ui.label("Always leave free");
         let x = ui.add(egui::DragValue::new(&mut r.keep_free).clamp_existing_to_range(false).range(0.0..=100_000.0).suffix(" GB"));
@@ -1391,10 +1572,10 @@ fn care(ui: &mut Ui, r: &mut Rules) {
         named(&x, "How often a file is tried");
     });
     ui.horizontal(|ui| {
-        ui.label("Look at originals first");
+        ui.label("Check videos before converting");
         segmented(ui, &mut r.check_first, &[(Depth::None, "No", ""), (Depth::Quick, "Quickly", "Start, end, tracks and a few places"), (Depth::Full, "All of it", "Plays it through first, which takes a while")]);
     });
-    section(ui, "Files added by hand: results go");
+    section(ui, "Files you add yourself: new videos go");
     output(ui, &mut r.by_hand, "auto-hand");
 }
 
@@ -1417,6 +1598,11 @@ impl App {
     pub fn auto_tick(&mut self, ctx: &egui::Context) {
         self.auto.early();
         self.auto.tick(ctx, self.tab == Tab::Auto);
+        let over = std::mem::take(&mut self.auto.hand_over);
+        if !over.is_empty() {
+            self.go_to(Tab::Rename);
+            self.add(over);
+        }
         for (s, good) in std::mem::take(&mut self.auto.said) {
             self.toast(s, good);
         }

@@ -85,6 +85,7 @@ These services are asked only when you look something up. Their data belongs to 
 | [Subvault](https://www.subvault.tv) | subtitles of shows | Subtitles from Subvault (formerly Gestdown), which gathers them from Addic7ed and others |
 | [SubDL](https://subdl.com) | subtitles | Subtitles provided by SubDL |
 | [SubSource](https://subsource.net) | subtitles | Subtitles provided by SubSource |
+| [ChaptersDB](https://chaptersdb.com) | chapters | Chapter lists sent in by users of [ChaptersDB](https://chaptersdb.com). Free to ask, without a key. It names no license for the lists |
 | [ChapterDB](https://chapterdb.net) | chapters | Chapter data from [ChapterDB](https://chapterdb.net). [Terms](https://chapterdb.net/legal/api-terms) |
 | [TheIntroDB](https://theintrodb.org) | parts to skip | Data from [TheIntroDB](https://theintrodb.org). Non-commercial use. [Terms](https://theintrodb.org/docs/terms) |
 | [IntroDB](https://introdb.app) | parts to skip | Contains data from IntroDB (introdb.app), available under the ODbL. [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
@@ -92,6 +93,12 @@ These services are asked only when you look something up. Their data belongs to 
 | [SponsorBlock](https://sponsor.ajay.app) | parts to skip in YouTube downloads | Uses SponsorBlock data from https://sponsor.ajay.app/, licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): non-commercial |
 | [TheDiscDb](https://thediscdb.com) | chapter names from discs | Data from TheDiscDb. Copyright 2021 Luke Foust, [MIT](https://github.com/TheDiscDb/data/blob/main/LICENSE) |
 | [libretro-database](https://github.com/libretro/libretro-database) | names of games | Game data from libretro-database, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), with data from [No-Intro](https://no-intro.org) and [Redump](http://redump.org) |
+
+### Logos
+
+> **Logos are not free to use just because they can be downloaded.** They belong to the companies they stand for. Most are trademarks and many are under copyright, even where Wikimedia Commons calls one "public domain". They are meant for your own library. Before you publish, share or sell anything with a logo in it, read its page on Wikimedia Commons, and ask its owner if you are unsure. This app and the Wikimedia Foundation give you no right to use them.
+
+Logos of titles, networks, studios and labels come from [Wikimedia Commons](https://commons.wikimedia.org), found through Wikidata. In a witty file each one is kept with the address of its page, and with the license and trademark mark given there. No logo comes with this app.
 
 The names and logos of all services belong to their owners. None of them made, checked or endorses this app.
 

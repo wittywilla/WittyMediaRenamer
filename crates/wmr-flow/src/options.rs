@@ -217,7 +217,7 @@ pub fn problems(options: &[String]) -> Vec<String> {
                 _ => false,
             };
         if !ok {
-            out.push(format!("“{} {}” isn't among the options a flow may use", shown(k), shown(v)));
+            out.push(format!("“{} {}” isn't among the options a recipe may use", shown(k), shown(v)));
         }
     }
     out

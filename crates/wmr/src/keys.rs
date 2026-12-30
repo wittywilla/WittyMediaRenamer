@@ -3,18 +3,20 @@
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Event, Key, KeyboardShortcut, Modifiers as M, RichText, ScrollArea, Ui};
-use wmr_ui::theme::{bold, colors};
+use wmr_ui::theme::{bold, colors, font};
 
 use crate::app::{App, Tab};
+use crate::names::{big, card, sheet};
 use crate::work::Id;
 
-const TABS: [(Key, Tab); 6] = [
+pub const TABS: [(Key, Tab); 7] = [
     (Key::Num1, Tab::Rename),
     (Key::Num2, Tab::Subtitles),
     (Key::Num3, Tab::Chapters),
     (Key::Num4, Tab::Convert),
-    (Key::Num5, Tab::History),
+    (Key::Num5, Tab::Tools),
     (Key::Num6, Tab::Auto),
+    (Key::Num7, Tab::History),
 ];
 
 const MOVES: [(Key, i64); 6] = [
@@ -34,6 +36,7 @@ pub fn written(ctx: &egui::Context, m: M, k: Key) -> String {
 impl App {
     pub fn go_to(&mut self, t: Tab) {
         self.tab = t;
+        self.learn = false;
         if t == Tab::History {
             self.ask_past();
         }
@@ -51,7 +54,7 @@ impl App {
             self.show_keys = false;
             return;
         }
-        if self.modal_open() || egui::Popup::is_any_open(ctx) {
+        if self.modal_open() || self.learn_over() || egui::Popup::is_any_open(ctx) {
             return;
         }
         // These work while something is typed too. The ones with more keys come first: the others would take them.
@@ -93,14 +96,15 @@ impl App {
         if ctx.text_edit_focused() {
             return;
         }
-        if hit(M::COMMAND, Key::Z)
-            && !self.held_up()
-            && let Some(id) = self.last.clone()
-        {
-            self.undo(id);
+        if hit(M::COMMAND, Key::Z) && !self.held_up() {
+            if self.list_undo() {
+                self.undo(crate::app::LIST.into());
+            } else if let Some(id) = self.last.clone() {
+                self.undo(id);
+            }
         }
         match self.tab {
-            Tab::Prefs | Tab::Auto => {}
+            Tab::Prefs | Tab::Auto | Tab::Tools => {}
             Tab::History => self.history_keys(ctx),
             _ => self.list_keys(ctx),
         }
@@ -150,7 +154,7 @@ impl App {
             self.focus_title = !self.sel.is_empty();
         }
         if hit(M::COMMAND, Key::I) && !self.sel.is_empty() {
-            self.preview.toggle();
+            self.play();
         }
         if !self.view.is_empty() {
             self.moves(ctx);
@@ -269,108 +273,150 @@ impl App {
     }
 }
 
-type Lines = Vec<(String, &'static str)>;
+/// What a key does: the keys, each on a cap of its own, and the words.
+type Lines = Vec<(Vec<String>, &'static str)>;
 
-fn groups(ctx: &egui::Context) -> [(&'static str, Lines); 3] {
-    let c = |k| written(ctx, M::COMMAND, k);
-    let cs = |k| written(ctx, M::COMMAND | M::SHIFT, k);
-    let mac = cfg!(target_os = "macos");
-    let cmd = if mac { "⌘ " } else { "Ctrl+" };
-    let far = if mac { "⌘ ↑ ↓, Home, End" } else { "Home, End" }.to_owned();
-    let mut selecting = vec![
-        (format!("{cmd}click"), "Add one, or take it out"),
-        ("Shift+click".into(), "All from the last one to here"),
-        (format!("{cmd}Shift+click"), "Add all from the last one to here"),
-        ("↑ ↓, Page up, Page down".into(), "Move. With Shift: select too"),
-        (far, "First and last"),
-        ("Ctrl+Space".into(), "Add the current one, or take it out"),
-        (c(Key::A), "Select all that are shown"),
-        ("Esc".into(), "Select nothing"),
-        ("← →".into(), "In the layout By title: close and open"),
-        ("Letters".into(), "Jump to a name"),
-    ];
-    if !mac {
-        selecting.insert(5, ("Ctrl+↑ ↓".into(), "Move, and keep what is selected"));
+/// The number key of a page, as it is written here.
+pub fn page_key(ctx: &egui::Context, t: Tab) -> String {
+    TABS.iter().find(|x| x.1 == t).map_or(String::new(), |x| written(ctx, M::COMMAND, x.0))
+}
+
+fn page_name(t: Tab) -> &'static str {
+    match t {
+        Tab::Rename => "Rename",
+        Tab::Subtitles => "Subtitles",
+        Tab::Chapters => "Chapters",
+        Tab::Convert => "Convert",
+        Tab::History => "History",
+        Tab::Auto => "Automatic",
+        Tab::Tools => "Library tools",
+        Tab::Prefs => "Preferences",
     }
+}
+
+fn groups(ctx: &egui::Context) -> [(&'static str, Lines); 4] {
+    let c = |k| vec![written(ctx, M::COMMAND, k)];
+    let cs = |k| vec![written(ctx, M::COMMAND | M::SHIFT, k)];
+    let of = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    let mac = ctx.os().is_mac();
+    let cmd = if mac { "⌘ " } else { "Ctrl+" };
+    let far = if mac { of(&["⌘ ↑ ↓", "Home", "End"]) } else { of(&["Home", "End"]) };
+    let mut pages: Lines = TABS.iter().map(|(_, t)| (vec![page_key(ctx, *t)], page_name(*t))).collect();
+    pages.extend([(c(Key::Comma), page_name(Tab::Prefs)), (of(&["Ctrl+Tab"]), "The next page")]);
+    let any = vec![
+        (c(Key::Enter), "Press the main button of the page"),
+        (c(Key::Z), "Undo the last rename"),
+        (c(Key::L), "Search online for titles"),
+        (c(Key::F), "Find"),
+        (c(Key::W), "Close the app"),
+        (of(&["F1"]), "This list"),
+    ];
     let files = vec![
         (c(Key::O), "Add files"),
         (cs(Key::O), "Add a folder"),
         (c(Key::V), "Add files by their copied paths"),
         (c(Key::C), "Copy the new names"),
-        ("Space".into(), "Tick or untick"),
-        ("Enter, F2".into(), "Change the title"),
+        (of(&["Space"]), "Tick or untick"),
+        (of(&["Enter", "F2"]), "Change the title"),
         (c(Key::I), "Play or pause the preview"),
-        ("Delete".into(), "Take off the list. The file stays"),
+        (of(&["Delete"]), "Take off the list. The file stays"),
     ];
-    let rest = vec![
-        (c(Key::Enter), "Rename, get, save or convert"),
-        (c(Key::Z), "Put the last rename back"),
-        (c(Key::L), "Look up titles"),
-        (c(Key::F), "Find"),
-        (format!("{} to {}", c(Key::Num1), c(Key::Num6)), "Go to a page"),
-        ("Ctrl+Tab".into(), "Next page"),
-        (c(Key::Comma), "Preferences"),
-        ("F1".into(), "This list"),
+    let mut selecting = vec![
+        (vec![format!("{cmd}click")], "Add one, or take it out"),
+        (of(&["Shift+click"]), "All from the last one to here"),
+        (vec![format!("{cmd}Shift+click")], "Add all from the last one to here"),
+        (of(&["↑ ↓", "Page up", "Page down"]), "Move. Shift selects"),
+        (far, "First and last"),
+        (of(&["Ctrl+Space"]), "Add the current one, or take it out"),
+        (c(Key::A), "Select all that are shown"),
+        (of(&["Esc"]), "Select nothing"),
+        (of(&["← →"]), "In Covers: close and open"),
+        (of(&["Letters"]), "Jump to a name"),
     ];
-    [("Selecting", selecting), ("Files", files), ("The rest", rest)]
+    if !mac {
+        selecting.insert(5, (of(&["Ctrl+↑ ↓"]), "Move, and keep what is selected"));
+    }
+    [("Pages", pages), ("Files", files), ("Anywhere", any), ("Selecting", selecting)]
+}
+
+fn cap(ui: &mut Ui, s: &str) {
+    let k = colors(ui);
+    let g = ui.painter().layout_no_wrap(s.to_owned(), font(12.0), k.text);
+    let (r, resp) = ui.allocate_exact_size(egui::vec2(g.size().x + 14.0, 20.0), egui::Sense::hover());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, s));
+    ui.painter().rect_filled(r, 5.0, k.line);
+    ui.painter().galley(r.center() - g.size() / 2.0, g, k.text);
 }
 
 fn group(ui: &mut Ui, (name, list): &(&'static str, Lines)) {
-    let k = colors(ui);
-    ui.add_space(4.0);
-    ui.label(RichText::new(*name).font(bold(12.0)));
-    egui::Grid::new(name).num_columns(2).min_col_width(158.0).spacing([10.0, 1.0]).show(ui, |ui| {
+    card(ui, |ui| {
+        ui.label(RichText::new(*name).font(bold(15.0)));
+        ui.add_space(4.0);
         for (keys, what) in list {
-            ui.colored_label(k.accent_text, keys);
-            ui.label(*what);
-            ui.end_row();
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.spacing_mut().interact_size.y = 24.0;
+                let x = ui.cursor().left();
+                keys.iter().for_each(|s| cap(ui, s));
+                // The words stand in one line below each other, unless the keys need more.
+                let gap = x + 128.0 - ui.cursor().left();
+                ui.add_space(gap.max(4.0));
+                ui.add(egui::Label::new(RichText::new(*what).color(colors(ui).dim)).truncate());
+            });
         }
     });
+    ui.add_space(10.0);
 }
 
-/// The list of all keys. True once it is to be closed.
-///
-/// From the smallest size of the main window up, all of it fits. Below that it scrolls, and says so.
+/// The list of all keys. True once it is to be closed. Where not all of it fits it scrolls, and says so.
 fn keys_list(ctx: &egui::Context) -> bool {
     let all = groups(ctx);
     let room = ctx.content_rect().size();
     let wide = room.x >= 860.0;
-    let m = egui::Modal::new(egui::Id::unique("keys")).show(ctx, |ui| {
-        ui.set_width(if wide { 800.0 } else { (room.x - 40.0).min(420.0) });
-        ui.label(RichText::new("Keyboard and mouse").font(bold(14.0)));
+    let mut close = false;
+    let m = egui::Modal::new(egui::Id::unique("keys")).frame(sheet(ctx)).show(ctx, |ui| {
+        ui.set_width(if wide { 800.0 } else { (room.x - 60.0).min(420.0) });
+        ui.label(RichText::new("Keyboard and mouse").font(bold(22.0)));
+        ui.add_space(8.0);
         ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
         let push = egui::Id::unique("keys on");
-        let mut area = ScrollArea::vertical().max_height((room.y - 120.0).max(120.0)).auto_shrink([false, true]);
+        let mut area = ScrollArea::vertical().max_height((room.y - 190.0).max(120.0)).auto_shrink([false, true]);
         if let Some(to) = ui.data_mut(|d| d.remove_temp::<f32>(push)) {
             area = area.vertical_scroll_offset(to);
         }
         let out = area.show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ui.spacing_mut().interact_size.y = 18.0;
+            ui.spacing_mut().item_spacing.y = 0.0;
             if wide {
+                ui.spacing_mut().item_spacing.x = 12.0;
                 ui.columns(2, |c| {
-                    group(&mut c[0], &all[0]);
-                    group(&mut c[1], &all[1]);
-                    group(&mut c[1], &all[2]);
+                    all[..2].iter().for_each(|g| group(&mut c[0], g));
+                    all[2..].iter().for_each(|g| group(&mut c[1], g));
                 });
             } else {
                 all.iter().for_each(|g| group(ui, g));
             }
         });
         let (seen, at) = (out.inner_rect.height(), out.state.clamped_offset().y);
-        if out.content_size.y > seen + 1.0 {
-            // Its place stays when the end is reached, so that nothing moves.
-            let more = at + seen + 1.0 < out.content_size.y;
-            ui.vertical_centered(|ui| {
-                let text = if more { "More below ↓" } else { "Back to the top ↑" };
-                if ui.button(text).clicked() {
-                    let to = if more { at + seen - 40.0 } else { 0.0 };
-                    ui.data_mut(|d| d.insert_temp(push, to));
-                }
-            });
+        let more = at + seen + 1.0 < out.content_size.y;
+        if more {
+            // What goes on below fades out.
+            let (r, bg) = (out.inner_rect, colors(ui).bg);
+            for n in 0..14 {
+                let y = r.bottom() - 28.0 + n as f32 * 2.0;
+                ui.painter().rect_filled(egui::Rect::from_x_y_ranges(r.x_range(), y..=y + 2.0), 0.0, bg.gamma_multiply(n as f32 / 14.0));
+            }
         }
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            // Its place stays when the end is reached, so that nothing moves.
+            if out.content_size.y > seen + 1.0 && big(ui, if more { "More below ↓" } else { "Back to the top ↑" }, false, true).clicked() {
+                let to = if more { at + seen - 40.0 } else { 0.0 };
+                ui.data_mut(|d| d.insert_temp(push, to));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| close = big(ui, "Close", true, true).clicked());
+        });
     });
-    m.should_close()
+    close || m.should_close()
 }
 
 #[cfg(test)]
@@ -397,15 +443,15 @@ mod tests {
         h
     }
 
-    /// All of it is seen at the smallest size of the main window. Where it isn't, that is plain to see.
+    /// Where not all of it is seen, that is plain to see.
     #[test]
     fn the_list_of_keys_shows_all_or_says_there_is_more() {
-        for (x, y) in [(900.0, 560.0), (1240.0, 760.0)] {
-            let h = list(x, y, &format!("keys-{x}"));
-            assert!(h.query_by_label("More below ↓").is_none() && h.query_by_label("This list").is_some());
-        }
+        let h = list(1240.0, 760.0, "keys-1240");
+        assert!(h.query_by_label("More below ↓").is_none() && h.query_by_label("This list").is_some());
+        assert!(h.query_by_label("Library tools").is_some() && h.query_by_label("Close").is_some());
+        assert!(list(900.0, 560.0, "keys-900").query_by_label("More below ↓").is_some());
         let mut h = list(480.0, 400.0, "keys-small");
-        for _ in 0..6 {
+        for _ in 0..12 {
             let Some(b) = h.query_by_label("More below ↓") else { break };
             b.click();
             (0..3).for_each(|_| h.step());

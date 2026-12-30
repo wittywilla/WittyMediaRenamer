@@ -3,7 +3,7 @@
 
 mod credits;
 mod files;
-mod general;
+pub mod general;
 mod keys;
 mod names;
 pub mod naming;
@@ -11,6 +11,7 @@ mod pace;
 mod parts;
 mod setup;
 mod tools;
+pub mod tutorials;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -19,12 +20,12 @@ use eframe::egui::{self, Align, Button, Key, Layout, Modifiers, RichText, Scroll
 use wmr_core::convert::Parts;
 use wmr_core::settings::Settings;
 use wmr_ui::theme::colors;
-use wmr_ui::widgets::{edit, named, note};
+use wmr_ui::widgets::{edit, named};
 
 pub use names::full as every_value;
 pub use setup::Setup;
 
-use parts::{Cx, Held, seek};
+use parts::{Cx, Held, note, seek};
 
 /// The programs in use, by name (`ffmpeg`, `ffprobe`, `HandBrakeCLI`), each with its path and version.
 pub type Versions = BTreeMap<&'static str, Option<(PathBuf, String)>>;
@@ -33,27 +34,41 @@ pub type Versions = BTreeMap<&'static str, Option<(PathBuf, String)>>;
 pub enum Page {
     #[default]
     General,
+    Names,
     Keys,
     Files,
+    Tutorials,
+    Details,
     Pace,
     Tools,
-    Names,
     Logs,
     Credits,
 }
 
 impl Page {
-    pub const ALL: [Page; 8] =
-        [Page::General, Page::Keys, Page::Files, Page::Pace, Page::Tools, Page::Names, Page::Logs, Page::Credits];
+    pub const ALL: [Page; 10] = [
+        Page::General,
+        Page::Names,
+        Page::Keys,
+        Page::Files,
+        Page::Tutorials,
+        Page::Details,
+        Page::Pace,
+        Page::Tools,
+        Page::Logs,
+        Page::Credits,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Page::General => "General",
-            Page::Keys => "Keys",
+            Page::Keys => "Accounts",
             Page::Files => "History and servers",
+            Page::Details => "Details",
             Page::Pace => "Pauses",
             Page::Tools => "Tools",
             Page::Names => "Names",
+            Page::Tutorials => "Tutorials",
             Page::Logs => "Logs",
             Page::Credits => "Credits",
         }
@@ -73,6 +88,8 @@ pub enum Ask {
         user: String,
         password: String,
     },
+    /// Start the tutorial with this key.
+    Tutorial(&'static str),
     /// Open the network servers window.
     OpenNetwork,
     /// Show a folder in the system's file manager.
@@ -88,6 +105,7 @@ impl std::fmt::Debug for Ask {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Ask::Changed => f.write_str("Changed"),
+            Ask::Tutorial(k) => write!(f, "Tutorial({k})"),
             Ask::CheckTools => f.write_str("CheckTools"),
             // Never the key or the password.
             Ask::SignIn { .. } => f.write_str("SignIn"),
@@ -102,19 +120,30 @@ impl std::fmt::Debug for Ask {
 
 /// Every setting, with the words it is found by besides its own.
 const INDEX: &[(Page, &str, &str)] = &[
-    (Page::General, "Layout", "workbench wide list by title window arrange interface groups"),
+    (Page::General, "Where do you watch?", "plex jellyfin emby kodi wittymediaserver player media server"),
+    (Page::General, "Search as files are added", "automatic look up online titles"),
+    (Page::General, "Layout", "covers compact posters list window arrange interface"),
+    (Page::General, "Text size", "larger bigger font zoom scale accessibility"),
     (Page::General, "Theme", "light dark look color appearance"),
     (Page::General, "Titles in", "language english romaji japanese original"),
-    (Page::General, "Titles in other languages", "translation alternative names localized"),
-    (Page::General, "Names at every service", "tmdb tvdb wikidata alternative scraper"),
-    (Page::General, "Details files", "metadata wittyinfo nfo standard kodi jellyfin plex both none"),
-    (Page::General, "Everything found", "all metadata scrape studio network logo titles complete"),
-    (Page::General, "Pictures", "artwork poster fanart cover logo network studio label distributor publisher channel"),
-    (Page::General, "Subtitle languages", "subs translation"),
-    (Page::General, "Hearing impaired", "subtitles sdh deaf"),
+    (Page::Details, "Titles in other languages", "translation alternative names localized"),
+    (Page::Details, "Names at every service", "tmdb tvdb wikidata alternative scraper"),
+    (
+        Page::General,
+        "How it is saved",
+        "details files metadata wittyinfo nfo standard kodi jellyfin plex both together none one separate form",
+    ),
+    (
+        Page::General,
+        "Save with each video",
+        "info pictures subtitles languages opt out story cast ratings poster artwork fanart cover nothing",
+    ),
+    (Page::Details, "Everything found", "all metadata scrape studio network logo titles complete"),
+    (Page::Details, "Logos", "pictures artwork network studio label distributor publisher channel wikimedia"),
+    (Page::Details, "Subtitle languages", "subs translation types hearing impaired sdh deaf forced"),
     (Page::General, "Renamed files go to", "output folder destination"),
-    (Page::General, "Converted files go to", "output folder destination convert"),
-    (Page::General, "Read video quality", "resolution codec ffprobe streams"),
+    (Page::Details, "Converted files go to", "output folder destination convert"),
+    (Page::Details, "Read video quality", "resolution codec ffprobe streams"),
     (Page::Keys, "TMDB", "api key movies the movie database"),
     (Page::Keys, "TheTVDB", "api key pin tv shows subscriber"),
     (Page::Keys, "OpenSubtitles", "api key sign in password account login subtitles"),
@@ -138,11 +167,13 @@ const INDEX: &[(Page, &str, &str)] = &[
     (Page::Tools, "FFmpeg", "program path version convert"),
     (Page::Tools, "ffprobe", "program path version"),
     (Page::Tools, "HandBrake", "program path version convert"),
+    (Page::Tools, "VLC", "preview play watch video player"),
     (Page::Tools, "Nonfree parts", "ffmpeg fdk aac license build"),
     (Page::Names, "Naming style", "plex jellyfin emby kodi pattern folders"),
     (Page::Names, "Video format", "codec x264 x265 h264 h265 hevc av1 keep preserve string"),
     (Page::Names, "Odd characters", "special colon question mark slash quote replace windows plain look-alike keep"),
     (Page::Names, "Patterns", "own custom template preset save edit movie episode music game"),
+    (Page::Tutorials, "Tutorials", "help guide how to learn show me around skip first time newcomer"),
     (Page::Logs, "Log folder", "crash report path troubleshooting"),
     (Page::Logs, "Settings folder", "data portable where"),
     (Page::Credits, "License", "agpl source"),
@@ -186,17 +217,16 @@ impl Prefs {
         self.held.take_token(st, &mut asks);
         let size = ui.available_size();
         ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
+            ui.spacing_mut().item_spacing.x = 24.0;
             ui.allocate_ui_with_layout(vec2(164.0, size.y), Layout::top_down_justified(Align::Min), |ui| {
                 ui.set_width(164.0);
                 self.list(ui, page);
             });
-            let k = colors(ui);
-            let (line, _) = ui.allocate_exact_size(vec2(1.0, size.y), egui::Sense::hover());
-            ui.painter().rect_filled(line, 0.0, k.line);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 ui.set_height(size.y);
+                // Not so wide that a line is hard to follow.
+                ui.set_max_width(ui.available_width().min(880.0));
                 let mut cx = Cx { st, asks: &mut asks, held: &mut self.held };
                 body(ui, &mut cx, *page);
             });
@@ -205,17 +235,29 @@ impl Prefs {
     }
 
     fn list(&mut self, ui: &mut Ui, page: &mut Page) {
-        let r = ui.add(edit(&mut self.find).align(egui::Align2::LEFT_CENTER).hint_text("Find a setting"));
+        let size = ui.available_size();
+        let r = ui.add(
+            edit(&mut self.find).min_size(vec2(0.0, 32.0)).align(egui::Align2::LEFT_CENTER).hint_text("Find a setting"),
+        );
         named(&r, "Find a setting");
         if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
             r.request_focus();
         }
-        ui.add_space(4.0);
-        ui.spacing_mut().item_spacing.y = 1.0;
-        let row = vec2(0.0, 26.0);
+        ui.add_space(8.0);
+        ui.spacing_mut().item_spacing.y = 2.0;
+        let row = vec2(0.0, if size.y < 520.0 { 28.0 } else { 32.0 });
+        let small = |ui: &mut Ui, t: &str| {
+            let c = colors(ui).faint;
+            ui.add_space(8.0);
+            ui.label(RichText::new(t).size(12.0).color(c));
+        };
         if self.find.trim().is_empty() {
             for p in Page::ALL {
-                if ui.add(Button::selectable(*page == p, (p.label(), egui::Atom::grow())).min_size(row)).clicked() {
+                if p == Page::Details {
+                    small(ui, "Advanced");
+                }
+                let b = Button::selectable(*page == p, (RichText::new(p.label()).size(14.0), egui::Atom::grow()));
+                if ui.add(b.stroke(egui::Stroke::NONE).corner_radius(8).min_size(row)).clicked() {
                     *page = p;
                 }
             }
@@ -232,10 +274,18 @@ impl Prefs {
             for (p, l) in all {
                 if last != Some(p) {
                     last = Some(p);
-                    let c = colors(ui).faint;
-                    ui.label(RichText::new(p.label()).size(11.0).color(c));
+                    small(ui, p.label());
                 }
-                if ui.add(Button::selectable(false, (l, egui::Atom::grow())).min_size(row).truncate()).clicked() {
+                if ui
+                    .add(
+                        Button::selectable(false, (l, egui::Atom::grow()))
+                            .stroke(egui::Stroke::NONE)
+                            .corner_radius(8)
+                            .min_size(row)
+                            .truncate(),
+                    )
+                    .clicked()
+                {
                     go = Some((p, l));
                 }
             }
@@ -248,21 +298,22 @@ impl Prefs {
 }
 
 fn body(ui: &mut Ui, cx: &mut Cx<'_>, page: Page) {
-    match page {
-        // These two scroll by themselves.
-        Page::Names => return names::page(ui, cx),
-        Page::Credits => return credits::page(ui, cx),
-        _ => {}
+    // This one scrolls by itself.
+    if page == Page::Credits {
+        return credits::page(ui, cx);
     }
     ScrollArea::vertical().id_salt(page.label()).auto_shrink(false).show(ui, |ui| {
         egui::Frame::new().inner_margin(egui::Margin { right: 12, ..Default::default() }).show(ui, |ui| match page {
             Page::General => general::page(ui, cx),
+            Page::Details => general::details_page(ui, cx),
             Page::Keys => keys::page(ui, cx),
             Page::Files => files::page(ui, cx),
             Page::Pace => pace::page(ui, cx),
             Page::Tools => tools::page(ui, cx),
+            Page::Tutorials => tutorials::page(ui, cx),
             Page::Logs => files::logs(ui, cx),
-            Page::Names | Page::Credits => {}
+            Page::Names => names::page(ui, cx),
+            Page::Credits => {}
         });
     });
 }

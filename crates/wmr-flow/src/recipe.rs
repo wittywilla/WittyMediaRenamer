@@ -193,7 +193,7 @@ fn make(f: &Facts, flow: &Flow, shelf: &Shelf, notes: &mut Vec<String>) -> Resul
     if f.kind == Kind::Sound {
         // The ready choices for music take care of covers and tags. Its tracks are never picked apart.
         let Some(p) = ready.filter(|_| sound_only) else {
-            return Err("it is music, and this flow is for videos".into());
+            return Err("it is music, and this recipe is for videos".into());
         };
         if f.sounds.len() > 1 {
             return Err("it has several sound tracks, and only one would be left".into());
@@ -534,7 +534,7 @@ impl Recipe {
         if let Some(m) = &self.make {
             v.push(match &m.how {
                 How::Preset { name, .. } => format!("convert with “{name}”"),
-                How::Own { .. } => "convert with the flow's own options".into(),
+                How::Own { .. } => "convert with the recipe's own options".into(),
                 How::Copy => format!("write a new {} without re-encoding", m.ext.to_uppercase()),
             });
             if let Some(s) = &m.stereo {

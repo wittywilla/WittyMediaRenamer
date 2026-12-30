@@ -4,10 +4,10 @@ use std::path::Path;
 
 use eframe::egui::{Button, RichText, Ui, vec2};
 use wmr_ui::theme::{bold, colors};
-use wmr_ui::widgets::{callout, cut, named, note, section};
+use wmr_ui::widgets::{callout, cut, named};
 
 use crate::Ask;
-use crate::parts::{Cx, at_right, card, cell, dense, flow, spot, strong, tag};
+use crate::parts::{Cx, at_right, card, cell, dense, heading, note, section, spot, strong, tag};
 
 const GUIDES: [(&str, &str, &str); 3] = [
     ("Mac", "homebrew-ffmpeg", "https://github.com/homebrew-ffmpeg/homebrew-ffmpeg"),
@@ -16,12 +16,13 @@ const GUIDES: [(&str, &str, &str); 3] = [
 ];
 
 pub fn page(ui: &mut Ui, cx: &mut Cx<'_>) {
-    flow(ui, cx, &[programs], &[nonfree]);
+    heading(ui, "Tools", "The programs that convert, read and play your videos. They are found by themselves.");
+    programs(ui, cx);
+    nonfree(ui, cx);
 }
 
 fn programs(ui: &mut Ui, cx: &mut Cx<'_>) {
     cx.look();
-    section(ui, "Programs in use");
     one(ui, cx, "ffmpeg", "FFmpeg", "Converts, and writes details into videos and music.");
     one(ui, cx, "ffprobe", "ffprobe", "Reads the length, quality and tracks. Comes with FFmpeg.");
     one(
@@ -31,6 +32,29 @@ fn programs(ui: &mut Ui, cx: &mut Cx<'_>) {
         "HandBrake",
         "Converts with HandBrake's presets. Needs its command-line program, HandBrakeCLI.",
     );
+    let k = colors(ui);
+    spot(ui, "VLC", |ui| {
+        card(ui, |ui| {
+            let there = cx.held.tools.get("VLC");
+            ui.horizontal(|ui| {
+                strong(ui, "VLC");
+                match there {
+                    None => tag(ui, "Looking…", k.faint),
+                    Some(None) => tag(ui, "Not found", k.bad),
+                    Some(Some(t)) if t.bundled => tag(ui, "Included", k.good),
+                    Some(Some(_)) => tag(ui, "Installed", k.good),
+                };
+            });
+            note(ui, "Plays videos inside this window, with their subtitles.");
+            if let Some(None) = there {
+                note(
+                    ui,
+                    "Install VLC the usual way from its own site, then start this app again. On Linux, take it from your system's software store.",
+                );
+                ui.hyperlink_to("Get VLC from videolan.org", "https://www.videolan.org/vlc/");
+            }
+        });
+    });
     if ui.button("Look again").clicked() {
         cx.asks.push(Ask::CheckTools);
     }
@@ -97,7 +121,7 @@ fn one(ui: &mut Ui, cx: &mut Cx<'_>, name: &'static str, label: &str, what: &str
                 cut(ui, RichText::new(&p).monospace().color(k.dim)).on_hover_text(&p);
                 if !chosen.is_empty() && t.path != Path::new(&chosen) {
                     ui.label(
-                        RichText::new(format!("{chosen} isn't there, so this one is used.")).size(11.5).color(k.warn),
+                        RichText::new(format!("{chosen} isn't there, so this one is used.")).size(12.0).color(k.warn),
                     );
                 }
             }
@@ -132,27 +156,32 @@ pub fn nonfree(ui: &mut Ui, cx: &mut Cx<'_>) {
         callout(ui, c, |ui| {
             ui.label(t);
         });
-        for (head, text) in [
-            ("What they are", "Mainly the Fraunhofer FDK AAC encoder, which makes AAC sound."),
-            (
-                "Why they aren't included",
-                "Their license and FFmpeg's (the GPL) ask for things that can't both be kept. Anyone may build such an \
-                 FFmpeg for themselves, but nobody may hand it out, so there is no download to offer.",
-            ),
-            ("What you gain", "Better AAC at low bitrates, and HE-AAC for very small files."),
-            ("What you lose", "You build and update it yourself, and may not share it."),
-        ] {
-            ui.horizontal_top(|ui| {
-                ui.scope(|ui| {
-                    ui.spacing_mut().interact_size.y = 14.0;
-                    cell(ui, 146.0, |ui| ui.label(RichText::new(head).size(11.5).color(k.text)));
-                });
-                note(ui, text);
-            });
-        }
         ui.add_space(4.0);
-        let t = RichText::new("Use a build with nonfree parts").font(bold(13.0));
-        let b = Button::selectable(cx.held.guide, t).fill(k.raised).min_size(vec2(ui.available_width(), 32.0));
+        card(ui, |ui| {
+            for (head, text) in [
+                ("What they are", "Mainly the Fraunhofer FDK AAC encoder, which makes AAC sound."),
+                (
+                    "Why they aren't included",
+                    "Their license and FFmpeg's (the GPL) ask for things that can't both be kept. Anyone may build such an \
+                 FFmpeg for themselves, but nobody may hand it out, so there is no download to offer.",
+                ),
+                ("What you gain", "Better AAC at low bitrates, and HE-AAC for very small files."),
+                ("What you lose", "You build and update it yourself, and may not share it."),
+            ] {
+                ui.horizontal_top(|ui| {
+                    ui.scope(|ui| {
+                        ui.spacing_mut().interact_size.y = 14.0;
+                        cell(ui, 146.0, |ui| ui.label(RichText::new(head).size(12.0).color(k.text)));
+                    });
+                    note(ui, text);
+                });
+            }
+        });
+        let t = RichText::new("Use a build with nonfree parts").font(bold(14.0));
+        let b = Button::selectable(cx.held.guide, t)
+            .fill(k.raised)
+            .corner_radius(8)
+            .min_size(vec2(ui.available_width(), 38.0));
         let hit = ui.add(b).clicked();
         if hit {
             cx.held.guide ^= true;

@@ -67,14 +67,14 @@ impl App {
             for (c, did) in &list {
                 let tip = format!("{did}: {}", c.name);
                 if c.logo == Logo::None || self.logos.failed(&c.logo) {
-                    ui.label(RichText::new(&c.name).size(11.5).color(k.dim)).on_hover_text(tip);
+                    ui.label(RichText::new(&c.name).size(12.0).color(k.dim)).on_hover_text(tip);
                 } else {
                     ui.scope(|ui| self.logos.show(ui, c)).response.on_hover_text(tip);
                 }
             }
             if !rest.is_empty() {
                 let all: Vec<String> = rest.iter().map(|(c, did)| format!("{did}: {}", c.name)).collect();
-                ui.label(RichText::new(format!("and {} more", rest.len())).size(11.5).color(k.faint)).on_hover_text(all.join("\n"));
+                ui.label(RichText::new(format!("and {} more", rest.len())).size(12.0).color(k.faint)).on_hover_text(all.join("\n"));
             }
         });
     }

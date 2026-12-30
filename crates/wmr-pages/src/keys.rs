@@ -2,21 +2,23 @@
 
 use eframe::egui::{Align, Layout, RichText, Ui, vec2};
 use wmr_ui::theme::colors;
-use wmr_ui::widgets::{edit, named, note, section};
+use wmr_ui::widgets::{edit, named};
 
 use crate::Ask;
-use crate::parts::{Cx, at_right, card, cell, dense, flow, key_edit, spot, strong, tag, wide};
+use crate::parts::{Cx, at_right, card, cell, dense, heading, key_edit, note, section, spot, strong, tag, wide};
 
-const LABEL: f32 = 96.0;
+const LABEL: f32 = 108.0;
 
 pub fn page(ui: &mut Ui, cx: &mut Cx<'_>) {
-    ui.add_space(6.0);
-    note(
+    heading(
         ui,
-        "Every key is optional. Keys are kept only on this computer, in the settings folder, and are sent only to their own service.",
+        "Accounts",
+        "You don't need any of these. Keys stay on this computer, and are sent only to their own service.",
     );
-    ui.add_space(2.0);
-    flow(ui, cx, &[tmdb, tvdb, opensubtitles, subdl, subsource, chapterdb], &[open]);
+    for one in [tmdb, tvdb, opensubtitles, subdl, subsource, chapterdb] {
+        one(ui, cx);
+    }
+    open(ui);
 }
 
 type Links<'a> = &'a [(&'static str, &'static str)];
@@ -103,7 +105,7 @@ pub fn opensubtitles(ui: &mut Ui, cx: &mut Cx<'_>) {
             }
             line(ui, "Account", |ui| sign_in(ui, cx));
             if let Some(Err(e)) = &cx.held.signed {
-                let t = RichText::new(format!("Not signed in: {e}")).size(11.5).color(colors(ui).bad);
+                let t = RichText::new(format!("Not signed in: {e}")).size(12.0).color(colors(ui).bad);
                 under(ui, |ui| {
                     ui.add(eframe::egui::Label::new(t).wrap());
                 });
@@ -160,7 +162,7 @@ fn sign_in(ui: &mut Ui, cx: &mut Cx<'_>) {
 
 pub fn chapterdb(ui: &mut Ui, cx: &mut Cx<'_>) {
     let links = [("Register", "https://chapterdb.net/register"), ("Get a key", "https://chapterdb.net/developers")];
-    let what = "Whole chapter lists with names, for movies and shows.";
+    let what = "More chapter lists, on top of ChaptersDB, which needs no key. This is chapterdb.net, another service with nearly the same name.";
     if spot(ui, "ChapterDB", |ui| card(ui, |ui| head(ui, "ChapterDB", &mut cx.st.chapterdb_key, what, &links))) {
         cx.changed();
     }
@@ -177,6 +179,7 @@ pub const OPEN: &[(&str, &str, &str)] = &[
     ("YouTube", "https://www.youtube.com/", "A video's title and channel"),
     ("Subvault", "https://www.subvault.tv/", "Subtitles for shows"),
     ("OpenSubtitles.org", "https://www.opensubtitles.org/", "Subtitles, while no key is set"),
+    ("ChaptersDB", "https://chaptersdb.com/", "Chapters of movies and shows"),
     ("TheIntroDB", "https://theintrodb.org/", "Intros, recaps and credits"),
     ("IntroDB", "https://introdb.app/", "Intros, recaps and credits"),
     ("AniSkip", "https://api.aniskip.com/", "Anime openings and endings"),
@@ -185,7 +188,7 @@ pub const OPEN: &[(&str, &str, &str)] = &[
     ("libretro database", "https://github.com/libretro/libretro-database", "Games, by checksum or serial"),
 ];
 
-fn open(ui: &mut Ui, _: &mut Cx<'_>) {
+fn open(ui: &mut Ui) {
     spot(ui, "No key needed", |ui| {
         section(ui, "No key needed");
         // Side by side where they are under the keys instead of beside them.

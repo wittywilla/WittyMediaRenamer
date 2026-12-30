@@ -64,7 +64,7 @@ pub fn presets() -> Vec<Preset> {
         ff(
             "No quality loss",
             "To MKV, nothing re-encoded",
-            "Seconds, and exactly the same picture and sound",
+            "Takes a few seconds. Looks and sounds the same",
             "mkv",
             "-map 0:V -map 0:a? -map 0:s? -map 0:t? -c copy -map_chapters 0",
         ),

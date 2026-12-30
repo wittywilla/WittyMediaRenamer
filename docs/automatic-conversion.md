@@ -2,11 +2,11 @@
 
 `crates/wmr-flow` watches folders, decides what to do with each file, and converts with the FFmpeg or HandBrakeCLI on your computer. It has no window code. The window and the command line both use it.
 
-Nothing is converted until you turn a flow on.
+Nothing is done until you turn a recipe on.
 
-## Flows
+## Recipes
 
-A flow says which files it is for, what to do with them, and when to keep the result. A file gets the first flow that fits, in your order. Each decision is one sentence, and you can read it without converting anything:
+A recipe says which files it is for, what to do with them, and when to keep the result. A file gets the first recipe that fits, in your order. Each decision is one sentence, and you can read it without converting anything:
 
 > Would convert with “HEVC, balanced”: H.264 at 25 Mbit/s, over your limit of 8. Expected about 60% smaller
 
@@ -18,11 +18,13 @@ A flow says which files it is for, what to do with them, and when to keep the re
 
 What isn't known never counts as a yes. A file whose sound has no language isn't taken for English, nor for "not English".
 
-Seven flows are ready to add: large videos smaller, old formats to HEVC, to MKV with the same picture and sound, only my languages, stereo beside surround, plays everywhere, look for damage. The last one fits every file, so put it at the end.
+Seven recipes are ready, each with a switch: “Shrink huge videos”, “Fix old formats”, “Tidy up recordings”, “Only my languages”, “Clear sound on small speakers”, “Make copies that play everywhere” and “Look for damage”. The last one fits every file, so put it at the end.
 
-### Flows from other people
+“Name new files” is a switch of its own. Files that arrive after you turn it on are searched for online and renamed when the match is sure. The others stay as they are and are listed with the reason. Files that were there before are left alone. Undo is in the history, as for every rename.
 
-A flow is a small JSON file. One that you import:
+### Recipes from other people
+
+A recipe is a small JSON file. One that you import:
 
 - is off until you turn it on
 - can't run a command or a script. There is no such action
@@ -67,15 +69,15 @@ With 50,000 small stand-in files on a Mac's own disk, in a release build, over t
 | | Time |
 |---|---|
 | Looking through the folder | 0.6 to 2 seconds |
-| Deciding, with seven flows and a sentence for each file | about 0.5 to 1.1 seconds |
-| Deciding again after you change a flow, and queueing half of them | 4 to 7 seconds |
+| Deciding, with seven recipes and a sentence for each file | about 0.5 to 1.1 seconds |
+| Deciding again after you change a recipe, and queueing half of them | 4 to 7 seconds |
 
 The first time, FFmpeg's `ffprobe` must also read each file. That took about 50 ms for a tiny clip, so about 40 minutes for 50,000 files one after another. Up to six are read at once, which should bring it to roughly 10 minutes, but a first look at 50,000 real films wasn't measured. It happens once for each file.
 
 ## Not covered yet
 
 - Other computers that help convert. See [the proposal](proposals/conversion-nodes.md)
-- Flows with branches, and flows drawn as a diagram
+- Recipes with branches, and recipes drawn as a diagram
 - Use from a browser. It works in the app and from the command line
 - Dolby Vision when re-encoding. Such files are left alone
 - HDR10+. It is taken for plain HDR10, so its extra data for each scene is lost when re-encoding. Changing only the container keeps it

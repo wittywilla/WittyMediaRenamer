@@ -4,23 +4,39 @@ mod auto_edit;
 #[cfg(test)]
 mod auto_tests;
 mod bars;
+mod calm;
+mod covers;
 mod cli;
 mod groups;
+mod guide;
+#[cfg(test)]
+mod guide_tests;
 mod inside;
 mod keys;
 mod layout;
+mod learn;
 mod logos;
 mod saves;
 mod names;
 mod results;
+mod run;
 #[cfg(all(test, debug_assertions))]
 mod results_tests;
 mod side;
+mod splice;
+mod start;
+mod subs_page;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, debug_assertions))]
+mod tools_tests;
+#[cfg(test)]
+mod tour_tests;
 mod table;
+mod tools_page;
+mod tour;
 mod work;
 
 use clap::Parser;

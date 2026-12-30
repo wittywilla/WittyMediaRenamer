@@ -278,18 +278,18 @@ const MOST_PARTS: usize = 60;
 /// half a flow could do what nobody meant.
 pub fn import(json: &str) -> Result<Vec<Flow>, String> {
     if json.len() > MOST_BYTES {
-        return Err("This is far too large for a file of flows".into());
+        return Err("This is far too large for a file of recipes".into());
     }
     let b: Book = serde_json::from_str(json.trim_start_matches('\u{feff}'))
-        .map_err(|e| format!("This isn't a file of flows, or it asks for something that isn't known here: {e}"))?;
+        .map_err(|e| format!("This isn't a file of recipes, or it asks for something that isn't known here: {e}"))?;
     if b.format != FORMAT {
-        return Err("This isn't a file of flows".into());
+        return Err("This isn't a file of recipes".into());
     }
     if b.version != 1 {
         return Err("This file is from a newer version of the program".into());
     }
     if b.flows.len() > MOST_FLOWS {
-        return Err(format!("There are more than {MOST_FLOWS} flows in it"));
+        return Err(format!("There are more than {MOST_FLOWS} recipes in it"));
     }
     let clip = |s: &str, most: usize| -> String { text::printable(s).trim().chars().take(most).collect() };
     b.flows
@@ -418,8 +418,8 @@ impl Flow {
         let mut out = Vec::new();
         if let Some((_, o)) = self.own_options() {
             out.push(format!(
-                "It passes options of its own to FFmpeg: {}. Only those for picture and sound are let through, but \
-                 they can ruin the quality or take very long. Agree only if you know what they do",
+                "This came from someone else, or was written by hand, and may spoil your videos. Not sure? Remove it. \
+                 It uses its own FFmpeg options: {}",
                 text::printable(&o.join(" "))
             ));
         }
@@ -546,8 +546,8 @@ pub fn ready() -> Vec<Flow> {
     vec![
         flow(
             "smaller",
-            "Large videos smaller",
-            "Videos over 8 Mbit/s that aren't HEVC or AV1 yet become HEVC. Kept only when at least 20% smaller.",
+            "Shrink huge videos",
+            "Very large videos become much smaller and look the same. A new one is only kept when it is at least 20% smaller.",
             vec![
                 video.clone(),
                 When::Not { what: Box::new(When::Codec { any: list(&["hevc", "av1", "vp9"]) }) },
@@ -558,16 +558,16 @@ pub fn ready() -> Vec<Flow> {
         ),
         flow(
             "old",
-            "Old formats to HEVC",
-            "MPEG-2, DivX, WMV and other old codecs, which many players no longer know. Not larger than before.",
+            "Fix old formats",
+            "Old kinds of video, such as DivX and WMV, become new ones that players still know. Never larger than before.",
             vec![video.clone(), When::Codec { any: list(&["mpeg1video", "mpeg2video", "mpeg4", "vc1", "wmv3"]) }],
             vec![hevc()],
             Keep { not_larger: true, ..Keep::default() },
         ),
         flow(
             "container",
-            "To MKV, same picture and sound",
-            "Recordings and videos in TS, AVI, FLV or MOV get a modern container. Nothing is re-encoded.",
+            "Tidy up recordings",
+            "Recordings and other odd file types (TS, AVI, FLV, MOV) become MKV. Picture and sound stay exactly the same.",
             vec![video.clone(), When::Container { any: list(&["ts", "avi", "flv", "mov", "mpg"]) }],
             vec![Do::Container { to: Wrap::Mkv }],
             Keep::default(),
@@ -575,7 +575,7 @@ pub fn ready() -> Vec<Flow> {
         flow(
             "languages",
             "Only my languages",
-            "Leaves out sound and subtitles in other languages. English at first: put in your own.",
+            "Leaves out sound and subtitles in other languages. It begins with English: choose yours under Edit.",
             vec![video.clone(), When::SoundLanguage { any: list(&["en"]) }],
             vec![
                 Do::KeepSound { languages: list(&["en"]), unknown: true },
@@ -585,16 +585,16 @@ pub fn ready() -> Vec<Flow> {
         ),
         flow(
             "stereo",
-            "Stereo beside surround sound",
-            "Adds a stereo track to videos that only have surround sound, for phones and small speakers.",
+            "Clear sound on small speakers",
+            "Adds a stereo track to videos that only have surround sound, for phones and TVs.",
             vec![video.clone(), When::Channels { over: 2 }],
             vec![Do::AddStereo { kbps: 192 }],
             Keep::default(),
         ),
         flow(
             "everywhere",
-            "Plays everywhere",
-            "A copy in H.264 and MP4 for any TV, phone or browser. HDR videos are left alone.",
+            "Make copies that play everywhere",
+            "Makes an MP4 that any TV, phone or browser plays. HDR videos are left alone.",
             vec![
                 video.clone(),
                 When::Hdr { is: false },

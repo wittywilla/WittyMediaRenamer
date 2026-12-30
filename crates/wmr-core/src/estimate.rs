@@ -314,7 +314,7 @@ pub fn damage(was: Option<&Measured>, made: &Path, p: &Preset) -> Vec<String> {
         if a > 0 && b == 0 {
             out.push("It has no sound".into());
         } else if p.engine == Engine::FFmpeg && !sound_only && b < a {
-            out.push(format!("It has {b} of {a} sound tracks"));
+            out.push(format!("{} of {a} sound tracks {} missing", a - b, if a - b == 1 { "is" } else { "are" }));
         }
         if let Ok(s) = of(was, p) {
             // Drawings and still pictures take little, so a quality has much room. What is copied has none.
@@ -325,7 +325,7 @@ pub fn damage(was: Option<&Measured>, made: &Path, p: &Preset) -> Vec<String> {
             };
             if (m.size as f64) < s.after as f64 * least {
                 out.push(format!(
-                    "It is only {}. With these settings about {} was expected",
+                    "It came out much too small: {}, not about {}. Something is probably missing",
                     crate::text::size(m.size),
                     crate::text::size(s.after)
                 ));

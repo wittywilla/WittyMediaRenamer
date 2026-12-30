@@ -1,4 +1,4 @@
-//! "Look for another" against a made-up service on this computer. The titles belong to everyone: the series of 1954 and
+//! "Wrong title? Search again" against a made-up service on this computer. The titles belong to everyone: the series of 1954 and
 //! the films of 1921 to 1923. The posters are drawn here.
 
 use std::io::{BufRead, BufReader, Write};
@@ -133,18 +133,30 @@ fn open(size: Vec2, light: bool, l: Option<Layout>) -> (tempfile::TempDir, H) {
     let a = app(&mut h);
     let at = a.view.iter().position(|i| a.rows[*i].name.contains("s01e01")).unwrap();
     a.pick(at, false, false);
-    a.form.search = "Sherlock Holmes".into();
+    // In Covers the results are opened under the file.
+    a.open_part(crate::side::Part::Search);
     h.step();
     until(&mut h, "pictures and facts", |a| a.results.at_rest());
     (d, h)
 }
 
+/// In the compact layout the results are one press away.
+fn edit(h: &mut H) {
+    h.get_by_label("Edit").click();
+    h.step();
+    h.step();
+}
+
 #[test]
 fn drawn_in_each_layout() {
-    for (l, tag) in [(Layout::Workbench, "a"), (Layout::Wide, "b"), (Layout::Titles, "c")] {
+    for (l, tag) in [(Layout::Covers, "covers"), (Layout::Compact, "compact")] {
         for (size, light, how) in [(vec2(1280.0, 800.0), false, "dark"), (vec2(1280.0, 800.0), true, "light"), (vec2(900.0, 560.0), false, "small")] {
             let (_d, mut h) = open(size, light, Some(l));
             shot(&mut h, &format!("{tag}-results-{how}"));
+            if l == Layout::Compact {
+                edit(&mut h);
+                shot(&mut h, &format!("{tag}-edit-{how}"));
+            }
             if how == "small" {
                 bring(&mut h, "from TMDB, fits 100%");
                 until(&mut h, "pictures", |a| a.results.at_rest());
@@ -192,13 +204,13 @@ fn told_apart_and_chosen() {
 /// Pictures that take long, or never come, are nothing a person waits for.
 #[test]
 fn typing_goes_on_while_posters_come() {
-    let (_d, mut h) = open(vec2(1280.0, 800.0), false, None);
+    let (_d, mut h) = open(vec2(1280.0, 1000.0), false, None);
     let a = app(&mut h);
     let many: Vec<Found> = (0..60).map(|n| Found { id: format!("9{n}"), thumb: format!("https://posters.example.org/slow/{}", 100 + n), ..results()[0].clone() }).collect();
     a.rows.iter_mut().for_each(|r| r.cands = Arc::new(many.clone()));
     let (id, source) = (a.rows[a.current().unwrap()].id, Source::TvMaze);
     a.results.open.insert((id, source));
-    h.step();
+    (0..3).for_each(|_| h.step());
     assert!(!app(&mut h).results.at_rest());
     // Two pictures' time, had they been waited for one after the other.
     let t = std::time::Instant::now();
@@ -220,11 +232,15 @@ fn the_panel_stays_as_wide() {
     for l in Layout::ALL {
         for with in [false, true] {
             let (_d, mut h) = open(vec2(900.0, 560.0), false, Some(l));
+            (app(&mut h).groups.more, app(&mut h).groups.part) = (true, None);
             if !with {
                 app(&mut h).rows.iter_mut().for_each(|r| r.cands = Arc::new(Vec::new()));
             }
+            if l == Layout::Compact {
+                edit(&mut h);
+            }
             (0..5).for_each(|_| h.step());
-            let wide = |h: &H| h.get_by_label("Look for another").rect();
+            let wide = |h: &H| h.get_by_label("Wrong title? Search again").rect();
             let before = wide(&h);
             (0..60).for_each(|_| h.step());
             assert_eq!(before.left(), wide(&h).left(), "{l:?} {with}");
@@ -232,27 +248,28 @@ fn the_panel_stays_as_wide() {
     }
 }
 
-/// Nothing at the foot of By title goes under the main button, whatever the width.
+/// Nothing at the foot goes under the main button, whatever the width.
 #[test]
-fn the_foot_of_by_title_fits() {
-    for w in [900.0, 1000.0, 1100.0, 1200.0, 1280.0, 1400.0, 1500.0, 1700.0] {
-        for folder in ["", "/Volumes/Archive/A long name for a folder"] {
-            let (_d, mut h) = open(vec2(w, 700.0), false, Some(Layout::Titles));
-            app(&mut h).st.output = folder.into();
+fn the_foot_fits() {
+    for w in [900.0, 1000.0, 1100.0, 1280.0, 1700.0] {
+        for l in Layout::ALL {
+            let (_d, mut h) = open(vec2(w, 700.0), false, Some(l));
+            app(&mut h).st.output = "/Volumes/Archive/A long name for a folder".into();
+            app(&mut h).guesses_too = true;
             (0..4).for_each(|_| h.step());
             let end = h.get_by_label("Rename 4 files").rect().left();
-            let last = h.query_by_label("Everything").unwrap_or_else(|| h.get_by_label("More to keep beside each file")).rect();
-            assert!(last.right() <= end, "{w} {folder}: {last:?} and the button at {end}");
+            for n in ["More…", "Format…"] {
+                assert!(h.get_by_label(n).rect().right() <= end, "{w} {l:?}: {n}");
+            }
         }
     }
-    let (_d, mut h) = open(vec2(900.0, 560.0), false, Some(Layout::Titles));
-    h.get_by_label("More to keep beside each file").click();
+    let (_d, mut h) = open(vec2(900.0, 560.0), false, Some(Layout::Covers));
+    h.get_by_label("More…").click();
     h.step();
     h.step();
     h.get_by_label("Video format").click();
     h.step();
     h.step();
-    shot(&mut h, "c-foot-more");
     // It stays open for the next one.
     h.get_by_label("Pictures");
     assert!(app(&mut h).st.keep_format);

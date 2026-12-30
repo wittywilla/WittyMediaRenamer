@@ -111,6 +111,7 @@ fn never_replaces() {
     rename::settle(&b);
 }
 
+#[allow(clippy::type_complexity)]
 fn episode_job(root: &Path) -> (Vec<(Item, PathBuf)>, HashMap<String, Vec<Order>>, Settings) {
     put(&root.join("in/Show.Name.S01E01.720p.mkv"), "one");
     put(&root.join("in/Show.Name.S01E01.720p.en.srt"), "sub");
@@ -207,6 +208,9 @@ fn whole_job_and_back() {
     assert_eq!(other.import(found.clone()).unwrap(), 3);
     assert_eq!(other.import(found).unwrap(), 0);
     assert_eq!(other.rows("pilot", 10).unwrap().len(), 2);
+    other.tell("2 subtitles saved", &["Pilot 100%.mkv".to_owned()]).unwrap();
+    assert_eq!(other.deeds("100%", 9).unwrap()[0].what, "2 subtitles saved");
+    assert!(other.deeds("other", 9).unwrap().is_empty());
     let back = other.batch(&o.batch.id).unwrap().unwrap();
     assert_eq!(back.steps[0].from.canonicalize().ok(), None);
     // Undo from the imported record alone.

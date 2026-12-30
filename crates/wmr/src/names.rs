@@ -3,15 +3,16 @@
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 
-use eframe::egui::{self, Align, ComboBox, Layout, RichText, ScrollArea, Ui, vec2};
+use eframe::egui::{self, Align, ComboBox, CornerRadius, Frame, Layout, Margin, Response, RichText, ScrollArea, Sense, Stroke, Ui, vec2};
 use wmr_core::companies::{self, Company, Logo, ROLES};
 use wmr_core::job::{self, Item};
 use wmr_core::metadata::Mode;
 use wmr_core::titles::{self, Names, Other, SERVICES, Service, Title};
-use wmr_ui::theme::{Icon, bold, colors};
-use wmr_ui::widgets::{edit, icon_button, named, note, primary};
+use wmr_ui::theme::{Icon, bold, colors, font, icon};
+use wmr_ui::widgets::{edit, icon_button, named, note};
 
 use crate::app::App;
+use crate::guide::several;
 use crate::work::{Id, Lane};
 
 pub struct NamesWindow {
@@ -25,6 +26,8 @@ pub struct NamesWindow {
     was: (Names, Vec<Title>),
     /// What is typed for each service.
     typed: Vec<String>,
+    /// What is typed for the file name: the title, and the episode's.
+    own: (String, String),
     logos: Logos,
 }
 
@@ -155,6 +158,28 @@ fn company_rows(ui: &mut Ui, list: &mut Vec<Company>, logos: &Logos) {
                                 c.logo = Logo::File(p);
                             }
                         }
+                        ui.menu_button("From Wikimedia Commons", |ui| {
+                            ui.set_max_width(330.0);
+                            wmr_ui::widgets::notice(ui, "Copyright and trademarks", companies::RIGHTS);
+                            let find: String = format!("{} logo", c.name).chars().map(|c| if c.is_alphanumeric() { c } else { '+' }).collect();
+                            note(ui, "1. Find the logo there and open its page.");
+                            ui.hyperlink_to("Search Wikimedia Commons", format!("https://commons.wikimedia.org/w/index.php?ns6=1&search={find}"));
+                            note(ui, "2. Copy that page's address and paste it here.");
+                            let id = ui.scope_id().with("commons");
+                            let mut t = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_default();
+                            let r = ui.add(edit(&mut t).hint_text("https://commons.wikimedia.org/wiki/File:…").desired_width(310.0));
+                            named(&r, "Address of the logo's page");
+                            let hit = companies::commons_logo(&t);
+                            if !t.trim().is_empty() && hit.is_none() {
+                                note(ui, "This isn't the page of a picture there. Its address has \"File:\" in it.");
+                            }
+                            if ui.add_enabled(hit.is_some(), egui::Button::new("Use this logo")).clicked() {
+                                c.logo = hit.unwrap_or_default();
+                                t.clear();
+                                ui.close();
+                            }
+                            ui.data_mut(|d| d.insert_temp(id, t));
+                        });
                         if ui.add_enabled(c.logo != Logo::None, egui::Button::new("No logo")).clicked() {
                             c.logo = Logo::None;
                             ui.close();
@@ -180,8 +205,86 @@ fn company_rows(ui: &mut Ui, list: &mut Vec<Company>, logos: &Logos) {
 
 const LEFT: f32 = 150.0;
 
+/// The ground of a window that opens over the page.
+pub fn sheet(ctx: &egui::Context) -> Frame {
+    let s = ctx.global_style();
+    let k = if s.visuals.dark_mode { wmr_ui::theme::DARK } else { wmr_ui::theme::LIGHT };
+    Frame::popup(&s).fill(k.bg).stroke(Stroke::new(1.0, k.line)).corner_radius(14).inner_margin(22)
+}
+
+/// A calm panel for what belongs together.
+pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let k = colors(ui);
+    Frame::new().fill(k.raised).corner_radius(10).inner_margin(Margin::symmetric(16, 10)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        add(ui)
+    }).inner
+}
+
+/// A button at the foot of a window. One of them is the `strong` one.
+pub fn big(ui: &mut Ui, text: &str, strong: bool, on: bool) -> Response {
+    let k = colors(ui);
+    let c = if !on { k.faint } else if strong { egui::Color32::WHITE } else { k.text };
+    let t = RichText::new(text).font(if strong { bold(15.0) } else { font(14.0) }).color(c);
+    ui.scope(|ui| {
+        ui.spacing_mut().button_padding.x = 16.0;
+        ui.add_enabled(on, egui::Button::new(t).fill(if on && strong { k.accent } else { k.raised }).stroke(Stroke::NONE).corner_radius(CornerRadius::same(8)).min_size(vec2(0.0, 38.0)))
+    }).inner
+}
+
+/// A group that opens and closes. It starts open with `open`, which counts only once `ready`.
+fn fold(ui: &mut Ui, of: Id, title: &str, inside: &[String], (open, ready): (bool, bool), add: impl FnOnce(&mut Ui)) {
+    let k = colors(ui);
+    let id = egui::Id::unique(("names-fold", of, title));
+    let mut on = ui.data(|d| d.get_temp(id)).unwrap_or(open);
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, title));
+    if resp.clicked() {
+        on = !on;
+    }
+    if ready || resp.clicked() {
+        ui.data_mut(|d| d.insert_temp(id, on));
+    }
+    let p = ui.painter();
+    if resp.hovered() || resp.has_focus() {
+        p.rect_filled(r.expand2(vec2(8.0, 0.0)), 6.0, k.line);
+    }
+    icon(p, egui::Rect::from_center_size(r.left_center() + vec2(6.0, 0.0), vec2(11.0, 11.0)), if on { Icon::Open } else { Icon::Shut }, k.dim);
+    let t = p.text(r.left_center() + vec2(22.0, 0.0), egui::Align2::LEFT_CENTER, title, bold(14.0), k.text);
+    let what = if inside.is_empty() { "None yet".to_owned() } else if on { inside.len().to_string() } else { several(inside) };
+    let mut j = egui::text::LayoutJob::simple_singleline(what, font(12.5), k.dim);
+    j.wrap = egui::text::TextWrapping::truncate_at_width((r.right() - t.right() - 24.0).max(0.0));
+    let g = p.layout_job(j);
+    p.galley(egui::pos2(r.right() - g.size().x, r.center().y - g.size().y / 2.0), g, k.dim);
+    if on {
+        ui.scope(|ui| add(ui));
+        ui.add_space(6.0);
+    }
+}
+
+fn line(ui: &mut Ui) {
+    let r = ui.available_rect_before_wrap();
+    ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0, colors(ui).line));
+    ui.add_space(1.0);
+}
+
+/// The name that goes into the file name, to be written over. True once it is to be used.
+fn own(ui: &mut Ui, label: &str, text: &mut String, now: &str) -> bool {
+    ui.label(RichText::new(label).size(13.0).color(colors(ui).dim));
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let on = !text.trim().is_empty() && text.trim() != now;
+            let b = ui.add_enabled(on, egui::Button::new("Use").min_size(vec2(62.0, 32.0))).on_hover_text("Put this into the file name").on_disabled_hover_text("This is used now");
+            named(&b, &format!("Use what is written, {}", label.to_lowercase()));
+            let r = ui.add(edit(text).font(bold(16.0)).min_size(vec2(0.0, 32.0)).desired_width(ui.available_width()).char_limit(200));
+            named(&r, label);
+            b.clicked() || (on && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+        }).inner
+    }).inner
+}
+
 /// A line: what it is, the name, and what can be done with it. True for `Use`, and whether it is to go.
-fn row(ui: &mut Ui, label: &str, tip: &str, text: &mut String, can_use: bool) -> (bool, bool) {
+fn row(ui: &mut Ui, label: &str, tip: &str, text: &mut String, now: &str) -> (bool, bool) {
     let k = colors(ui);
     let (mut take, mut gone) = (false, false);
     ui.horizontal(|ui| {
@@ -192,29 +295,34 @@ fn row(ui: &mut Ui, label: &str, tip: &str, text: &mut String, can_use: bool) ->
                 r.on_hover_text(tip);
             }
         });
-        ends(ui, label, text, can_use, &mut take, &mut gone);
+        ends(ui, label, text, now, &mut take, &mut gone);
     });
     (take, gone)
 }
 
-fn ends(ui: &mut Ui, label: &str, text: &mut String, can_use: bool, take: &mut bool, gone: &mut bool) {
+/// `now` is the name in use.
+fn ends(ui: &mut Ui, label: &str, text: &mut String, now: &str, take: &mut bool, gone: &mut bool) {
+    let k = colors(ui);
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         *gone = icon_button(ui, Icon::Cross, &format!("Remove {label}")).clicked();
-        if can_use {
-            let r = ui.add_enabled(!text.trim().is_empty(), egui::Button::new("Use")).on_hover_text("Make this the title");
-            named(&r, &format!("Use {label}"));
-            *take = r.clicked();
+        let used = text.trim() == now && !now.is_empty();
+        let mut b = egui::Button::new(RichText::new(if used { "In use" } else { "Use" }).color(if used { k.accent_text } else { k.text })).min_size(vec2(62.0, 26.0));
+        if used {
+            b = b.fill(egui::Color32::TRANSPARENT).stroke(Stroke::NONE);
         }
+        let r = ui.add_enabled(!text.trim().is_empty(), b).on_hover_text("Put this into the file name");
+        named(&r, &format!("Use {label}"));
+        *take = r.clicked();
         let r = ui.add(edit(text).desired_width(ui.available_width()).char_limit(200));
         named(&r, &format!("Name, {label}"));
     });
 }
 
-fn languages(ui: &mut Ui, id: &str, list: &mut Vec<Title>, can_use: bool) -> Option<String> {
+fn languages(ui: &mut Ui, id: &str, list: &mut Vec<Title>, now: &str) -> Option<String> {
     let mut out = None;
     let mut gone = None;
     for (n, t) in list.iter_mut().enumerate() {
-        let (a, b) = ui.push_id((id, n), |ui| row(ui, &titles::name(&t.lang), &t.lang, &mut t.text, can_use)).inner;
+        let (a, b) = ui.push_id((id, n), |ui| row(ui, &titles::name(&t.lang), &t.lang, &mut t.text, now)).inner;
         if a {
             out = Some(t.text.clone());
         }
@@ -236,11 +344,6 @@ fn languages(ui: &mut Ui, id: &str, list: &mut Vec<Title>, can_use: bool) -> Opt
     out
 }
 
-fn head(ui: &mut Ui, s: &str) {
-    ui.add_space(4.0);
-    ui.label(RichText::new(s).font(bold(12.5)));
-}
-
 impl App {
     /// How many names the selected file has, for its button.
     pub fn count_names(it: &Item) -> usize {
@@ -254,7 +357,7 @@ impl App {
         let names = it.names.as_deref().or(it.found.as_ref().map(|f| &*f.names)).cloned().unwrap_or_default();
         let known = it.found.as_ref().zip(it.ep.as_ref()).and_then(|(f, e)| f.episode_titles.get(&e.id));
         let episode = it.titles.clone().or(known.cloned()).unwrap_or_default();
-        let w = NamesWindow { id: r.id, series: it.info.kind.is_series(), was: (names.clone(), episode.clone()), names, episode, ready: false, typed: Vec::new(), logos: Logos::default() };
+        let w = NamesWindow { id: r.id, series: it.info.kind.is_series(), was: (names.clone(), episode.clone()), names, episode, ready: false, typed: Vec::new(), own: (it.info.title.clone(), it.info.episode_title.clone()), logos: Logos::default() };
         // Once a person changed them here, the file's own are in there already.
         let read = it.names.is_none() && it.titles.is_none();
         self.names = Some(NamesWindow { ready: !read, ..w });
@@ -285,117 +388,162 @@ impl App {
             return;
         };
         let (mut take, mut name, mut keep, mut save, mut close) = (None, None, false, false, false);
-        let title = self.rows[i].item.info.title.clone();
+        let (title, episode) = (self.rows[i].item.info.title.clone(), self.rows[i].item.info.episode_title.clone());
+        let new_name = self.rows[i].shown.clone();
         let busy = !w.ready;
         if !busy {
             w.logos.want(ctx, &w.names.companies, &self.rows[i].item);
         }
-        let m = egui::Modal::new(egui::Id::unique("names")).show(ctx, |ui| {
+        let room = ctx.content_rect().size();
+        let m = egui::Modal::new(egui::Id::unique("names")).frame(sheet(ctx)).show(ctx, |ui| {
             let k = colors(ui);
-            ui.set_width(600.0);
-            ui.label(RichText::new("Names").font(bold(14.0)));
-            ui.colored_label(k.dim, if w.series { format!("{title}: for all its episodes") } else { title });
-            let h = (ctx.content_rect().height() - 190.0).clamp(160.0, 520.0);
+            ui.set_width(660.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Names").font(bold(22.0)));
+                if busy {
+                    ui.spinner();
+                }
+            });
+            let about = if w.series { "Which name goes into the file names of this show, and every other name that is known." } else { "Which name goes into the file name, and every other name that is known." };
+            ui.label(RichText::new(about).size(14.0).color(k.dim));
+            ui.add_space(10.0);
+            let h = (room.y - 236.0).clamp(160.0, 600.0);
             ui.add_enabled_ui(!busy, |ui| {
                 ScrollArea::vertical().max_height(h).auto_shrink([false, true]).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 3.0;
-                    head(ui, "What each service calls it");
-                    let mut gone = None;
-                    if w.typed.len() != w.names.services.len() {
-                        w.typed = w.names.services.iter().map(|x| x.shown().to_owned()).collect();
-                    }
-                    let mut used = None;
-                    for (n, (x, typed)) in w.names.services.iter_mut().zip(&mut w.typed).enumerate() {
-                        let mut tip = if x.original.is_empty() { String::new() } else { format!("Original title there: {}", x.original) };
-                        if !x.id.is_empty() {
-                            tip += &format!("{}Its number there: {}", if tip.is_empty() { "" } else { "\n" }, x.id);
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    card(ui, |ui| {
+                        if own(ui, if w.series { "Show, in all its file names" } else { "In the file name" }, &mut w.own.0, &title) {
+                            take = Some(w.own.0.clone());
                         }
-                        let (a, b) = ui.push_id(("service", n), |ui| row(ui, titles::service_name(&x.source), &tip, typed, true)).inner;
-                        if !busy {
-                            x.correct(typed);
+                        if w.series && own(ui, "This episode", &mut w.own.1, &episode) {
+                            name = Some(w.own.1.clone());
                         }
-                        if !x.correction.is_empty() && !x.title.is_empty() {
-                            ui.horizontal(|ui| {
-                                ui.add_space(LEFT + 8.0);
-                                note(ui, &format!("{} says “{}”. Yours is used.", titles::service_name(&x.source), x.title));
-                            });
-                        }
-                        if a {
-                            take = Some(x.shown().to_owned());
-                            used = Some(n);
-                        }
-                        if b {
-                            gone = Some(n);
-                        }
-                    }
-                    if let Some(n) = used {
-                        w.names.services.iter_mut().enumerate().for_each(|(i, x)| x.chosen = i == n);
-                    }
-                    if let Some(n) = gone {
-                        w.names.services.remove(n);
-                        w.typed.remove(n);
-                    }
-                    let r = ComboBox::from_id_salt("service").width(LEFT - 8.0).selected_text("Add a service").show_ui(ui, |ui| {
-                        for (key, label) in SERVICES {
-                            if !w.names.services.iter().any(|x| x.source == *key) && ui.selectable_label(false, *label).clicked() {
-                                w.names.services.push(Service { source: (*key).into(), ..Service::default() });
-                            }
+                        if !new_name.is_empty() {
+                            wmr_ui::widgets::cut(ui, RichText::new(format!("The file will be called {new_name}")).size(12.5).color(k.dim));
                         }
                     });
-                    named(&r.response, "Add a service");
-
-                    head(ui, "In other languages");
-                    if let Some(t) = languages(ui, "languages", &mut w.names.titles, true) {
-                        take = Some(t);
-                    }
-                    if w.series {
-                        head(ui, "This episode's title in other languages");
-                        name = languages(ui, "episode", &mut w.episode, true);
-                    }
-
-                    head(ui, "Networks, studios and labels");
-                    company_rows(ui, &mut w.names.companies, &w.logos);
-
-                    head(ui, "Other names");
-                    let mut gone = None;
-                    for (n, x) in w.names.others.iter_mut().enumerate() {
-                        ui.push_id(("other", n), |ui| {
-                            ui.horizontal(|ui| {
-                                let hint = if x.lang.is_empty() { "What or where".to_owned() } else { titles::name(&x.lang) };
-                                let r = ui.add_sized(vec2(LEFT, 24.0), edit(&mut x.note).hint_text(hint).char_limit(100));
-                                named(&r, &format!("What other name {} is", n + 1));
-                                let (mut a, mut b) = (false, false);
-                                ends(ui, &format!("other name {}", n + 1), &mut x.title, true, &mut a, &mut b);
-                                if a {
-                                    take = Some(x.title.clone());
-                                }
-                                if b {
-                                    gone = Some(n);
-                                }
+                    ui.add_space(6.0);
+                    card(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("What each service calls it").font(bold(14.0)));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let r = ComboBox::from_id_salt("service").width(130.0).selected_text("Add a service").show_ui(ui, |ui| {
+                                    for (key, label) in SERVICES {
+                                        if !w.names.services.iter().any(|x| x.source == *key) && ui.selectable_label(false, *label).clicked() {
+                                            w.names.services.push(Service { source: (*key).into(), ..Service::default() });
+                                        }
+                                    }
+                                });
+                                named(&r.response, "Add a service");
                             });
                         });
-                    }
-                    gone.map(|n| w.names.others.remove(n));
-                    if ui.button("Add a name").clicked() {
-                        w.names.others.push(Other::default());
-                    }
+                        ui.add_space(2.0);
+                        let mut gone = None;
+                        if w.typed.len() != w.names.services.len() {
+                            w.typed = w.names.services.iter().map(|x| x.shown().to_owned()).collect();
+                        }
+                        let mut used = None;
+                        for (n, (x, typed)) in w.names.services.iter_mut().zip(&mut w.typed).enumerate() {
+                            let mut tip = if x.original.is_empty() { String::new() } else { format!("Original title there: {}", x.original) };
+                            if !x.id.is_empty() {
+                                tip += &format!("{}Its number there: {}", if tip.is_empty() { "" } else { "\n" }, x.id);
+                            }
+                            let (a, b) = ui.push_id(("service", n), |ui| row(ui, titles::service_name(&x.source), &tip, typed, &title)).inner;
+                            if !busy {
+                                x.correct(typed);
+                            }
+                            if !x.correction.is_empty() && !x.title.is_empty() {
+                                ui.horizontal(|ui| {
+                                    ui.add_space(LEFT + 8.0);
+                                    note(ui, &format!("{} says “{}”. Yours is used.", titles::service_name(&x.source), x.title));
+                                });
+                            }
+                            if a {
+                                take = Some(x.shown().to_owned());
+                                used = Some(n);
+                            }
+                            if b {
+                                gone = Some(n);
+                            }
+                        }
+                        if let Some(n) = used {
+                            w.names.services.iter_mut().enumerate().for_each(|(i, x)| x.chosen = i == n);
+                        }
+                        if let Some(n) = gone {
+                            w.names.services.remove(n);
+                            w.typed.remove(n);
+                        }
+                    });
+                    ui.add_space(6.0);
+                    card(ui, |ui| {
+                        // A few are all shown. Many would hide what else there is.
+                        let few = w.names.services.len() + w.names.titles.len() + w.episode.len() + w.names.companies.len() + w.names.others.len() <= 8;
+                        let start = |n: usize| (few && n > 0, !busy);
+                        let langs = |l: &[Title]| l.iter().map(|t| titles::name(&t.lang)).collect::<Vec<_>>();
+                        let here = langs(&w.names.titles);
+                        fold(ui, w.id, "Other languages", &here, start(here.len()), |ui| {
+                            if let Some(t) = languages(ui, "languages", &mut w.names.titles, &title) {
+                                take = Some(t);
+                            }
+                        });
+                        line(ui);
+                        if w.series {
+                            let here = langs(&w.episode);
+                            fold(ui, w.id, "This episode in other languages", &here, start(here.len()), |ui| {
+                                if let Some(t) = languages(ui, "episode", &mut w.episode, &episode) {
+                                    name = Some(t);
+                                }
+                            });
+                            line(ui);
+                        }
+                        let here: Vec<String> = w.names.companies.iter().map(|c| c.name.clone()).collect();
+                        fold(ui, w.id, "Networks, studios and their logos", &here, start(here.len()), |ui| company_rows(ui, &mut w.names.companies, &w.logos));
+                        line(ui);
+                        let here: Vec<String> = w.names.others.iter().map(|o| o.title.clone()).collect();
+                        fold(ui, w.id, "Other names", &here, start(here.len()), |ui| {
+                            let mut gone = None;
+                            for (n, x) in w.names.others.iter_mut().enumerate() {
+                                ui.push_id(("other", n), |ui| {
+                                    ui.horizontal(|ui| {
+                                        let hint = if x.lang.is_empty() { "What or where".to_owned() } else { titles::name(&x.lang) };
+                                        let r = ui.add_sized(vec2(LEFT, 24.0), edit(&mut x.note).hint_text(hint).char_limit(100));
+                                        named(&r, &format!("What other name {} is", n + 1));
+                                        let (mut a, mut b) = (false, false);
+                                        ends(ui, &format!("other name {}", n + 1), &mut x.title, &title, &mut a, &mut b);
+                                        if a {
+                                            take = Some(x.title.clone());
+                                        }
+                                        if b {
+                                            gone = Some(n);
+                                        }
+                                    });
+                                });
+                            }
+                            gone.map(|n| w.names.others.remove(n));
+                            if ui.button("Add a name").clicked() {
+                                w.names.others.push(Other::default());
+                            }
+                        });
+                    });
                 });
             });
-            ui.add_space(4.0);
+            ui.add_space(8.0);
             let file = self.rows[i].item.info.kind != wmr_core::model::Kind::Book;
             if !file {
-                note(ui, "There is no Witty file for books, so these names can't be stored.");
+                note(ui, "There is no .wittyinfo file for books, so these names can't be kept.");
             } else if matches!(self.st.metadata, Mode::None | Mode::Standard) {
-                note(ui, "Your jobs don't write Witty files now, so press “Save now” to store these.");
+                note(ui, "A rename doesn't write .wittyinfo files as things are set now. Press “Save now” to keep changes to these names.");
             }
-            ui.allocate_ui_with_layout(vec2(ui.available_width(), 26.0), Layout::right_to_left(Align::Center), |ui| {
+            ui.add_space(4.0);
+            ui.allocate_ui_with_layout(vec2(ui.available_width(), 38.0), Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
                 let changed = w.was.0 != w.names || w.was.1 != w.episode;
-                save = primary(ui, "Save now", !busy && file).on_hover_text("Into the Witty file beside this one, without renaming").clicked();
-                let r = ui.add_enabled(!busy && changed && file, egui::Button::new("Save with the rename").min_size(vec2(0.0, 26.0)));
-                keep = r.on_hover_text("When Details are set to Witty or Both").clicked();
-                close = ui.add(egui::Button::new("Cancel").min_size(vec2(0.0, 26.0))).clicked();
+                save = big(ui, "Save now", true, !busy && file).on_hover_text("Into the .wittyinfo file beside this one, without renaming").clicked();
+                keep = big(ui, "Save with the rename", false, !busy && changed && file).on_hover_text("When info is saved for WittyMediaServer, or for both").on_disabled_hover_text("Nothing was changed").clicked();
+                close = big(ui, "Cancel", false, true).clicked();
             });
         });
+        wmr_ui::tour::put(ctx, "names", m.response.rect);
         close |= m.should_close();
         let (use_title, use_name) = (take.is_some(), name.is_some());
         if keep || save || use_title || use_name {

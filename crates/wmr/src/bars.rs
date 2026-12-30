@@ -1,15 +1,14 @@
 //! The bars around the list, the empty window, and the history.
 
 use eframe::egui::{self, Align, Key, Layout, RichText, ScrollArea, Sense, Ui, vec2};
-use wmr_core::convert::Engine;
 use wmr_core::metadata::Mode;
 use wmr_core::model::Kind;
 use wmr_core::rename::Action;
-use wmr_core::settings::Layout as Shape;
-use wmr_ui::theme::{Icon, bold, colors, font, icon, logo};
-use wmr_ui::widgets::{edit, named, cut, icon_button, icon_text, note, primary, segmented};
+use wmr_ui::theme::{Icon, bold, colors, font, icon};
+use wmr_ui::tour::Mark;
+use wmr_ui::widgets::{edit, named, cut, icon_button, icon_text, note};
 
-use crate::app::{App, Filter, Tab};
+use crate::app::{App, Tab};
 use crate::work::Lane;
 
 pub fn thousands(n: usize) -> String {
@@ -61,26 +60,29 @@ impl App {
         if press(ui, Icon::Folder, "Add folder").on_hover_text(key(M::COMMAND | M::SHIFT, Key::O)).clicked() {
             self.ask_folder();
         }
+        if press(ui, Icon::Net, "Add from a server").on_hover_text("Files on another computer or a NAS: SMB, NFS, SFTP, FTP or WebDAV").clicked() {
+            self.network.open = true;
+        }
     }
 
+    /// What the next files are. Hardly ever needed, so it says that it is worked out without being asked.
     pub fn hint_pick(&mut self, ui: &mut Ui) {
-        let label = self.hint.map_or("Any kind", Kind::label);
-        let r = egui::ComboBox::from_id_salt("hint").width(96.0).selected_text(format!("Add as: {label}")).show_ui(ui, |ui| {
-            ui.selectable_value(&mut self.hint, None, "Any kind");
+        let label = self.hint.map_or("New files: detect kind".to_owned(), |k| format!("New files: {}", k.label()));
+        self.hint_box(ui, &label);
+    }
+
+    pub fn hint_box(&mut self, ui: &mut Ui, label: &str) {
+        let r = egui::ComboBox::from_id_salt("hint").width(96.0).height(420.0).selected_text(label).show_ui(ui, |ui| {
+            ui.set_min_width(250.0);
+            ui.selectable_value(&mut self.hint, None, RichText::new("Detect it for me").font(bold(13.0)));
+            note(ui, "Works it out from each file's name. Best for almost everything.");
+            ui.separator();
+            note(ui, "Or say it yourself, if it guesses wrong. All files you add next are then taken for:");
             for x in Kind::ALL {
                 ui.selectable_value(&mut self.hint, Some(x), x.label());
             }
-        }).response.on_hover_text("Take what is added next for this kind");
-        named(&r, "Kind of what is added");
-    }
-
-    pub fn look_button(&mut self, ui: &mut Ui) {
-        let n = self.counts.unasked;
-        let on = n > 0 && !self.is_busy(Lane::Match) && !self.held_up();
-        let key = crate::keys::written(ui.ctx(), egui::Modifiers::COMMAND, Key::L);
-        if ui.add_enabled(on, egui::Button::new("Look up titles")).on_hover_text(format!("{} not looked up yet  {key}", files(n))).clicked() {
-            self.look_up(true);
-        }
+        }).response.on_hover_text("What the files are that you add next");
+        named(&r, "What the files are that you add next");
     }
 
     pub fn find_box(&mut self, ui: &mut Ui, w: f32) {
@@ -97,81 +99,31 @@ impl App {
         }
     }
 
-    pub fn toolbar(&mut self, ui: &mut Ui) {
-        let k = colors(ui);
-        ui.horizontal(|ui| {
-            // Pictures alone when there is little room.
-            let small = ui.available_width() < 1240.0 && !self.rows.is_empty();
-            self.adders(ui, small);
-            let net = if small { icon_button(ui, Icon::Net, "Network") } else { icon_text(ui, Icon::Net, "Network") };
-            if net.on_hover_text("Files on a server: SMB, NFS, SFTP, FTP or WebDAV").clicked() {
-                self.network.open = true;
-            }
-            self.hint_pick(ui);
-            if self.rows.is_empty() {
-                return;
-            }
-            if self.tab == Tab::Rename {
-                self.look_button(ui);
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                self.find_box(ui, 120.0);
-                self.kind_filter(ui);
-                ui.spacing_mut().item_spacing.x = 2.0;
-                for (f, name, n) in self.states().into_iter().rev() {
-                    let on = self.filter == f;
-                    let warn = f == Filter::Look && n > 0;
-                    let text = RichText::new(format!("{name} {}", thousands(n))).size(11.5).color(if warn { k.warn } else if on { k.text } else { k.dim });
-                    if ui.add(egui::Button::new(text).fill(if on { k.line } else { egui::Color32::TRANSPARENT })).clicked() {
-                        self.filter = f;
-                        self.dirty = true;
-                    }
-                }
-            });
-        });
-    }
-
     /// The choice of details, the same on every job.
-    fn details(&mut self, ui: &mut Ui) {
-        ui.colored_label(colors(ui).dim, "Details");
-        self.details_pick(ui, false);
+    pub fn details(&mut self, ui: &mut Ui) {
+        ui.colored_label(colors(ui).dim, "Info saved as");
+        self.save_for(ui, 200.0);
         self.details_ticks(ui);
-    }
-
-    fn details_pick(&mut self, ui: &mut Ui, short: bool) {
-        let all = [(Mode::Witty, "Witty"), (Mode::Standard, "Standard"), (Mode::Both, "Both"), (Mode::None, "None")].map(|(m, l)| (m, l, m.about()));
-        let was = self.st.metadata;
-        if short {
-            let now = all.iter().find(|a| a.0 == was).map_or("", |a| a.1);
-            let r = egui::ComboBox::from_id_salt("details").width(80.0).selected_text(now).show_ui(ui, |ui| {
-                for (m, name, about) in all {
-                    ui.selectable_value(&mut self.st.metadata, m, name).on_hover_text(about);
-                }
-            });
-            named(&r.response, "Details beside each file");
-        } else {
-            segmented(ui, &mut self.st.metadata, &all);
-        }
-        if was != self.st.metadata {
-            self.changed();
-        }
     }
 
     fn details_ticks(&mut self, ui: &mut Ui) {
         ui.add_enabled_ui(self.st.metadata != Mode::None, |ui| {
-            if ui.checkbox(&mut self.st.artwork, "Pictures").on_hover_text("Posters and other pictures beside the files").changed() {
+            if wmr_ui::widgets::check(ui, &mut self.st.story, "Info").on_hover_text("The story, cast, genres, ratings and so on").changed() {
+                self.changed();
+            }
+            if wmr_ui::widgets::check(ui, &mut self.st.artwork, "Pictures").on_hover_text("Posters and other pictures: inside the .wittyinfo file, or as files of their own for other servers").changed() {
                 self.changed();
             }
             let mut all = self.st.everything();
-            let about = "Put all that is found in the files: also logos of networks and studios, titles in every language, and what each service calls it. For titles looked up from now on";
-            if ui.checkbox(&mut all, "Everything").on_hover_text(about).changed() {
+            let about = "Networks and studios with their logos, titles in every language, and what each service calls it. Kept inside the .wittyinfo file, for titles searched from now on";
+            if wmr_ui::widgets::check(ui, &mut all, "Logos and other names").on_hover_text(about).changed() {
                 self.st.set_everything(all);
                 self.changed();
             }
         });
     }
 
-    fn folder(&mut self, ui: &mut Ui, convert: bool) {
+    pub fn folder(&mut self, ui: &mut Ui, convert: bool) {
         ui.colored_label(colors(ui).dim, "Into");
         self.folder_pick(ui, convert, 22);
     }
@@ -214,8 +166,7 @@ impl App {
     }
 
     fn style_pick(&mut self, ui: &mut Ui) {
-        let w = if self.laid == Shape::Titles { 130.0 } else { 170.0 };
-        if wmr_pages::naming::preset_pick(ui, &mut self.st, w, "Names for") {
+        if wmr_pages::naming::preset_pick(ui, &mut self.st, 150.0, "Names for") {
             self.changed();
         }
         self.name_pick(ui);
@@ -248,299 +199,196 @@ impl App {
 
     /// Whether names keep the video format they had.
     fn format_tick(&mut self, ui: &mut Ui) {
-        if ui.checkbox(&mut self.st.keep_format, "Video format").on_hover_text("Keep x264, x265 or HEVC in the name, as the old one writes it").changed() {
+        if wmr_ui::widgets::check(ui, &mut self.st.keep_format, "Video format").on_hover_text("Keep x264, x265 or HEVC in the name, as the old one writes it").changed() {
             self.changed();
         }
     }
 
     fn action_pick(&mut self, ui: &mut Ui) {
+        let was = self.action;
         let r = egui::ComboBox::from_id_salt("action").width(110.0).selected_text(self.action.label()).show_ui(ui, |ui| {
             for a in Action::ALL {
                 ui.selectable_value(&mut self.action, a, a.label());
             }
         });
         named(&r.response, "What to do");
+        if was != self.action {
+            self.plan();
+        }
     }
 
     fn pauses(&self, ui: &mut Ui) {
         if self.wait.as_secs() > 0 {
-            ui.colored_label(colors(ui).faint, format!("+ {} of pauses", took(self.wait))).on_hover_text("Short rests between files, so that the drive or server keeps up. Preferences → Pace changes them");
+            ui.colored_label(colors(ui).faint, format!("+ {} of pauses", took(self.wait))).on_hover_text("Short rests between files, so that the drive or server keeps up. Preferences → Pauses changes them");
         }
     }
 
     /// What the main button of the page says, and whether it can be pressed.
     fn rename_words(&self) -> (String, bool, usize) {
-        let n = self.counts.ready;
+        let guess = |r: &crate::app::Row| r.stand() == crate::app::Stand::Read;
+        let n = if self.narrowed() {
+            self.rows.iter().filter(|r| self.takes(r) && r.fits(self.action) && (self.guesses_too || !guess(r))).count()
+        } else {
+            self.counts.ready + if self.guesses_too { self.counts.guessed } else { 0 }
+        };
         let on = n > 0 && !self.held_up() && !self.is_busy(Lane::Match) && !self.is_busy(Lane::Plan);
         let verb = match self.action {
             Action::Move => "Rename",
             Action::Copy => "Copy",
+            Action::Info => "Save info for",
             _ => "Link",
         };
-        (format!("{verb} {}", files(n)), on, self.counts.ticked.saturating_sub(n + self.counts.right + self.counts.done))
+        let c = &self.counts;
+        let left = if self.narrowed() { 0 } else { c.ticked.saturating_sub(c.ready + c.guessed + c.right + c.done) };
+        let on = on && (self.action != Action::Info || self.st.metadata != Mode::None);
+        // Nothing to do is no number.
+        let text = if n == 0 { format!("{verb} files") } else { format!("{verb} {}", files(n)) };
+        (text, on, left)
     }
 
+    /// Which files the main button takes, where that isn't plain from the ticks.
+    pub fn reach(&mut self, ui: &mut Ui) {
+        if self.sel.len() > 1 {
+            let text = format!("Only the {} selected", thousands(self.sel.len()));
+            wmr_ui::widgets::check(ui, &mut self.only_sel, text).on_hover_text("Otherwise every ticked file is used");
+        }
+        if self.tab == Tab::Rename && self.counts.guessed > 0 {
+            let text = format!("Guesses too ({})", thousands(self.counts.guessed));
+            wmr_ui::widgets::check(ui, &mut self.guesses_too, text).on_hover_text("Names made only from the old file name, without searching online. They may be wrong");
+        }
+    }
+
+    /// What the same press gets besides the names.
+    fn also(&mut self, ui: &mut Ui) {
+        let free = !self.held_up();
+        let langs: Vec<String> = self.st.subtitle_languages.iter().map(|l| wmr_core::lang::name(l)).collect();
+        let tip = if langs.is_empty() { "Choose languages in Preferences first".to_owned() } else { format!("{}: found and saved right after the names, where a match is sure. The others wait for you on the Subtitles page", langs.join(", ")) };
+        let mut hit = ui.add_enabled_ui(free && !langs.is_empty(), |ui| wmr_ui::widgets::check(ui, &mut self.st.also_subtitles, "Subtitles too").on_hover_text(&tip).on_disabled_hover_text(&tip).changed()).inner;
+        let fit = self.chapters_fit();
+        let tip = if fit { "Intros, credits and chapters are saved inside the .wittyinfo file, where a list surely fits" } else { "Chapters are kept inside a .wittyinfo file: choose “One file” or “Both together” under “Info saved as” first" };
+        hit |= ui.add_enabled_ui(free && fit, |ui| wmr_ui::widgets::check(ui, &mut self.st.also_chapters, "Chapters too").on_hover_text(tip).on_disabled_hover_text(tip).changed()).inner;
+        if hit {
+            self.changed();
+        }
+    }
+
+    /// What will be done as a sentence whose parts can be changed, and the one button that does it.
     fn rename_bar(&mut self, ui: &mut Ui) {
         let go = std::mem::take(&mut self.go_now);
         let k = colors(ui);
         let (name, on, left) = self.rename_words();
-        if self.laid == Shape::Workbench {
-            ui.horizontal(|ui| {
-                ui.colored_label(k.dim, "Names for");
-                self.style_pick(ui);
-                self.folder(ui, false);
-                self.action_pick(ui);
-                self.pauses(ui);
-            });
-            ui.horizontal(|ui| {
-                ui.set_min_height(30.0);
-                self.details(ui);
-                self.format_tick(ui);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if primary(ui, &name, on).clicked() || (go && on) {
-                        self.rename();
-                    }
-                    if left > 0 {
-                        cut(ui, RichText::new(format!("{} ticked but held back", thousands(left))).size(11.5).color(k.warn));
-                    }
-                });
-            });
-            return;
-        }
-        // One large button at the end, with what it will take under it.
-        let wide = self.laid == Shape::Wide;
-        let mut under = Vec::new();
-        if left > 0 {
-            under.push(format!("{} held back", thousands(left)));
-        }
-        if self.wait.as_secs() > 0 {
-            under.push(format!("{} of pauses", took(self.wait)));
-        }
-        under.push(crate::keys::written(ui.ctx(), egui::Modifiers::COMMAND, Key::Enter));
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), if wide { 60.0 } else { 42.0 }), Sense::hover());
-        let b = if wide { 210.0 } else { 186.0 };
-        let mut button = r;
-        button.set_left(r.right() - b);
-        if App::big_button(ui, button, &name, &under.join(" · "), on, if wide { 0 } else { 6 }) || (go && on) {
-            self.rename();
-        }
-        let mut rest = r;
-        rest.set_right(r.right() - b - 8.0);
-        if wide {
-            ui.painter().line_segment([r.left_top(), r.right_top()], egui::Stroke::new(1.0, k.line));
-            rest = rest.shrink2(vec2(8.0, 3.0));
-        }
-        let mut ui = ui.new_child(egui::UiBuilder::new().id_salt("job-parts").max_rect(rest));
-        ui.set_clip_rect(rest.expand(2.0).intersect(ui.clip_rect()));
-        if wide {
-            ui.horizontal(|ui| {
-                ui.colored_label(k.dim, "Names for");
-                self.style_pick(ui);
-                self.folder(ui, false);
-                self.action_pick(ui);
-            });
-            ui.horizontal(|ui| {
-                self.details(ui);
-                self.format_tick(ui);
-            });
-            return;
-        }
-        // Under a name there is room only for what is chosen most: the rest is in the preferences.
-        // A folder's own name takes more room than "The same folder".
-        let room = rest.width() - if self.st.output.trim().is_empty() { 0.0 } else { 70.0 };
-        let (short, tight, least) = (room < 1030.0, room < 835.0, room < 730.0);
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing = vec2(10.0, 2.0);
-            let part = |ui: &mut Ui, name: &str, add: &mut dyn FnMut(&mut Ui)| {
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(name).size(11.0).color(k.dim));
+        self.save_line(ui);
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let wide = ui.available_width();
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let g = RichText::new(&name).font(bold(16.0)).color(if on { egui::Color32::WHITE } else { k.dim });
+                let b = egui::Button::new(g).fill(if on { k.accent } else { k.line }).stroke(egui::Stroke::NONE).corner_radius(8).min_size(vec2(180.0, 48.0));
+                let tip = if self.counts.guessed > 0 && !self.guesses_too { "Search online first, or tick “Guesses too”" } else { "Nothing ticked has a new name" };
+                let r = ui.add_enabled(on, b).on_disabled_hover_text(tip);
+                if r.on_hover_text(crate::keys::written(ui.ctx(), egui::Modifiers::COMMAND, Key::Enter)).clicked() || (go && on) {
+                    self.rename();
+                }
+                ui.add_space(6.0);
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        add(ui);
-                    });
-                });
-            };
-            part(ui, "Names for", &mut |ui| self.style_pick(ui));
-            part(ui, "Into", &mut |ui| self.folder_pick(ui, false, if least { 15 } else { 22 }));
-            part(ui, "How", &mut |ui| self.action_pick(ui));
-            if !least {
-                part(ui, "Keep", &mut |ui| self.format_tick(ui));
-            }
-            part(ui, "Details beside each file", &mut |ui| {
-                self.details_pick(ui, short);
-                if tight {
-                    // Stays open while more than one is ticked.
-                    let m = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-                    let r = egui::containers::menu::MenuButton::new("More").config(m).ui(ui, |ui| {
-                        self.details_ticks(ui);
-                        if least {
-                            ui.separator();
-                            self.format_tick(ui);
+                        self.action_pick(ui);
+                        if self.action != Action::Info {
+                            ui.colored_label(k.dim, "named for");
+                            self.style_pick(ui);
+                            ui.colored_label(k.dim, "into");
+                            self.folder_pick(ui, false, if wide < 1000.0 { 12 } else { 24 });
+                        }
+                        if wide >= 1080.0 {
+                            ui.colored_label(k.dim, "info saved as");
+                            self.save_for(ui, 170.0);
                         }
                     });
-                    named(&r.0, "More to keep beside each file");
-                } else {
-                    self.details_ticks(ui);
-                }
-            });
-        });
-    }
-
-    fn many(&self) -> usize {
-        if self.sel.len() > 1 { self.sel.len() } else { self.counts.ticked }
-    }
-
-    fn subs_bar(&mut self, ui: &mut Ui) {
-        let go = std::mem::take(&mut self.go_now);
-        let k = colors(ui);
-        let (n, free) = (self.many(), !self.held_up());
-        ui.horizontal(|ui| {
-            ui.colored_label(k.dim, "Languages");
-            let id = ui.scope_id().with("langs");
-            let mut s = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| self.st.subtitle_languages.join(", "));
-            if ui.add(edit(&mut s).desired_width(110.0)).on_hover_text("Two letters each, the first wanted most: en, es, ja").changed() {
-                self.st.subtitle_languages = s.split(|c: char| !c.is_ascii_alphabetic()).filter(|l| l.len() == 2).map(str::to_lowercase).collect();
-                self.changed();
-            }
-            ui.data_mut(|d| d.insert_temp(id, s));
-            if ui.checkbox(&mut self.st.hearing_impaired, "For the hard of hearing").changed() {
-                self.changed();
-            }
-            ui.separator();
-            for (pair, name, about) in [
-                (false, "Take out of the video", "Saves the text tracks inside a video as files"),
-                (true, "Pair those nearby", "Gives loose subtitle files in the folder the name of their video"),
-            ] {
-                if ui.add_enabled(free && n > 0, egui::Button::new(name)).on_hover_text(about).clicked() {
-                    let list = self.chosen();
-                    self.start(Lane::Subs);
-                    self.work.local_subs(list, self.st.clone(), pair);
-                }
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.set_min_height(30.0);
-            self.details(ui);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let on = free && n > 0 && !self.st.subtitle_languages.is_empty();
-                for (get, name) in [(true, format!("Get subtitles for {}", files(n))), (false, "Only look".into())] {
-                    let hit = if get { primary(ui, &name, on) } else { ui.add_enabled(on, egui::Button::new(name).min_size(vec2(0.0, 26.0))) };
-                    if hit.clicked() || (get && go && on) {
-                        let list = self.chosen();
-                        self.start(Lane::Subs);
-                        self.work.find_subs(list, self.st.clone(), get, self.st.metadata);
-                    }
-                }
+                    ui.horizontal(|ui| {
+                        self.also(ui);
+                        self.reach(ui);
+                        // Stays open while more than one is ticked.
+                        let m = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+                        egui::containers::menu::MenuButton::new("More…").config(m).ui(ui, |ui| {
+                            if wide < 1080.0 {
+                                ui.label("Info saved as");
+                                self.save_for(ui, 200.0);
+                            }
+                            self.details_ticks(ui);
+                            self.format_tick(ui);
+                        });
+                        self.pauses(ui);
+                        if left > 0 {
+                            let t = if left == 1 { "1 file needs you first".to_owned() } else { format!("{} files need you first", thousands(left)) };
+                            cut(ui, RichText::new(t).size(12.0).color(k.warn));
+                        }
+                    });
+                });
             });
         });
     }
 
     fn chapters_bar(&mut self, ui: &mut Ui) {
-        let go = std::mem::take(&mut self.go_now);
-        let k = colors(ui);
-        let (n, free) = (self.many(), !self.held_up());
-        ui.horizontal(|ui| {
-            ui.colored_label(k.dim, "Save into");
-            ui.checkbox(&mut self.into.0, ".wittyinfo").on_hover_text("Chapters and the parts to skip, for WittyMediaServer. The video isn't touched");
-            ui.checkbox(&mut self.into.1, "The video itself").on_hover_text("For every other player. The video is copied into a new file with the chapters, which then takes its place");
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let on = free && n > 0;
-                let can = on && (self.into.0 || self.into.1);
-                if primary(ui, &format!("Find and save for {}", files(n)), can).on_hover_text("Saves only lists that are known to fit this copy. Others wait for you").clicked() || (go && can) {
-                    if self.into.1 {
-                        self.preview.stop();
-                    }
-                    let list = self.chosen();
-                    self.start(Lane::Chapters);
-                    self.work.find_chapters(list, self.st.clone(), Some(self.into));
+        let (n, free) = (self.works().len(), !self.held_up());
+        let on = free && n > 0;
+        let can = on && (self.into.0 || self.into.1);
+        let text = match (n, self.into.1) {
+            (0, _) => "Find chapters".into(),
+            (n, true) => format!("Find and replace {} videos…", thousands(n)),
+            (n, _) => format!("Find and save for {}", files(n)),
+        };
+        self.save_line(ui);
+        ui.add_space(6.0);
+        let why = if on { "Choose where to save them first" } else { "Nothing is ticked, or something else is running" };
+        let hit = self.act_bar(ui, &text, can, why, |a, ui| {
+            ui.horizontal(|ui| {
+                ui.colored_label(colors(ui).dim, "Save them");
+                wmr_ui::widgets::check(ui, &mut a.into.0, "Inside the .wittyinfo file").on_hover_text("Chapters and the parts to skip, for WittyMediaServer. The video isn't touched");
+                wmr_ui::widgets::check(ui, &mut a.into.1, "In the video itself").on_hover_text("For every other player. The video is copied into a new file with the chapters, which then takes its place");
+            });
+            ui.horizontal(|ui| {
+                if ui.add_enabled(on, egui::Button::new("Search first")).on_hover_text("Shows what there is. Nothing is saved").clicked() {
+                    let list = a.works();
+                    a.start(Lane::Chapters);
+                    a.work.find_chapters(list, a.st.clone(), None);
                 }
-                if ui.add_enabled(on, egui::Button::new("Only look").min_size(vec2(0.0, 26.0))).clicked() {
-                    let list = self.chosen();
-                    self.start(Lane::Chapters);
-                    self.work.find_chapters(list, self.st.clone(), None);
-                }
+                a.reach(ui);
             });
         });
+        if hit && self.into.1 {
+            self.sure = true;
+        } else if hit {
+            let list = self.works();
+            self.start(Lane::Chapters);
+            self.work.find_chapters(list, self.st.clone(), Some(self.into));
+        }
     }
 
-    fn convert_bar(&mut self, ui: &mut Ui) {
-        let go = std::mem::take(&mut self.go_now);
-        let k = colors(ui);
-        let (n, free) = (self.many(), !self.held_up());
-        ui.horizontal(|ui| {
-            let engine = |e| if e == Engine::FFmpeg { "FFmpeg" } else { "HandBrake" };
-            let now = self.presets.get(self.preset).map_or(String::new(), |p| format!("{}: {}", engine(p.engine), p.name));
-            let r = egui::ComboBox::from_id_salt("preset").width(250.0).height(420.0).selected_text(now).show_ui(ui, |ui| {
-                let mut last = String::new();
-                for (i, p) in self.presets.iter().enumerate() {
-                    let g = format!("{} · {}", engine(p.engine), p.group);
-                    if g != last {
-                        ui.label(RichText::new(&g).font(bold(11.0)).color(k.accent_text));
-                        last = g;
-                    }
-                    ui.selectable_value(&mut self.preset, i, &p.name).on_hover_text(&p.about);
-                }
-            });
-            named(&r.response, "Preset");
-            if ui.button("Import…").on_hover_text("A preset file saved in HandBrake").clicked()
-                && let Some(f) = rfd::FileDialog::new().add_filter("HandBrake presets", &["json"]).pick_file()
-            {
-                let more = wmr_core::convert::read_handbrake(&f);
-                if more.is_empty() {
-                    self.toast("There is no HandBrake preset in that file", false);
-                } else {
-                    self.preset = self.presets.len();
-                    self.presets.extend(more);
-                }
-            }
-            self.folder(ui, true);
-            if let Some(p) = self.presets.get(self.preset) {
-                cut(ui, RichText::new(&p.about).size(11.5).color(k.dim));
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.set_min_height(30.0);
-            self.details(ui);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                // One that waits has to be settled first, or its file would be forgotten.
-                let many = self.sel.len() > 1;
-                let waits = self.counts.held > 0 && self.rows.iter().any(|r| r.held.is_some() && if many { self.sel.contains(&r.id) } else { r.item.picked });
-                let can = free && n > 0 && self.preset < self.presets.len() && !waits;
-                if primary(ui, &format!("Convert {}", files(n)), can).on_hover_text("Makes new files. The old ones stay").on_disabled_hover_text(if waits { "First say what becomes of the files that are held back" } else { "Nothing to convert, or something else is running" }).clicked() || (go && can) {
-                    self.look_inside(true);
-                }
-                if ui.add_enabled(free && n > 0, egui::Button::new("Extract…").min_size(vec2(0.0, 26.0))).on_hover_text("Subtitles, chapters, covers, fonts, sound tracks and tags, saved as files. Nothing is converted").clicked() {
-                    self.look_inside(false);
-                }
-                if ui.available_width() > 90.0 {
-                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        ui.separator();
-                        self.saved_words(ui);
-                    });
-                }
-            });
-        });
-    }
-
-    pub fn empty(&mut self, ui: &mut Ui) {
-        let k = colors(ui);
-        let h = ui.available_height();
-        ui.vertical_centered(|ui| {
-            ui.add_space((h * 0.5 - 90.0).max(10.0));
-            let (r, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
-            logo(ui.painter(), r);
-            ui.add_space(6.0);
-            ui.label(RichText::new("Drop files or folders here").font(bold(17.0)));
-            ui.colored_label(k.dim, "Films, series, anime, music, ROMs, disc images, YouTube downloads, books");
-            ui.colored_label(k.faint, "Nothing is renamed until you have seen the new names and pressed Rename");
-        });
-    }
-
+    /// What was done, day by day, the newest first.
     pub fn history(&mut self, ui: &mut Ui) {
         let go = std::mem::take(&mut self.go_now);
         let k = colors(ui);
-        let mut undo = None;
-        egui::Frame::new().fill(k.tile).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
+        let free = !self.held_up();
+        let mut undo = if go && free { self.past_sel.clone().filter(|b| self.past.iter().any(|p| p.batch == *b && !p.undone)) } else { None };
+        let none = self.past.is_empty() && self.deeds.is_empty();
+        if none && self.past_find.is_empty() {
+            let r = ui.available_rect_before_wrap();
+            wmr_ui::tour::put(ui.ctx(), "past", r);
+            wmr_ui::tour::put(ui.ctx(), "past-top", r);
+            return crate::calm::page(ui, "past-none", |ui| {
+                crate::calm::heading(ui, "Nothing done yet", if self.st.keep_history { "Everything you rename is written down here, day by day. One press on Undo brings the old names back." } else { "The history is turned off, so new renames aren't added here. Preferences turns it on." });
+                if crate::calm::quiet_big(ui, "Bring in old names from another folder…").on_hover_text("Adds what a folder's .wittymediarenamer file knows").clicked() {
+                    self.past_import();
+                }
+            });
+        }
+        egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 12)).show(ui, |ui| {
+            let small = crate::calm::short(ui);
+            ui.label(RichText::new("What was done").font(bold(if small { 22.0 } else { 28.0 })));
+            let off = if self.st.keep_history { "" } else { " The history is turned off, so new renames aren't added." };
+            ui.label(RichText::new(format!("{} renamed so far.{off}", files(self.past_all.max(0) as usize))).size(14.0).color(k.dim));
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
                 let r = ui.add(edit(&mut self.past_find).hint_text("Find an old or new name").desired_width(260.0));
                 if std::mem::take(&mut self.focus_find) {
@@ -549,76 +397,169 @@ impl App {
                 if r.changed() {
                     self.ask_past();
                 }
-                ui.colored_label(k.dim, format!("{} renamed so far", files(self.past_all.max(0) as usize)));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let n = self.past_sel.as_ref().map_or(0, |b| self.past.iter().filter(|p| p.batch == *b && !p.undone).count());
-                    let text = if n == 0 { "Put names back".to_owned() } else { format!("Put {} back", files(n)) };
-                    if primary(ui, &text, n > 0 && !self.held_up()).on_hover_text("All that were renamed together").clicked() || (go && n > 0 && !self.held_up()) {
-                        undo = self.past_sel.clone();
-                    }
-                    if ui.add(egui::Button::new("Import a folder…").min_size(vec2(0.0, 26.0))).on_hover_text("Adds what a folder's .wittymediarenamer file knows").clicked()
-                        && let Some(d) = rfd::FileDialog::new().pick_folder()
-                    {
-                        self.start(Lane::History);
-                        self.work.import(vec![d]);
-                    }
-                });
+                if ui.button("Bring in old names from another folder…").on_hover_text("Adds what a folder's .wittymediarenamer file knows").clicked() {
+                    self.past_import();
+                }
             });
-        });
-        if !self.st.keep_history {
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.add_space(8.0);
-                note(ui, "The history is turned off, so new renames aren't added here.");
-            });
+        }).mark("past-top");
+        wmr_ui::tour::put(ui.ctx(), "past", ui.available_rect_before_wrap());
+        if none {
+            return crate::calm::page(ui, "past-unknown", |ui| crate::calm::heading(ui, "Nothing with those words", ""));
         }
-        if self.past.is_empty() {
-            ui.add_space(14.0);
-            ui.vertical_centered(|ui| ui.colored_label(k.faint, if self.past_find.is_empty() { "Nothing was renamed yet" } else { "Nothing with those words" }));
-            return;
-        }
+        let lines = self.diary();
         ui.spacing_mut().item_spacing.y = 0.0;
         let mut area = ScrollArea::vertical().id_salt("past").auto_shrink([false, false]);
-        if std::mem::take(&mut self.follow) && let Some(n) = self.past_sel.as_ref().and_then(|b| self.past.iter().position(|p| p.batch == *b)) {
-            area = area.vertical_scroll_offset((n as f32 - 3.0).max(0.0) * 22.0);
+        if std::mem::take(&mut self.follow) && let Some(n) = lines.iter().position(|l| matches!(l, Past::Batch(i, _) if self.past_sel.as_ref() == Some(&self.past[*i].batch))) {
+            area = area.vertical_scroll_offset((n as f32 - 2.0).max(0.0) * PAST);
         }
-        area.show_rows(ui, 22.0, self.past.len(), |ui, range| {
-            for i in range {
-                let p = &self.past[i];
-                let first = i == 0 || self.past[i - 1].batch != p.batch;
-                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
-                let on = self.past_sel.as_ref() == Some(&p.batch);
-                resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, on, format!("{} became {}", p.from, p.to)));
-                if on || resp.hovered() {
-                    ui.painter().rect_filled(r, 0.0, if on { k.accent.gamma_multiply(0.2) } else { k.hover });
-                }
-                if first && i > 0 {
-                    ui.painter().line_segment([r.left_top(), r.right_top()], egui::Stroke::new(1.0, k.line));
-                }
-                let name = |s: &str| s.rsplit(['/', '\\']).next().unwrap_or(s).to_owned();
-                let half = (r.width() - 150.0 - 90.0) / 2.0;
-                let put = |x: f32, w: f32, s: &str, c| {
-                    let mut j = egui::text::LayoutJob::simple_singleline(s.to_owned(), font(12.0), c);
-                    j.wrap = egui::text::TextWrapping::truncate_at_width(w - 10.0);
+        area.show_rows(ui, PAST, lines.len(), |ui, range| {
+            for l in &lines[range] {
+                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), PAST), Sense::click());
+                let r = r.shrink2(vec2(24.0, 0.0));
+                let put = |x: f32, w: f32, s: &str, f, c| {
+                    let mut j = egui::text::LayoutJob::simple_singleline(s.to_owned(), f, c);
+                    j.wrap = egui::text::TextWrapping::truncate_at_width(w.max(10.0));
                     let g = ui.painter().layout_job(j);
                     ui.painter().galley(egui::pos2(r.left() + x, r.center().y - g.size().y / 2.0), g, c);
                 };
-                if first {
-                    put(10.0, 140.0, &p.when.replace('T', " ").chars().take(16).collect::<String>(), k.dim);
-                }
-                put(150.0, half, &name(&p.from), k.dim);
-                put(150.0 + half, half, &name(&p.to), if p.undone { k.faint } else { k.text });
-                if p.undone {
-                    icon(ui.painter(), egui::Rect::from_center_size(egui::pos2(r.right() - 80.0, r.center().y), vec2(11.0, 11.0)), Icon::Back, k.faint);
-                    put(r.width() - 68.0, 68.0, "Put back", k.faint);
-                }
-                if resp.on_hover_text(format!("{}\n→ {}", p.from, p.to)).clicked() {
-                    self.past_sel = Some(p.batch.clone());
+                let name = |s: &str| s.rsplit(['/', '\\']).next().unwrap_or(s).to_owned();
+                match l {
+                    Past::Day(d) => put(0.0, r.width(), d, bold(16.0), k.text),
+                    Past::Batch(at, n) => {
+                        let p = &self.past[*at];
+                        let on = self.past_sel.as_ref() == Some(&p.batch);
+                        ui.painter().rect_filled(r.shrink2(vec2(0.0, 1.0)), 7.0, if on { k.accent.gamma_multiply(0.25) } else if resp.hovered() { k.line } else { k.raised });
+                        put(12.0, 60.0, &hour(&p.when), font(13.0), k.dim);
+                        let what = did(p, *n);
+                        put(70.0, r.width() - 190.0, &what, bold(14.0), if p.undone { k.dim } else { k.text });
+                        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, on, &what));
+                        let b = egui::Rect::from_min_size(egui::pos2(r.right() - 88.0, r.top() + 4.0), vec2(80.0, PAST - 8.0));
+                        if p.undone {
+                            icon(ui.painter(), egui::Rect::from_center_size(b.left_center() + vec2(12.0, 0.0), vec2(11.0, 11.0)), Icon::Back, k.dim);
+                            put(b.left() - r.left() + 24.0, 60.0, "Undone", font(13.0), k.dim);
+                        } else {
+                            let u = ui.new_child(egui::UiBuilder::new().id_salt(("undo", &p.batch)).max_rect(b)).add_enabled_ui(free, |ui| ui.add_sized(b.size(), egui::Button::new("Undo").fill(k.line))).inner;
+                            if u.on_hover_text(format!("The old names come back for {}", files(*n))).clicked() {
+                                undo = Some(p.batch.clone());
+                            }
+                        }
+                        if resp.clicked() {
+                            self.past_sel = if on { None } else { Some(p.batch.clone()) };
+                        }
+                    }
+                    Past::File(at) => {
+                        let p = &self.past[*at];
+                        let half = (r.width() - 70.0) / 2.0;
+                        put(70.0, half - 12.0, &name(&p.from), font(13.0), k.dim);
+                        put(70.0 + half, half, &name(&p.to), font(13.0), if p.undone { k.dim } else { k.text });
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListItem, true, format!("{} became {}", p.from, p.to)));
+                        resp.on_hover_text(format!("Was: {}\nNow: {}", p.from, p.to));
+                    }
+                    Past::More(at, n) => {
+                        put(70.0, r.width() - 70.0, &format!("{} more: show them", files(*n)), font(13.0), k.accent_text);
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Show all files"));
+                        if resp.clicked() {
+                            self.past_sel = Some(self.past[*at].batch.clone());
+                        }
+                    }
+                    Past::Deed(at) => {
+                        let d = &self.deeds[*at];
+                        ui.painter().rect_filled(r.shrink2(vec2(0.0, 1.0)), 7.0, k.raised);
+                        put(12.0, 60.0, &hour(&d.when), font(13.0), k.dim);
+                        let head = ui.painter().layout_no_wrap(d.what.clone(), bold(14.0), k.text);
+                        let w = head.size().x;
+                        ui.painter().galley(egui::pos2(r.left() + 70.0, r.center().y - head.size().y / 2.0), head, k.text);
+                        put(82.0 + w, r.width() - w - 94.0, &crate::guide::several(&d.files), font(13.0), k.dim);
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListItem, true, &d.what));
+                        resp.on_hover_text(d.files.iter().take(20).cloned().collect::<Vec<_>>().join("\n"));
+                    }
                 }
             }
         });
         if let Some(b) = undo {
             self.undo(b);
         }
+    }
+
+    fn past_import(&mut self) {
+        if let Some(d) = rfd::FileDialog::new().pick_folder() {
+            self.start(Lane::History);
+            self.work.import(vec![d]);
+        }
+    }
+
+    /// The lines of the diary: days, what was done on each, and the files of what is chosen or short.
+    fn diary(&self) -> Vec<Past> {
+        let mut out = Vec::new();
+        let mut last = String::new();
+        let day = |out: &mut Vec<Past>, last: &mut String, when: &str| {
+            let d = day_of(when);
+            if d != *last {
+                out.push(Past::Day(d.clone()));
+                *last = d;
+            }
+        };
+        let mut deeds = self.deeds.iter().enumerate().peekable();
+        let mut at = 0;
+        while at < self.past.len() || deeds.peek().is_some() {
+            let p = self.past.get(at);
+            if let Some((n, d)) = deeds.next_if(|(_, d)| p.is_none_or(|p| d.when > p.when)) {
+                day(&mut out, &mut last, &d.when);
+                out.push(Past::Deed(n));
+                continue;
+            }
+            let Some(p) = p else { break };
+            let n = self.past[at..].iter().take_while(|x| x.batch == p.batch).count();
+            day(&mut out, &mut last, &p.when);
+            out.push(Past::Batch(at, n));
+            let shown = if n <= 4 || self.past_sel.as_ref() == Some(&p.batch) || !self.past_find.is_empty() { n } else { 3 };
+            out.extend((at..at + shown).map(Past::File));
+            if shown < n {
+                out.push(Past::More(at, n - shown));
+            }
+            at += n;
+        }
+        out
+    }
+}
+
+const PAST: f32 = 34.0;
+
+/// A line of the history. The numbers are places in the list of renames or of other deeds.
+enum Past {
+    Day(String),
+    Batch(usize, usize),
+    File(usize),
+    More(usize, usize),
+    Deed(usize),
+}
+
+fn did(p: &wmr_core::record::Row, n: usize) -> String {
+    let aside = p.to.contains("set-aside");
+    let what = match p.action {
+        _ if aside => return format!("Packed: {} moved away", files(n)),
+        Action::Move => "Renamed",
+        Action::Copy => "Copied",
+        Action::Info => "Info saved for",
+        _ => "Linked",
+    };
+    format!("{what} {}", files(n))
+}
+
+fn local(when: &str) -> Option<jiff::ZonedDateTime> {
+    Some(when.parse::<jiff::Timestamp>().ok()?.to_zoned_datetime(jiff::tz::TimeZone::system()))
+}
+
+fn hour(when: &str) -> String {
+    local(when).map_or_else(|| when.get(11..16).unwrap_or("").to_owned(), |z| z.strftime("%H:%M").to_string())
+}
+
+fn day_of(when: &str) -> String {
+    let Some(d) = local(when).map(|z| z.date()) else { return when.chars().take(10).collect() };
+    let now = jiff::ZonedDateTime::now().date();
+    match () {
+        () if d == now => "Today".into(),
+        () if now.yesterday().is_ok_and(|y| y == d) => "Yesterday".into(),
+        () => d.strftime("%A, %-d %B %Y").to_string(),
     }
 }

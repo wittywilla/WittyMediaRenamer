@@ -4,19 +4,31 @@ Gives your media files proper names. It works out what each file is, looks up th
 
 **This is an early version, 0.1.** The command line and the window work. Both are still being tested. See [What isn't finished](#what-isnt-finished).
 
+New here? [Your first folder](docs/getting-started.md) goes from the download to the first renamed folder. [Everything the app can do](docs/features.md) lists each feature and where it is.
+
 ## What it does
 
 - **Renames** movies, TV shows, anime, music, music videos, audiobooks, games (ROMs), disc images, YouTube downloads and books or comics. You see the new names first, and nothing changes until you say so.
+- **Finds the titles by itself.** The search begins as soon as files are added. It sends what was read from the name, mostly titles and years, and never the files. You can turn it off, and then it waits until you ask.
+- **Does it all with one button.** It renames, then finds subtitles and, if you want, chapters. Only what surely fits is saved. The rest waits for you. At the end it says what was done, with an Undo for all of it.
 - **Puts things back.** Each rename is kept in a history and can be undone. A record that came with someone else's folder only gives the files their old names, and never moves them out of that folder.
 - **Knows several episode orders.** A show can be numbered as first aired, by disc, by one count across all seasons, or by a region's order where a source has one. Files can be changed from one order to another.
-- **Writes details** beside the files: `.wittyinfo`, `.wittyaudio` and `.wittyplay` for WittyMediaServer, or NFO files and pictures for Kodi, Jellyfin, Emby and Plex. Or both, or none.
-- **Finds subtitles** on OpenSubtitles and Subvault, and with your own free key on SubDL and SubSource.
-- **Finds chapters** and parts to skip, such as intros, and saves them in a `.wittyinfo` or in the video itself.
+- **Saves info, pictures and subtitles** in the form your player reads: all in one `.wittyinfo` for WittyMediaServer, separate files for Plex, Jellyfin, Emby and Kodi, or both. **Each of the three can be left out**, for any player. Music gets a `.wittyaudio` and games a `.wittyplay`.
+- **Finds subtitles** on OpenSubtitles and Subvault, and with your own free key on SubDL and SubSource. You can read one, or watch the video with it, before it is saved.
+- **Finds chapters** and parts to skip, such as intros. It asks chaptersdb.com and others without a key, and chapterdb.net if you give it a key. They are saved in a `.wittyinfo` or in the video itself.
+- **Tidies a library you have already**, with Library tools: pack loose files into `.wittyinfo`, unpack them, or keep both up to date. Scan for changes, say what specials and extras are and sort them into folders, and see which episodes are missing.
 - **Converts** video and sound with FFmpeg or HandBrake, from ready choices. It says beforehand about how much smaller a file will be, and at worst. Each new file is checked. One that is far too small, too short or broken is set aside for you to look at. Your original always stays.
 - **Converts by itself**, if you turn it on: it watches folders, says for each file what it would do and why, and works through a queue. Originals stay unless you allow replacing them, and even then they are kept for some days. See [Automatic conversion](docs/automatic-conversion.md).
 - **Takes seek previews along**: the `.trickplay` and `.wittyseek` folder of a video is renamed with it.
-- **Knows networks, studios and labels**, and keeps their names and logos in the witty files. The logos belong to their owners.
+- **Knows networks, studios and labels**, and keeps their names and logos in the witty files. The logos come from Wikimedia Commons, or from TMDB with a key. **They belong to their owners: most are trademarks, and many are under copyright.** Each one is saved with its source and what is said there of its rights. Read [the notice](THIRD-PARTY.md#logos) before you pass a file with logos on.
 - **Recognizes games** by their checksum, with the game lists of the libretro project.
+
+## The window
+
+- **At the first start** it asks one question, "Where do you watch?", and sets the names and the form of the rest by your answer. More choices are there for those who want them.
+- **A start page** shows what each part does, and how to add files. "Tell me more" explains the app with drawings.
+- **Two layouts.** Covers shows posters with the files under each title. Compact is a dense list with one line for each file. More can be added later. Change it in Preferences, General. The size of the text is there too.
+- **Tutorials** for each page are short and can be turned off. The "?" at the top starts one.
 
 ## The portable folder
 
@@ -75,18 +87,18 @@ This puts the last batch back:
 
 ## Keys for online services
 
-Much works without a key: TV shows from TVmaze, movies from Wikidata, and music from MusicBrainz. A key is like a password that a service gives you so that it knows who is asking. These services want one of your own:
+Much works without a key: TV shows from TVmaze, movies from Wikidata, music from MusicBrainz, and chapters from ChaptersDB. A key is like a password that a service gives you so that it knows who is asking. These services want one of your own:
 
 | Service | What you get | Where to get a key |
 | --- | --- | --- |
 | TMDB | Movies and shows, with better pictures and descriptions | Make a free account, then [Settings, API](https://www.themoviedb.org/settings/api). For non-commercial use |
 | TheTVDB | Shows, with many episode orders | [Sign up for a key](https://www.thetvdb.com/api-information/signup). A key of the kind paid for by its users also needs a PIN, which comes with a [subscription](https://thetvdb.com/subscribe) |
-| ChapterDB | Named chapters | Make a [free account](https://chapterdb.net/register), then make a key in its settings |
+| ChapterDB (chapterdb.net) | More named chapters. ChaptersDB (chaptersdb.com) is another service, and is asked without a key | Make a [free account](https://chapterdb.net/register), then make a key in its settings |
 | SubDL | Subtitles | Make a free account at [subdl.com](https://subdl.com), then a key in your account there |
 | SubSource | Subtitles | Make a free account at [subsource.net](https://subsource.net), then a key in your account there |
 | OpenSubtitles.com | Subtitles | See below. Not needed |
 
-The keys go into `WittyMediaRenamer-data/settings.json`, as `tmdb_key`, `tvdb_key`, `tvdb_pin`, `chapterdb_key`, `subdl_key`, `subsource_key` and `opensubtitles_key`. The first run of any command makes the folder. The file may not be there yet; then make one like this:
+In the window, put them in under Preferences, Accounts. Without the window, they go into `WittyMediaRenamer-data/settings.json`, as `tmdb_key`, `tvdb_key`, `tvdb_pin`, `chapterdb_key`, `subdl_key`, `subsource_key` and `opensubtitles_key`. The first run of any command makes the folder. The file may not be there yet; then make one like this:
 
 ```json
 { "tmdb_key": "your key", "tvdb_key": "", "chapterdb_key": "" }
@@ -122,16 +134,18 @@ cargo test --workspace
 
 For a whole portable folder, with Python 3.9 or newer, see [docs/packaging.md](docs/packaging.md) in the source code.
 
+What is wanted but not built yet is in [docs/future-plans.md](docs/future-plans.md).
+
 ## What isn't finished
 
-- **The window** works, in three layouts to choose from, and still changes.
+- **The window** was just redesigned, with two layouts to choose from, and still changes. A few small things of the old one have no place yet: see [Not found](docs/features.md#not-found).
 - **Files on a network** (SMB, NFS, SFTP, FTP, WebDAV) have been tested against servers on the same computer, not yet against real network drives.
 - **HandBrake** conversions have been tried on a Mac with short clips only.
 - **Automatic conversion** is new. Try it on copies first. It hasn't been tried on Windows, or with servers other than FTP.
 - **Seek previews** haven't been tried on Windows, or on servers other than FTP.
 - **The tools in the download, installers and signing.** On Linux, HandBrake and VLC will have to be installed separately.
 - **Subtitles** of movies may need a SubDL or SubSource key once OpenSubtitles closes its older address. Shows also have Subvault, which needs none. SubDL and SubSource are written after their documentation and haven't been tried with a real key.
-- **Windows and Linux** haven't been tried by hand yet.
+- **Windows and Linux** haven't been tried by hand yet. The program is only built for them.
 
 ## License
 

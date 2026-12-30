@@ -8,6 +8,8 @@ pub struct Colors {
     pub bg: Color32,
     pub raised: Color32,
     pub line: Color32,
+    /// Around buttons.
+    pub edge: Color32,
     pub hover: Color32,
     pub text: Color32,
     pub dim: Color32,
@@ -32,48 +34,56 @@ const fn c(r: u8, g: u8, b: u8) -> Color32 {
 }
 
 pub const DARK: Colors = Colors {
-    tile: c(0x16, 0x19, 0x1f),
-    bg: c(0x0f, 0x11, 0x15),
-    raised: c(0x1e, 0x22, 0x2a),
-    line: c(0x2a, 0x2f, 0x3a),
-    hover: c(0x24, 0x29, 0x33),
-    text: c(0xe8, 0xea, 0xf0),
-    dim: c(0xa3, 0xa9, 0xb8),
-    faint: c(0x7d, 0x84, 0x95),
+    tile: c(0x10, 0x0e, 0x16),
+    bg: c(0x10, 0x0e, 0x16),
+    raised: c(0x1f, 0x1c, 0x2a),
+    line: c(0x2a, 0x26, 0x38),
+    edge: c(0x5a, 0x54, 0x69),
+    hover: c(0x19, 0x16, 0x22),
+    text: c(0xf3, 0xf0, 0xfa),
+    dim: c(0xa5, 0x9f, 0xb8),
+    faint: c(0x93, 0x8d, 0xa6),
     accent: c(0x79, 0x55, 0xff),
-    accent_text: c(0xa7, 0x90, 0xff),
-    good: c(0x3a, 0xd2, 0x9f),
-    warn: c(0xe0, 0xa0, 0x30),
-    bad: c(0xff, 0x5c, 0x6c),
-    info: c(0x6e, 0xa4, 0xff),
-    was: c(0x09, 0x0b, 0x0e),
-    will: c(0x1b, 0x20, 0x2a),
-    was_on: c(0x29, 0x20, 0x57),
-    will_on: c(0x40, 0x32, 0x8a),
-    ground: c(0x0a, 0x0b, 0x0e),
+    accent_text: c(0xb9, 0xa6, 0xff),
+    good: c(0x7f, 0xd6, 0xb4),
+    warn: c(0xf5, 0xb9, 0x42),
+    bad: c(0xff, 0x7f, 0x8b),
+    info: c(0x9d, 0xb8, 0xff),
+    was: c(0x10, 0x0e, 0x16),
+    will: c(0x10, 0x0e, 0x16),
+    was_on: c(0x2a, 0x26, 0x38),
+    will_on: c(0x2a, 0x26, 0x38),
+    ground: c(0x10, 0x0e, 0x16),
 };
 
 pub const LIGHT: Colors = Colors {
-    tile: c(0xf1, 0xf2, 0xf6),
-    bg: c(0xff, 0xff, 0xff),
-    raised: c(0xe6, 0xe8, 0xef),
-    line: c(0xd2, 0xd6, 0xe0),
-    hover: c(0xec, 0xee, 0xf4),
-    text: c(0x16, 0x19, 0x1f),
-    dim: c(0x4b, 0x52, 0x63),
-    faint: c(0x66, 0x6d, 0x7e),
+    tile: c(0xfb, 0xfa, 0xfd),
+    bg: c(0xfb, 0xfa, 0xfd),
+    raised: c(0xec, 0xe9, 0xf4),
+    line: c(0xda, 0xd5, 0xe6),
+    edge: c(0x9b, 0x95, 0xad),
+    hover: c(0xf3, 0xf1, 0xf8),
+    text: c(0x1a, 0x17, 0x24),
+    dim: c(0x5f, 0x59, 0x72),
+    faint: c(0x6a, 0x64, 0x7d),
     accent: c(0x69, 0x46, 0xee),
-    accent_text: c(0x59, 0x36, 0xd9),
-    good: c(0x0b, 0x7d, 0x59),
-    warn: c(0x8f, 0x5c, 0x00),
-    bad: c(0xc4, 0x24, 0x3a),
-    info: c(0x1f, 0x5f, 0xc9),
-    was: c(0xe4, 0xe7, 0xef),
-    will: c(0xff, 0xff, 0xff),
-    was_on: c(0xc9, 0xbd, 0xf6),
-    will_on: c(0xe0, 0xd8, 0xfe),
-    ground: c(0xdc, 0xdf, 0xe9),
+    accent_text: c(0x57, 0x31, 0xd6),
+    good: c(0x1d, 0x6b, 0x4e),
+    warn: c(0x8a, 0x52, 0x00),
+    bad: c(0xb0, 0x1c, 0x31),
+    info: c(0x2c, 0x55, 0xb8),
+    was: c(0xfb, 0xfa, 0xfd),
+    will: c(0xfb, 0xfa, 0xfd),
+    was_on: c(0xe2, 0xdc, 0xf3),
+    will_on: c(0xe2, 0xdc, 0xf3),
+    ground: c(0xfb, 0xfa, 0xfd),
 };
+
+/// The sizes text has: facts and states, names and controls, titles, and what a page has to say when it says one thing.
+pub const SMALL: f32 = 12.0;
+pub const BODY: f32 = 13.0;
+pub const TITLE: f32 = 17.0;
+pub const HUGE: f32 = 25.0;
 
 pub fn colors(ui: &egui::Ui) -> Colors {
     if ui.visuals().dark_mode { DARK } else { LIGHT }
@@ -117,10 +127,10 @@ pub fn setup(ctx: &egui::Context) {
     for (theme, k) in [(egui::Theme::Dark, DARK), (egui::Theme::Light, LIGHT)] {
         ctx.style_mut_of(theme, |s| {
             use egui::TextStyle::{Body, Button, Heading, Monospace, Small};
-            s.text_styles = [(Small, font(11.0)), (Body, font(12.5)), (Button, font(12.5)), (Heading, bold(15.0)), (Monospace, FontId::monospace(11.5))].into();
+            s.text_styles = [(Small, font(SMALL)), (Body, font(BODY)), (Button, font(BODY)), (Heading, bold(TITLE)), (Monospace, FontId::monospace(SMALL))].into();
             s.spacing.item_spacing = vec2(6.0, 4.0);
-            s.spacing.button_padding = vec2(8.0, 3.0);
-            s.spacing.interact_size = vec2(24.0, 24.0);
+            s.spacing.button_padding = vec2(11.0, 3.0);
+            s.spacing.interact_size = vec2(26.0, 26.0);
             s.spacing.combo_width = 60.0;
             s.spacing.icon_width = 15.0;
             s.spacing.icon_width_inner = 9.0;
@@ -155,17 +165,19 @@ pub fn setup(ctx: &egui::Context) {
             let w = &mut v.widgets;
             for (x, bg, line, fg) in [
                 (&mut w.noninteractive, k.tile, k.line, k.text),
-                (&mut w.inactive, k.raised, Color32::TRANSPARENT, k.text),
-                (&mut w.hovered, k.line, k.faint, k.text),
+                // Filled, and without an outline: a page full of outlines has no order. A text field, which is empty
+                // inside, keeps its edge this way.
+                (&mut w.inactive, k.line, k.line, k.text),
+                (&mut w.hovered, k.edge.gamma_multiply(0.75), k.edge, k.text),
                 (&mut w.active, k.accent, k.accent, Color32::WHITE),
                 (&mut w.open, k.line, k.line, k.text),
             ] {
                 // What a tick or a slider lies in has to be seen without its tick.
-                x.bg_fill = if bg == k.raised { k.line } else { bg };
+                x.bg_fill = bg;
                 x.weak_bg_fill = bg;
                 x.bg_stroke = Stroke::new(1.0, line);
                 x.fg_stroke = Stroke::new(1.0, fg);
-                x.corner_radius = CornerRadius::same(5);
+                x.corner_radius = CornerRadius::same(6);
                 x.expansion = 0.0;
             }
         });
@@ -206,6 +218,11 @@ pub enum Icon {
     Shut,
     Open,
     Tick(bool),
+    /// From the logo: its ring closed around a tick, open, open with its dot, and its two lines alike.
+    Matched,
+    Guess,
+    Need,
+    Same,
 }
 
 pub fn icon(p: &egui::Painter, r: Rect, i: Icon, col: Color32) {
@@ -241,6 +258,24 @@ pub fn icon(p: &egui::Painter, r: Rect, i: Icon, col: Color32) {
         Icon::Cross => {
             path(&[(0.22, 0.22), (0.78, 0.78)], false);
             path(&[(0.78, 0.22), (0.22, 0.78)], false);
+        }
+        Icon::Matched | Icon::Guess | Icon::Need => {
+            let whole = i == Icon::Matched;
+            let (from, turn) = if whole { (0.0, 360.0) } else { (-10.0, 270.0_f32) };
+            let ring = (0..=32).map(|n| (from + n as f32 / 32.0 * turn).to_radians()).map(|a| at(0.5 + a.cos() * 0.4, 0.5 + a.sin() * 0.4)).collect();
+            p.add(egui::Shape::line(ring, st));
+            if whole {
+                path(&[(0.32, 0.52), (0.45, 0.65), (0.69, 0.38)], false);
+            }
+            if i == Icon::Need {
+                p.circle_filled(at(0.8, 0.2), s * 0.15, col);
+                path(&[(0.5, 0.3), (0.5, 0.55)], false);
+                p.circle_filled(at(0.5, 0.7), s * 0.06, col);
+            }
+        }
+        Icon::Same => {
+            path(&[(0.18, 0.36), (0.82, 0.36)], false);
+            path(&[(0.18, 0.64), (0.82, 0.64)], false);
         }
         Icon::Dot => {
             p.circle_filled(at(0.5, 0.5), s * 0.2, col);

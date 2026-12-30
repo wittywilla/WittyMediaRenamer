@@ -22,16 +22,19 @@ pub enum Action {
     Copy,
     HardLink,
     SymLink,
+    /// Nothing is renamed: only the info is saved, for files that have the right names already.
+    Info,
 }
 
 impl Action {
-    pub const ALL: [Action; 4] = [Action::Move, Action::Copy, Action::HardLink, Action::SymLink];
+    pub const ALL: [Action; 5] = [Action::Move, Action::Copy, Action::HardLink, Action::SymLink, Action::Info];
     pub fn label(self) -> &'static str {
         match self {
             Action::Move => "Rename / move",
             Action::Copy => "Copy",
             Action::HardLink => "Hard link",
             Action::SymLink => "Symbolic link",
+            Action::Info => "Only save info",
         }
     }
 }
@@ -601,6 +604,7 @@ fn put(action: Action, from: &Path, to: &Path, id: &str) -> io::Result<()> {
         Action::HardLink | Action::SymLink if is_folder(from) => {
             Err(io::Error::new(io::ErrorKind::Unsupported, "a folder isn't linked: choose move or copy"))
         }
+        Action::Info => Err(io::Error::new(io::ErrorKind::Unsupported, "only the info was asked for, so nothing is renamed")),
         Action::HardLink => std::fs::hard_link(from, to),
         #[cfg(unix)]
         Action::SymLink => std::os::unix::fs::symlink(from, to),
@@ -1299,6 +1303,50 @@ pub(crate) fn clear_empty(dir: Option<&Path>, keep: Option<&Path>) {
 
 fn put_back_already(s: &Step) -> bool {
     look(&s.to) == Some(false) && there(&s.from)
+}
+
+/// The small files beside those of a batch that bear their names and weren't part of it, and what is in them. Looked at
+/// before and after more is saved for them, it tells [`also_made`] what is new.
+pub fn beside(b: &Batch) -> HashMap<PathBuf, u32> {
+    const KINDS: [&str; 7] = ["wittyinfo", "srt", "ass", "ssa", "vtt", "sub", "smi"];
+    let ours: HashSet<&PathBuf> = b.steps.iter().map(|s| &s.to).collect();
+    let mut dirs: HashMap<&Path, HashSet<String>> = HashMap::new();
+    for s in &b.steps {
+        if let (Some(d), Some(n)) = (s.to.parent(), s.to.file_stem()) {
+            dirs.entry(d).or_default().insert(n.to_string_lossy().into_owned());
+        }
+    }
+    let mut out = HashMap::new();
+    for (d, stems) in dirs {
+        let Ok(list) = fs::read_dir(d) else { continue };
+        for e in list.flatten() {
+            let p = e.path();
+            let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let kind = p.extension().is_some_and(|x| KINDS.iter().any(|k| x.eq_ignore_ascii_case(k)));
+            // "Name.en.srt" belongs to "Name", and so does "Name.wittyinfo".
+            let named = || name.match_indices('.').any(|(i, _)| stems.contains(&name[..i]));
+            if kind && !ours.contains(&p) && named() && let Some(m) = Made::of(&p) {
+                out.insert(m.path, m.crc);
+            }
+        }
+    }
+    out
+}
+
+/// Counts what was saved since `before` as made by the batch, so that an undo takes it away with the rest. What was
+/// there already, and anything a person changed, stays theirs.
+pub fn also_made(b: &mut Batch, before: &HashMap<PathBuf, u32>) {
+    for (path, crc) in beside(b) {
+        match before.get(&path) {
+            None => b.made.push(Made { path, crc }),
+            Some(old) if *old != crc => {
+                if let Some(m) = b.made.iter_mut().find(|m| m.path == path && m.crc == *old) {
+                    m.crc = crc;
+                }
+            }
+            Some(_) => {}
+        }
+    }
 }
 
 /// Puts a batch back. Copies and links are taken away again; a file changed since then is left.

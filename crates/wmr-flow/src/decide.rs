@@ -101,10 +101,10 @@ pub fn decide(f: &Facts, flows: &[Flow], shelf: &Shelf) -> Decision {
         return d;
     }
     let why = match passed.as_slice() {
-        [] => "Left alone: no flow is turned on".into(),
+        [] => "Left alone: no recipe is turned on".into(),
         [p] => format!("Left alone: “{}” doesn't fit, as {}", p.flow, p.why),
         [p, rest @ ..] => {
-            format!("Left alone: no flow fits. “{}”: {} (and {} more)", p.flow, p.why, rest.len())
+            format!("Left alone: no recipe fits. “{}”: {} (and {} more)", p.flow, p.why, rest.len())
         }
     };
     Decision { why, passed, ..Decision::default() }
@@ -136,7 +136,7 @@ pub fn fits(f: &Facts, flow: &Flow, now: i64) -> Result<String, String> {
             _ => return Err(said),
         }
     }
-    Ok(if met.is_empty() { "this flow takes every file".into() } else { met })
+    Ok(if met.is_empty() { "this recipe takes every file".into() } else { met })
 }
 
 fn either(any: &[String], name: impl Fn(&str) -> String) -> String {

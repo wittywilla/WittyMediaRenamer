@@ -440,7 +440,7 @@ impl Office {
         let mut ids = HashSet::new();
         for f in flows {
             if f.id.is_empty() || !ids.insert(&f.id) {
-                return Err("Two flows have the same id".into());
+                return Err("Two recipes have the same id".into());
             }
             if let Some(p) = f.problems().first().filter(|_| f.on) {
                 return Err(format!("“{}” can't be turned on: {p}", f.name));
@@ -453,7 +453,7 @@ impl Office {
 
     /// A person on this computer has read the warning about a flow's own encoder options and agrees.
     pub fn agree(&self, f: &Flow) -> R<()> {
-        let (k, _) = f.own_options().ok_or("This flow has no options of its own")?;
+        let (k, _) = f.own_options().ok_or("This recipe has no options of its own")?;
         self.db().execute("INSERT OR IGNORE INTO agreed VALUES(?1, ?2)", params![k, self.now()]).map_err(e)?;
         self.changed();
         Ok(())

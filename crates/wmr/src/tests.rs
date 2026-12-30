@@ -32,7 +32,7 @@ pub fn harness(size: Vec2, light: bool, open: Vec<PathBuf>) -> H {
     data();
     // `WMR_LAYOUT=wide` or `titles`: every test of the window in that layout.
     let layout = std::env::var("WMR_LAYOUT").map_or_else(|_| Default::default(), |l| serde_json::from_value(l.into()).expect("a layout"));
-    let st = Settings { metadata: Mode::None, light, layout, set_up: !open.is_empty(), ..Settings::default() };
+    let st = Settings { metadata: Mode::None, light, layout, set_up: !open.is_empty(), tutorials: false, search_added: false, also_subtitles: false, ..Settings::default() };
     let mut h = Harness::builder().with_size(size).with_max_steps(8).build_ui_state(
         move |ui, app: &mut Option<App>| {
             let ctx = ui.ctx().clone();
@@ -123,12 +123,17 @@ fn renames_and_puts_back() {
     until(&mut h, "planned again", |a| a.counts.ready > 0 && a.settled() && a.rows.iter().any(|r| r.stand() == Stand::Ready));
     let a = app(&mut h);
     assert_eq!(a.counts.odd, 3, "{:?}", a.rows.iter().map(|r| (&r.shown, &r.odd)).collect::<Vec<_>>());
-    let n = app(&mut h).counts.ready;
-    let label = format!("Rename {n} files");
-    h.get_by_label(&label).click();
+    // What is only guessed waits until it is asked for.
+    let (n, g) = (app(&mut h).counts.ready, app(&mut h).counts.guessed);
+    assert!(n > 0 && g > 0, "{n} {g}");
+    h.get_by_label(&format!("Rename {n} files"));
+    h.get_by_label(&format!("Guesses too ({g})")).click();
+    h.step();
+    h.step();
+    h.get_by_label(&format!("Rename {} files", n + g)).click();
     h.step();
     until(&mut h, "renamed", |a| a.rows.iter().filter(|r| r.stand() == Stand::Done).count() > 0 && !a.held_up());
-    let two = app(&mut h).rows.iter().find(|r| r.name.contains("S01E02")).unwrap().item.path.clone();
+    let two = app(&mut h).rows.iter().find(|r| r.item.name().contains("S01E02")).unwrap().item.path.clone();
     assert!(two.ends_with("Harbour Lights (2019) - S01E02 - The Second - Part 1.mkv"), "{two:?}");
     assert!(two.with_extension("en.srt").exists());
     assert_eq!(std::fs::read_to_string(&two).unwrap(), NAMES[1]);
@@ -196,6 +201,27 @@ fn every_screen() {
     let mut h = harness(vec2(1280.0, 800.0), false, vec![d.path().join("nothing")]);
     h.step();
     shot(&mut h, "empty");
+    for (size, light, tag) in [(vec2(1280.0, 2900.0), false, "dark"), (vec2(900.0, 2900.0), true, "light")] {
+        let mut h = harness(size, light, vec![d.path().join("nothing")]);
+        h.step();
+        h.get_by_label("Tell me more").click();
+        h.step();
+        h.step();
+        shot(&mut h, &format!("learn-{tag}"));
+        h.get_by_label("Back").click();
+        h.step();
+        h.step();
+        h.get_by_label("Tell me more");
+    }
+    for (size, light, tag) in [(vec2(1280.0, 800.0), true, "light"), (vec2(900.0, 560.0), false, "small")] {
+        for (tab, name) in [(Tab::Rename, "names"), (Tab::Subtitles, "subs"), (Tab::Chapters, "marks"), (Tab::Convert, "smaller")] {
+            let mut h = harness(size, light, vec![d.path().join("nothing")]);
+            app(&mut h).tab = tab;
+            h.step();
+            h.step();
+            shot(&mut h, &format!("start-{name}-{tag}"));
+        }
+    }
 }
 
 /// The window comes before a conversion, takes out what is ticked, and only then converts.
@@ -214,6 +240,11 @@ fn asks_before_converting() {
     let a = app(&mut h);
     a.tab = Tab::Convert;
     a.preset = a.presets.iter().position(|p| p.engine == wmr_core::convert::Engine::FFmpeg).unwrap();
+    // The bar under the list is lower on this page: it settles in a second step.
+    h.step();
+    // It can't be pressed before it is known how small they get.
+    until(&mut h, "measured", |a| a.rows.iter().all(|r| r.est.is_some()));
+    h.step();
     h.step();
     h.get_by_label("Convert 2 files").click();
     h.step();
@@ -223,7 +254,7 @@ fn asks_before_converting() {
     h.get_by_label("JA 2").click();
     h.step();
     h.step();
-    h.get_by_label("Take out 2 and convert").click();
+    h.get_by_label("Copy out 2 and convert").click();
     h.step();
     until(&mut h, "converted", |a| a.settled() && a.rows.iter().all(|r| r.conv == Some(Ok(1.0))));
     assert_eq!(app(&mut h).problems, Vec::<String>::new());
@@ -250,6 +281,8 @@ fn names_are_edited_and_saved() {
     let a = app(&mut h);
     a.rows[0].edit().found = Some(wmr_core::lookup::Found { title: "Wind Town".into(), names: Arc::new(names), ..Default::default() });
     a.pick(0, false, false);
+    a.groups.more = true;
+    h.step();
     h.step();
     h.get_by_label("Names… (6)").click();
     h.step();
@@ -284,7 +317,7 @@ fn keyboard_and_mouse() {
     for n in ["Amber (2001).mkv", "Birch (2002).mkv", "Cedar (2003).mkv", "Clover (2004).mkv", "Dune Grass (2005).mkv", "Elm (2006).mkv"] {
         std::fs::write(d.path().join(n), n).unwrap();
     }
-    let mut h = harness(vec2(1240.0, 760.0), false, vec![d.path().to_path_buf()]);
+    let mut h = harness(vec2(1240.0, 1100.0), false, vec![d.path().to_path_buf()]);
     planned(&mut h, 6);
     app(&mut h).sort = (crate::app::Sort::Name, false);
     app(&mut h).dirty = true;
@@ -300,7 +333,7 @@ fn keyboard_and_mouse() {
         use egui_kittest::kittest::NodeT;
         let line = |h: &H| h.query_all_by_label_contains(name).find(|n| matches!(n.accesskit_node().role(), egui::Role::ListItem | egui::Role::TreeItem)).unwrap().rect();
         let r = line(h);
-        let tick = if app(h).laid == wmr_core::settings::Layout::Titles { 35.0 } else { 15.0 };
+        let tick = if app(h).laid == wmr_core::settings::Layout::Covers { 108.0 } else { 15.0 };
         let at = egui::pos2(r.left() + if x < 20.0 { tick } else { x }, r.center().y);
         h.hover_at(at);
         for pressed in [true, false] {
@@ -384,8 +417,9 @@ fn keyboard_and_mouse() {
 
     press(&mut h, M::COMMAND, Key::Num4);
     assert!(app(&mut h).tab == Tab::Convert);
+    // The next one on the screen.
     press(&mut h, M::CTRL, Key::Tab);
-    assert!(app(&mut h).tab == Tab::History);
+    assert!(app(&mut h).tab == Tab::Tools);
     press(&mut h, M::COMMAND, Key::Comma);
     assert!(app(&mut h).tab == Tab::Prefs);
     press(&mut h, M::COMMAND, Key::Num1);
@@ -402,6 +436,11 @@ fn keyboard_and_mouse() {
     press(&mut h, M::NONE, Key::Escape);
     assert!(!app(&mut h).show_keys);
 
+    // These names are only guessed: nothing is renamed until that is asked for.
+    press(&mut h, M::COMMAND, Key::Enter);
+    until(&mut h, "nothing done", |a| a.settled());
+    assert!(d.path().join("Amber (2001).mkv").exists());
+    app(&mut h).guesses_too = true;
     press(&mut h, M::COMMAND, Key::Enter);
     until(&mut h, "renamed", |a| a.settled() && a.counts.done > 0);
     assert!(d.path().join("Amber (2001)/Amber (2001).mkv").exists());
@@ -470,10 +509,88 @@ fn plays_in_the_window() {
     a.preview = Preview::new(Some(Box::new(wmr_preview::remote::Remote::new("VLC", make, || {}))));
     a.pick(0, false, false);
     h.step();
-    app(&mut h).preview.toggle();
+    app(&mut h).play();
     until(&mut h, "a picture", |a| a.preview.is_showing());
     std::thread::sleep(Duration::from_millis(500));
     h.step();
     shot(&mut h, "playing");
+    // A subtitle that was only found shows over it, moved in time as it is set.
+    let a = app(&mut h);
+    a.preview.stop();
+    a.tab = Tab::Subtitles;
+    a.rows[0].slots = vec![crate::guide_tests::got("en", true, "Made for exactly this file")];
+    if let crate::subs_page::State::Got(g) = &mut a.rows[0].slots[0].state {
+        g.lines = std::sync::Arc::new(vec![wmr_core::submatch::Line { at: 41.0, until: 44.0, text: "The harbor light is out.".into() }]);
+    }
+    a.rows[0].slots[0].timing.offset = -38.0;
+    h.step();
+    h.step();
+    h.get_by_label("Play from the first words").click();
+    h.step();
+    until(&mut h, "the place it was sent to", |a| a.preview.is_showing() && a.preview.said().is_some());
+    shot(&mut h, "watching");
     app(&mut h).preview.stop();
+}
+
+/// Renames and everything else that was done, day by day. One that is undone says so.
+#[test]
+fn history_is_a_diary() {
+    let mut h = harness(vec2(1240.0, 760.0), false, Vec::new());
+    let now = jiff::Timestamp::now().to_string();
+    let row = |b: &str, when: &str, n: usize, undone| wmr_core::record::Row { batch: b.into(), when: when.into(), from: format!("/v/harbour.lights.e{n:02}.mkv"), to: format!("/v/Harbour Lights - S01E{n:02}.mkv"), undone, ..Default::default() };
+    let a = app(&mut h);
+    a.setup = None;
+    a.tab = Tab::History;
+    a.past = (1..=6).map(|n| row("b", &now, n, false)).chain((1..=2).map(|n| row("a", "2026-01-05T10:00:00Z", n, true))).collect();
+    a.past_all = 8;
+    a.deeds = vec![wmr_core::record::Deed { when: "2026-01-06T10:00:00Z".into(), what: "2 subtitles saved".into(), files: vec!["Night Ferry (1987).mkv".into()] }];
+    h.step();
+    h.step();
+    for n in ["Renamed 6 files", "2 subtitles saved", "Renamed 2 files"] {
+        let _ = h.get_by_label(n);
+    }
+    assert_eq!(h.query_all_by_label("Undo").count(), 1, "nothing to undo twice");
+    shot(&mut h, "history-diary");
+    h.get_by_label("Show all files").click();
+    h.step();
+    h.step();
+    shot(&mut h, "history-open");
+    assert!(h.query_by_label("Show all files").is_none());
+}
+
+/// Files taken off the list come back where they were.
+#[test]
+fn off_the_list_and_back() {
+    let d = tempfile::tempdir().unwrap();
+    let all: Vec<PathBuf> = ["a", "b", "c", "d", "e"].iter().map(|n| d.path().join(format!("Night Ferry {n} (1987).mkv"))).collect();
+    all.iter().for_each(|p| std::fs::write(p, "x").unwrap());
+    let mut h = harness(vec2(1240.0, 760.0), false, all);
+    planned(&mut h, 5);
+    let names = |h: &mut H| app(h).rows.iter().map(|r| r.name.clone()).collect::<Vec<_>>();
+    let was = names(&mut h);
+    let some: std::collections::BTreeSet<_> = [0, 2, 4].iter().map(|n| app(&mut h).rows[*n].id).collect();
+    app(&mut h).remove(&some);
+    h.step();
+    assert_eq!(names(&mut h).len(), 2);
+    h.step();
+    h.get_by_label("Undo").click();
+    h.step();
+    h.step();
+    assert_eq!(names(&mut h), was);
+}
+
+/// A song has parts to copy out, an audiobook has chapters, and a game has neither.
+#[test]
+fn songs_and_books_keep_their_tools() {
+    let d = tempfile::tempdir().unwrap();
+    let all: Vec<PathBuf> = ["03 - Paper Moon Radio.flac", "The Glass Orchard.m4b", "Star Courier (USA).sfc"].iter().map(|n| d.path().join(n)).collect();
+    all.iter().for_each(|p| std::fs::write(p, "x").unwrap());
+    let mut h = harness(vec2(1240.0, 760.0), false, all);
+    planned(&mut h, 3);
+    let a = app(&mut h);
+    a.tab = Tab::Chapters;
+    assert_eq!(a.works().len(), 1);
+    a.tab = Tab::Rename;
+    a.look_inside(false);
+    assert_eq!(a.inside.as_ref().map(|i| i.list.len()), Some(2));
 }

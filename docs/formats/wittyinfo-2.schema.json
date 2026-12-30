@@ -192,7 +192,7 @@
       "items": {
         "$ref": "#/$defs/subtitle"
       },
-      "maxItems": 200,
+      "maxItems": 5000,
       "description": "Subtitle files.",
       "x-status": "kept"
     },
@@ -291,6 +291,11 @@
         "pattern": "^[a-z0-9][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+$"
       },
       "description": "A tool's own data under its own name (`tool.key`). Kept, never used, left out of a copy to share.",
+      "x-status": "kept"
+    },
+    "gaps": {
+      "$ref": "#/$defs/gaps",
+      "description": "What a person's copy of a show doesn't have, in the show's file.",
       "x-status": "kept"
     }
   },
@@ -2070,6 +2075,76 @@
           ],
           "description": "Where.",
           "x-status": "kept"
+        },
+        "font": {
+          "$ref": "#/$defs/word",
+          "x-known": [
+            "sans",
+            "serif",
+            "mono",
+            "rounded",
+            "casual"
+          ],
+          "description": "A family of letters. Never the name of a font file.",
+          "x-status": "kept"
+        },
+        "bold": {
+          "type": "boolean",
+          "description": "Bold letters.",
+          "x-status": "kept"
+        },
+        "italic": {
+          "type": "boolean",
+          "description": "Slanted letters.",
+          "x-status": "kept"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 1,
+          "description": "How solid the letters are.",
+          "x-status": "kept"
+        },
+        "outlineColour": {
+          "$ref": "#/$defs/colour",
+          "description": "The outline.",
+          "x-status": "kept"
+        },
+        "outlineWidth": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.3,
+          "description": "How thick the outline is, against the height of the letters.",
+          "x-status": "kept"
+        },
+        "shadow": {
+          "type": "boolean",
+          "description": "A shadow.",
+          "x-status": "kept"
+        },
+        "align": {
+          "$ref": "#/$defs/word",
+          "x-known": [
+            "left",
+            "centre",
+            "right"
+          ],
+          "description": "Where in the line.",
+          "x-status": "kept"
+        },
+        "height": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "How far up the picture they stand: 0 at the bottom, 1 at the top. Wins over `place`.",
+          "x-status": "kept"
+        },
+        "spacing": {
+          "type": "number",
+          "minimum": 0.8,
+          "maximum": 3,
+          "description": "The distance between lines, against the usual.",
+          "x-status": "kept"
         }
       },
       "required": [
@@ -2176,6 +2251,18 @@
           "minimum": -600,
           "maximum": 600,
           "description": "Seconds to show it later.",
+          "x-status": "kept"
+        },
+        "rate": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2,
+          "description": "What its times are multiplied by, before `offset`. For a subtitle made for another frame rate. Default 1.",
+          "x-status": "kept"
+        },
+        "default": {
+          "type": "boolean",
+          "description": "The one to show first among those of its language.",
           "x-status": "kept"
         },
         "source": {
@@ -2419,10 +2506,15 @@
             "trailer",
             "teaser",
             "making-of",
+            "behind-the-scenes",
+            "featurette",
             "deleted-scene",
+            "scene",
+            "clip",
             "interview",
             "short",
-            "bloopers"
+            "bloopers",
+            "other"
           ],
           "description": "What it is.",
           "x-status": "kept"
@@ -2434,7 +2526,30 @@
         },
         "beside": {
           "$ref": "#/$defs/besideName",
-          "description": "The file in the same folder.",
+          "description": "The file's name. It lies in the same folder, or in the one `folders` leads to.",
+          "x-status": "kept"
+        },
+        "folders": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/besideName"
+          },
+          "description": "The folders below this one that lead to the file, the outermost first: `Season 01`, `Trailers`. Each is a plain name.",
+          "x-status": "kept"
+        },
+        "for": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/belongs"
+          },
+          "description": "The seasons and episodes it goes with. None: the whole film or show.",
+          "x-status": "kept"
+        },
+        "special": {
+          "$ref": "#/$defs/special",
+          "description": "It is also an official special, and shows among the specials.",
           "x-status": "kept"
         },
         "duration": {
@@ -3371,6 +3486,204 @@
           "x-status": "kept"
         }
       }
+    },
+    "belongs": {
+      "type": "object",
+      "description": "A season, or one episode of it.",
+      "properties": {
+        "season": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9999,
+          "description": "The season.",
+          "x-status": "kept"
+        },
+        "episode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99999,
+          "description": "The episode. None: the whole season.",
+          "x-status": "kept"
+        }
+      },
+      "required": [
+        "season"
+      ]
+    },
+    "special": {
+      "type": "object",
+      "description": "The number of an official special, here and at each service. Services don't agree on them.",
+      "properties": {
+        "episode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99999,
+          "description": "Its number in season 0, the one that counts.",
+          "x-status": "kept"
+        },
+        "from": {
+          "$ref": "#/$defs/word",
+          "description": "The service in `numbers` whose number that is. None: a person chose it.",
+          "x-status": "kept"
+        },
+        "numbers": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/specialNumber"
+          },
+          "description": "What each service lists it as.",
+          "x-status": "kept"
+        }
+      },
+      "required": [
+        "episode"
+      ]
+    },
+    "specialNumber": {
+      "type": "object",
+      "description": "One service's number for a special.",
+      "properties": {
+        "system": {
+          "$ref": "#/$defs/word",
+          "description": "The service, as in `ids`: `tmdb`, `tvdb`, `tvmaze`.",
+          "x-status": "kept"
+        },
+        "season": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9999,
+          "description": "Its season there. Default 0.",
+          "x-status": "kept"
+        },
+        "episode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99999,
+          "description": "Its number there.",
+          "x-status": "kept"
+        },
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Its id there. A number can change, an id doesn't.",
+          "x-status": "kept"
+        },
+        "title": {
+          "$ref": "#/$defs/text",
+          "description": "Its title there.",
+          "x-status": "kept"
+        }
+      },
+      "required": [
+        "system",
+        "episode"
+      ]
+    },
+    "gaps": {
+      "type": "object",
+      "description": "Episodes, specials and seasons that a service lists and the folder didn't have when it was looked at.",
+      "properties": {
+        "checked": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
+          "description": "When it was looked at. What a reader finds in the folder later goes before it.",
+          "x-status": "kept"
+        },
+        "system": {
+          "$ref": "#/$defs/word",
+          "description": "The service whose list it is, as in `ids`.",
+          "x-status": "kept"
+        },
+        "seasons": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "$ref": "#/$defs/seasonGap"
+          },
+          "description": "Seasons with something missing. Season 0 is the specials.",
+          "x-status": "kept"
+        }
+      },
+      "required": [
+        "checked",
+        "system",
+        "seasons"
+      ]
+    },
+    "seasonGap": {
+      "type": "object",
+      "description": "One season with something missing.",
+      "properties": {
+        "season": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9999,
+          "description": "The season.",
+          "x-status": "kept"
+        },
+        "listed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99999,
+          "description": "How many episodes had aired by then.",
+          "x-status": "kept"
+        },
+        "have": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99999,
+          "description": "How many of them were there. 0: the whole season is missing.",
+          "x-status": "kept"
+        },
+        "missing": {
+          "type": "array",
+          "maxItems": 5000,
+          "items": {
+            "$ref": "#/$defs/episodeGap"
+          },
+          "description": "The episodes that weren't there.",
+          "x-status": "kept"
+        }
+      },
+      "required": [
+        "season",
+        "missing"
+      ]
+    },
+    "episodeGap": {
+      "type": "object",
+      "description": "One episode that wasn't there.",
+      "properties": {
+        "episode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99999,
+          "description": "Its number.",
+          "x-status": "kept"
+        },
+        "title": {
+          "$ref": "#/$defs/text",
+          "description": "Its title.",
+          "x-status": "kept"
+        },
+        "aired": {
+          "$ref": "#/$defs/day",
+          "description": "When it aired.",
+          "x-status": "kept"
+        },
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Its id at the service.",
+          "x-status": "kept"
+        }
+      },
+      "required": [
+        "episode"
+      ]
     }
   }
 }

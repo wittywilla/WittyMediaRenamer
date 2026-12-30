@@ -57,7 +57,7 @@ pub enum Command {
         /// witty, standard, both or none
         #[arg(long)]
         metadata: Option<String>,
-        /// move, copy, hardlink or symlink
+        /// move, copy, hardlink, symlink, or info to only save info
         #[arg(long, default_value = "move")]
         action: String,
         /// witty, plex, jellyfin, kodi or inplace
@@ -157,7 +157,7 @@ pub fn run(c: Command, mut st: Settings) -> Result<(), String> {
                 st.output = o.to_string_lossy().into_owned();
             }
             let hint = kind.map(|k| Kind::from_key(&k).ok_or("That kind isn't known")).transpose()?;
-            let action = [Action::Move, Action::Copy, Action::HardLink, Action::SymLink]
+            let action = [Action::Move, Action::Copy, Action::HardLink, Action::SymLink, Action::Info]
                 .into_iter()
                 .find(|a| format!("{a:?}").eq_ignore_ascii_case(&action))
                 .ok_or("That action isn't known")?;
@@ -197,7 +197,7 @@ pub fn run(c: Command, mut st: Settings) -> Result<(), String> {
                         job::take(&mut it, f, orders.get(&k).unwrap_or(&none), &n);
                     }
                 }
-                let new = job::new_path(&it, &st);
+                let new = job::path_for(&it, &st, action);
                 println!("{} [{} {}%]", it.path.display(), it.info.kind.label(), it.info.confidence);
                 match new {
                     Ok(to) if it.problem.is_empty() => {
@@ -261,12 +261,8 @@ pub fn run(c: Command, mut st: Settings) -> Result<(), String> {
                 }
                 if get && let Some(x) = all.first() {
                     let data = subs::download(&st, x)?;
-                    let to = subs::path_of(&it.path, x, &data);
-                    if to.exists() {
-                        return Err(format!("{} is already there", to.display()));
-                    }
-                    wmr_core::settings::write_whole(&to, &data, false).map_err(|e| e.to_string())?;
-                    println!("  saved {}", to.display());
+                    let kept = subs::keep(&it.path, x, &data, st.metadata)?;
+                    println!("  saved {}", kept.label());
                 }
             }
         }
