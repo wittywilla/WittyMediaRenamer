@@ -273,8 +273,8 @@ fn part(ui: &mut Ui, n: usize, gone: &mut Option<usize>, what: &str, add: impl F
 
 impl Auto {
     pub fn flow_tools(&mut self, ui: &mut Ui) {
-        if icon_text(ui, Icon::File, "New flow").clicked() {
-            self.add_flow(Flow { on: false, when: vec![When::Kind { is: Kind::Video }], act: vec![things().remove(0)], ..Flow::new("New flow") });
+        if icon_text(ui, Icon::File, "New recipe").clicked() {
+            self.add_flow(Flow { on: false, when: vec![When::Kind { is: Kind::Video }], act: vec![things().remove(0)], ..Flow::new("New recipe") });
         }
         let r = ui.menu_button("Ready-made", |ui| {
             for f in flow::ready() {
@@ -284,11 +284,11 @@ impl Auto {
                 }
             }
         });
-        named(&r.response, "Add a ready-made flow");
-        if button(ui, true, "Import…").clicked() && let Some(p) = rfd::FileDialog::new().add_filter("Flows", &["json"]).pick_file() {
+        named(&r.response, "Add a ready-made recipe");
+        if button(ui, true, "Import…").clicked() && let Some(p) = rfd::FileDialog::new().add_filter("Recipes", &["json"]).pick_file() {
             self.import(&p);
         }
-        if button(ui, !self.seen.flows.is_empty(), "Export…").on_hover_text("All flows, to pass on").clicked() {
+        if button(ui, !self.seen.flows.is_empty(), "Export…").on_hover_text("All recipes, to pass on").clicked() {
             self.export(false);
         }
     }
@@ -296,7 +296,7 @@ impl Auto {
     pub fn import(&mut self, p: &std::path::Path) {
         // Far larger than any list of flows: not read at all.
         let big = std::fs::metadata(p).is_ok_and(|m| m.len() > 4 << 20);
-        let got = if big { Err("This is far too large for a file of flows".into()) } else { std::fs::read_to_string(p).map_err(|e| format!("The file can't be read: {e}")).and_then(|s| flow::import(&s)) };
+        let got = if big { Err("This is far too large for a file of recipes".into()) } else { std::fs::read_to_string(p).map_err(|e| format!("The file can't be read: {e}")).and_then(|s| flow::import(&s)) };
         match got {
             Ok(new) => {
                 let n = new.len();
@@ -305,7 +305,7 @@ impl Auto {
                 all.extend(new);
                 if self.keep_flows(all) {
                     first.into_iter().for_each(|f| self.choose(f));
-                    self.said.push((format!("{n} flow{} added. Look at them before you turn them on", if n == 1 { "" } else { "s" }), true));
+                    self.said.push((format!("{n} recipe{} added. Look at them before you turn them on", if n == 1 { "" } else { "s" }), true));
                 }
             }
             Err(e) => self.said.push((e, false)),
@@ -314,9 +314,9 @@ impl Auto {
 
     fn export(&mut self, sure: bool) {
         self.names = if sure { Vec::new() } else { flow::names_paths(&self.seen.flows) };
-        if self.names.is_empty() && let Some(p) = rfd::FileDialog::new().set_file_name("flows.json").save_file() {
+        if self.names.is_empty() && let Some(p) = rfd::FileDialog::new().set_file_name("recipes.json").save_file() {
             let r = std::fs::write(&p, flow::export(&self.seen.flows));
-            self.said.push(r.map_or_else(|e| (format!("The flows couldn't be saved: {e}"), false), |()| ("The flows were saved".into(), true)));
+            self.said.push(r.map_or_else(|e| (format!("The recipes couldn't be saved: {e}"), false), |()| ("The recipes were saved".into(), true)));
         }
     }
 
@@ -334,7 +334,7 @@ impl Auto {
         if !self.names.is_empty() {
             egui::Frame::new().inner_margin(8).show(ui, |ui| {
                 callout(ui, k.warn, |ui| {
-                    ui.label("These flows name folders of this computer, which others would see:");
+                    ui.label("These recipes name folders of this computer, which others would see:");
                     note(ui, &self.names.join("\n"));
                     ui.horizontal(|ui| {
                         if button(ui, true, "Export anyway…").clicked() {
@@ -350,11 +350,11 @@ impl Auto {
         if self.seen.flows.is_empty() {
             return self.first_flows(ui);
         }
-        egui::Panel::bottom("auto-order").frame(egui::Frame::new().inner_margin(8)).show_separator_line(false).show(ui, |ui| note(ui, "A file takes the first flow that fits, from the top."));
+        egui::Panel::bottom("auto-order").frame(egui::Frame::new().inner_margin(8)).show_separator_line(false).show(ui, |ui| note(ui, "A file takes the first recipe that fits, from the top."));
         let wide = ui.available_width() > 560.0;
         let w = [-1.1, if wide { -1.3 } else { -1.0 }, if wide { -1.0 } else { 0.0 }, 96.0];
         let ids: Vec<String> = self.seen.flows.iter().map(|f| f.id.clone()).collect();
-        let hit = self.list(ui, &w, &["Flow", "Which files", "What to do", "Kept when"], ids.len(), 0, ids, |a, n, k| {
+        let hit = self.list(ui, &w, &["Recipe", "Which files", "What to do", "Kept when"], ids.len(), 0, ids, |a, n, k| {
             let f = &a.seen.flows[n];
             let c = if f.on { k.text } else { k.dim };
             let when = if f.when.is_empty() { "Every file".into() } else { f.when.iter().map(said).collect::<Vec<_>>().join(", ") };
@@ -372,7 +372,7 @@ impl Auto {
         let k = colors(ui);
         egui::Frame::new().inner_margin(12).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
-            ui.label(RichText::new("Begin with a ready-made flow. It is added turned off, so you can change it first").font(bold(13.0)));
+            ui.label(RichText::new("Begin with a ready-made recipe. It is added turned off, so you can change it first").font(bold(13.0)));
             for f in flow::ready() {
                 ui.horizontal(|ui| {
                     if ui.add(egui::Button::new(&f.name).min_size(egui::vec2(210.0, 24.0))).clicked() {
@@ -392,7 +392,7 @@ impl Auto {
         ui.push_id(&was.id, |ui| {
             ui.add_space(6.0);
             let r = ui.add(edit(&mut f.name).font(bold(13.0)).desired_width(f32::INFINITY));
-            named(&r, "Name of the flow");
+            named(&r, "Name of the recipe");
             if !f.about.is_empty() {
                 note(ui, &f.about);
             }
@@ -401,7 +401,7 @@ impl Auto {
             section(ui, "What to do");
             self::what(ui, &mut f.act, presets);
             if f.makes_file() {
-                section(ui, "Keep the result only when");
+                section(ui, "Keep the new video only when");
                 keep(ui, &mut f);
             }
             section(ui, "Turn in the queue");
@@ -417,14 +417,14 @@ impl Auto {
         if let Some((key, _)) = f.own_options()
             && !self.seen.agreed.contains(&key)
             && problems.is_empty()
-            && button(ui, true, "I know these options and agree").clicked()
+            && button(ui, true, "I know these options, use them").clicked()
             && self.change(|o| o.agree(&f)).is_some()
         {
             self.seen.agreed.insert(key);
         }
         let changed = f != was;
         let (save, back) = keep_row(ui, changed, problems.is_empty());
-        section(ui, "This flow");
+        section(ui, "This recipe");
         let mut all = self.seen.flows.clone();
         let mut moved = false;
         let mut copy = None;
@@ -460,7 +460,7 @@ impl Auto {
             // Options nobody agreed to yet can't run by a change made to a flow that is on.
             if f.on && f.own_options().is_some_and(|(key, _)| !self.seen.agreed.contains(&key)) {
                 f.on = false;
-                self.said.push(("The flow is off until you agree to its options".into(), false));
+                self.said.push(("The recipe is off until you agree to its options".into(), false));
             }
             let all = self.seen.flows.iter().map(|x| if x.id == f.id { f.clone() } else { x.clone() }).collect();
             if self.keep_flows(all) {
@@ -513,7 +513,7 @@ fn which(ui: &mut Ui, all: &mut Vec<When>) {
     if let Some(n) = gone {
         all.remove(n);
     }
-    let r = ui.menu_button("Add a question", |ui| {
+    let r = ui.menu_button("Add a condition", |ui| {
         for q in questions() {
             if ui.button(asks(&q)).clicked() {
                 ui.close();
@@ -521,7 +521,7 @@ fn which(ui: &mut Ui, all: &mut Vec<When>) {
             }
         }
     });
-    named(&r.response, "Add a question about the file");
+    named(&r.response, "Add a condition about the file");
 }
 
 fn what(ui: &mut Ui, all: &mut Vec<Do>, presets: &[Preset]) {
@@ -569,10 +569,10 @@ fn keep(ui: &mut Ui, f: &mut Flow) {
     wmr_ui::widgets::check(ui, &mut f.keep.same_length, "As long as the original");
     wmr_ui::widgets::check(ui, &mut f.keep.same_hdr, "HDR and Dolby Vision stay");
     ui.horizontal(|ui| {
-        ui.label("Looked through for damage");
+        ui.label("Check the new video plays");
         segmented(ui, &mut f.keep.check, &[(Depth::None, "No", ""), (Depth::Quick, "Quickly", "Start, end, tracks and a few places"), (Depth::Full, "All of it", "Plays it through without showing it")]);
     });
-    note(ui, "If not, the result is thrown away and the original stays.");
+    note(ui, "If it isn't so, the new video is thrown away and the old one stays.");
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@ mod auto_edit;
 #[cfg(test)]
 mod auto_tests;
 mod bars;
+mod calm;
 mod cli;
 mod groups;
 mod guide;
