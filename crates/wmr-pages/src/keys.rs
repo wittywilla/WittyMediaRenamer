@@ -2,21 +2,23 @@
 
 use eframe::egui::{Align, Layout, RichText, Ui, vec2};
 use wmr_ui::theme::colors;
-use wmr_ui::widgets::{edit, named, note, section};
+use wmr_ui::widgets::{edit, named};
 
 use crate::Ask;
-use crate::parts::{Cx, at_right, card, cell, dense, flow, key_edit, spot, strong, tag, wide};
+use crate::parts::{Cx, at_right, card, cell, dense, heading, key_edit, note, section, spot, strong, tag, wide};
 
-const LABEL: f32 = 96.0;
+const LABEL: f32 = 108.0;
 
 pub fn page(ui: &mut Ui, cx: &mut Cx<'_>) {
-    ui.add_space(6.0);
-    note(
+    heading(
         ui,
-        "Every key is optional. Keys are kept only on this computer, in the settings folder, and are sent only to their own service.",
+        "Accounts",
+        "You don't need any of these. Keys stay on this computer, and are sent only to their own service.",
     );
-    ui.add_space(2.0);
-    flow(ui, cx, &[tmdb, tvdb, opensubtitles, subdl, subsource, chapterdb], &[open]);
+    for one in [tmdb, tvdb, opensubtitles, subdl, subsource, chapterdb] {
+        one(ui, cx);
+    }
+    open(ui);
 }
 
 type Links<'a> = &'a [(&'static str, &'static str)];
@@ -186,7 +188,7 @@ pub const OPEN: &[(&str, &str, &str)] = &[
     ("libretro database", "https://github.com/libretro/libretro-database", "Games, by checksum or serial"),
 ];
 
-fn open(ui: &mut Ui, _: &mut Cx<'_>) {
+fn open(ui: &mut Ui) {
     spot(ui, "No key needed", |ui| {
         section(ui, "No key needed");
         // Side by side where they are under the keys instead of beside them.

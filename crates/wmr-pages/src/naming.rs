@@ -1,5 +1,6 @@
 //! Choosing and changing how files are named, for the preferences and for the main window.
 
+use crate::parts::{cell, edged};
 use eframe::egui::{self, ComboBox, RichText, TextEdit, Ui, vec2};
 use wmr_core::model::{Info, Kind};
 use wmr_core::settings::Settings;
@@ -48,14 +49,67 @@ pub struct Typed {
 /// The parts that can be added with a click: what they add, and what they are called.
 fn parts(kind: Kind) -> &'static [(&'static str, &'static str)] {
     match kind {
-        Kind::Movie => &[("{title}", "Title"), ("< ({year})>", "Year"), ("< - {edition}>", "Edition"), ("< - {resolution}>", "Resolution"), ("< - {source}>", "Source"), ("< - {video_codec}>", "Video codec"), ("< - {audio_codec}>", "Audio codec"), ("< - {hdr}>", "HDR"), ("< - {group}>", "Release group"), ("< [{imdb}]>", "IMDb id")],
-        Kind::Episode | Kind::Anime => &[("{title}", "Title"), ("< ({year})>", "Year"), ("{sxe}", "S01E02"), ("< - {episode_title}>", "Episode title"), ("< - {absolute:03}>", "Absolute number"), ("< - {date}>", "Air date"), ("< - {resolution}>", "Resolution"), ("< - {source}>", "Source"), ("< - {video_codec}>", "Video codec"), ("< - {group}>", "Release group")],
-        Kind::Music | Kind::MusicVideo => &[("{title}", "Title"), ("{artist} - ", "Artist"), ("< - {album}>", "Album"), ("<{track:02} - >", "Track number"), ("<{disc}->", "Disc number"), ("< ({year})>", "Year")],
-        Kind::Audiobook => &[("{title}", "Title"), ("{artist} - ", "Author"), ("<{track:02} - >", "Number"), ("{chapter}", "Chapter"), ("< ({year})>", "Year")],
-        Kind::Game => &[("{title}", "Title"), ("< ({region})>", "Region"), ("< ({languages})>", "Languages"), ("< (Disc {disc})>", "Disc"), ("< ({revision})>", "Revision"), ("< {flags}>", "Other marks"), ("< [{serial}]>", "Serial")],
-        Kind::Disc => &[("{title}", "Title"), ("< ({year})>", "Year"), ("< - Disc {disc}>", "Disc"), ("< [{serial}]>", "Serial")],
-        Kind::Creator => &[("{title}", "Title"), ("{channel} - ", "Channel"), ("<{date} - >", "Upload date"), ("< [{video_id}]>", "Video id"), ("< - {resolution}>", "Resolution")],
-        Kind::Book => &[("{title}", "Title"), ("<{artist} - >", "Author"), ("< {track:03}>", "Number"), ("< ({year})>", "Year")],
+        Kind::Movie => &[
+            ("{title}", "Title"),
+            ("< ({year})>", "Year"),
+            ("< - {edition}>", "Edition"),
+            ("< - {resolution}>", "Resolution"),
+            ("< - {source}>", "Source"),
+            ("< - {video_codec}>", "Video codec"),
+            ("< - {audio_codec}>", "Audio codec"),
+            ("< - {hdr}>", "HDR"),
+            ("< - {group}>", "Release group"),
+            ("< [{imdb}]>", "IMDb id"),
+        ],
+        Kind::Episode | Kind::Anime => &[
+            ("{title}", "Title"),
+            ("< ({year})>", "Year"),
+            ("{sxe}", "S01E02"),
+            ("< - {episode_title}>", "Episode title"),
+            ("< - {absolute:03}>", "Absolute number"),
+            ("< - {date}>", "Air date"),
+            ("< - {resolution}>", "Resolution"),
+            ("< - {source}>", "Source"),
+            ("< - {video_codec}>", "Video codec"),
+            ("< - {group}>", "Release group"),
+        ],
+        Kind::Music | Kind::MusicVideo => &[
+            ("{title}", "Title"),
+            ("{artist} - ", "Artist"),
+            ("< - {album}>", "Album"),
+            ("<{track:02} - >", "Track number"),
+            ("<{disc}->", "Disc number"),
+            ("< ({year})>", "Year"),
+        ],
+        Kind::Audiobook => &[
+            ("{title}", "Title"),
+            ("{artist} - ", "Author"),
+            ("<{track:02} - >", "Number"),
+            ("{chapter}", "Chapter"),
+            ("< ({year})>", "Year"),
+        ],
+        Kind::Game => &[
+            ("{title}", "Title"),
+            ("< ({region})>", "Region"),
+            ("< ({languages})>", "Languages"),
+            ("< (Disc {disc})>", "Disc"),
+            ("< ({revision})>", "Revision"),
+            ("< {flags}>", "Other marks"),
+            ("< [{serial}]>", "Serial"),
+        ],
+        Kind::Disc => {
+            &[("{title}", "Title"), ("< ({year})>", "Year"), ("< - Disc {disc}>", "Disc"), ("< [{serial}]>", "Serial")]
+        }
+        Kind::Creator => &[
+            ("{title}", "Title"),
+            ("{channel} - ", "Channel"),
+            ("<{date} - >", "Upload date"),
+            ("< [{video_id}]>", "Video id"),
+            ("< - {resolution}>", "Resolution"),
+        ],
+        Kind::Book => {
+            &[("{title}", "Title"), ("<{artist} - >", "Author"), ("< {track:03}>", "Number"), ("< ({year})>", "Year")]
+        }
         Kind::Other => &[("{title}", "Title"), ("{original}", "Old name")],
     }
 }
@@ -99,17 +153,20 @@ pub fn editor(ui: &mut Ui, st: &mut Settings, t: &mut Typed, info: &Info, old: &
         ui.label(RichText::new("Choose how a file is called").font(bold(13.0)));
         for p in choices {
             let text = like(st, p).unwrap_or_else(|e| e);
-            if ui.radio(*p == t.name, text).clicked() && *p != t.name {
+            if edged(ui, |ui| ui.radio(*p == t.name, text).clicked()) && *p != t.name {
                 (*p).clone_into(&mut t.name);
                 hit = true;
             }
         }
         ui.add_space(6.0);
     }
-    ui.label(RichText::new(if choices.is_empty() { "Write how a file is called" } else { "Or write your own" }).font(bold(13.0)));
+    ui.label(
+        RichText::new(if choices.is_empty() { "Write how a file is called" } else { "Or write your own" })
+            .font(bold(13.0)),
+    );
     for (label, folder) in [("Folders", true), ("File name", false)] {
         ui.horizontal(|ui| {
-            ui.add_sized(vec2(64.0, 24.0), egui::Label::new(RichText::new(label).color(k.dim)).halign(egui::Align::Min));
+            cell(ui, 64.0, |ui| ui.label(RichText::new(label).color(k.dim)));
             let text = if folder { &mut t.folders } else { &mut t.name };
             let e = edit(text).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace);
             let r = ui.add(if folder { e.hint_text("No folders") } else { e });
@@ -130,7 +187,7 @@ pub fn editor(ui: &mut Ui, st: &mut Settings, t: &mut Typed, info: &Info, old: &
             hit = true;
         };
         for (what, label) in parts(kind) {
-            if ui.small_button(*label).on_hover_text(*what).clicked() {
+            if ui.button(*label).on_hover_text(*what).clicked() {
                 add(ui, what);
             }
         }
@@ -148,7 +205,11 @@ pub fn editor(ui: &mut Ui, st: &mut Settings, t: &mut Typed, info: &Info, old: &
     });
     let join = if t.folders.is_empty() || t.folders.ends_with('/') || t.folders.ends_with("/>") { "" } else { "/" };
     let new = format!("{}{join}{}", t.folders, t.name);
-    let wrong = if t.name.trim().is_empty() { Some("The file name is empty".to_owned()) } else { render(&new, full, "a").err() };
+    let wrong = if t.name.trim().is_empty() {
+        Some("The file name is empty".to_owned())
+    } else {
+        render(&new, full, "a").err()
+    };
     let mut changed = false;
     if hit && wrong.is_none() && new != now {
         st.set_pattern(kind, &new);
@@ -162,7 +223,7 @@ pub fn editor(ui: &mut Ui, st: &mut Settings, t: &mut Typed, info: &Info, old: &
         (None, Err(e)) => RichText::new(format!("{e} for “{old}”")).color(k.warn),
     };
     ui.horizontal_top(|ui| {
-        ui.add_sized(vec2(64.0, 18.0), egui::Label::new(RichText::new("Result").color(k.dim)).halign(egui::Align::Min));
+        cell(ui, 64.0, |ui| ui.label(RichText::new("Result").color(k.dim)));
         ui.add(egui::Label::new(result).wrap());
     });
     let base = st.base_style();
@@ -177,6 +238,10 @@ pub fn editor(ui: &mut Ui, st: &mut Settings, t: &mut Typed, info: &Info, old: &
 /// One line for what is in use, for places with little room.
 pub fn in_use(ui: &mut Ui, st: &Settings) {
     let own = st.preset().is_some();
-    let t = if own { format!("Changes are saved in “{}”.", st.naming()) } else { format!("{} stays as it is: a change makes “{} - Custom”.", st.naming(), st.naming()) };
+    let t = if own {
+        format!("Changes are saved in “{}”.", st.naming())
+    } else {
+        format!("{} stays as it is: a change makes “{} - Custom”.", st.naming(), st.naming())
+    };
     cut(ui, RichText::new(t).size(12.0).color(colors(ui).dim));
 }
