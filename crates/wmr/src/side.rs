@@ -56,7 +56,7 @@ impl App {
                 self.groups.more &= !icon_button(ui, Icon::Cross, "Close").clicked();
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     let many = self.sel.len();
-                    let s = if many > 1 { format!("{many} files") } else { now.map_or("Nothing selected".into(), |i| self.rows[i].name.clone()) };
+                    let s = if many > 1 { format!("{many} files, {}", wmr_panes::network::size(self.weight())) } else { now.map_or("Nothing selected".into(), |i| self.rows[i].name.clone()) };
                     cut(ui, RichText::new(&s).font(bold(15.0)).color(k.text)).on_hover_text(s);
                 });
             });

@@ -221,7 +221,7 @@ impl App {
         let k = colors(ui);
         let n = self.counts.held;
         egui::Frame::new().fill(k.warn.gamma_multiply(0.10)).inner_margin(Margin::symmetric(8, 3)).show(ui, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 ui.set_min_size(vec2(ui.available_width(), 30.0));
                 let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
@@ -246,10 +246,15 @@ impl App {
                 self.settle_held(ids, fate);
             }
         }
+        let n = ids.len();
+        let name = if n == 1 { "Delete the new file…".to_owned() } else { format!("Delete {n} new files…") };
+        // A menu's button doesn't go to the next line by itself.
+        if ui.layout().main_wrap() && ui.painter().layout_no_wrap(name.clone(), font(13.0), egui::Color32::WHITE).size().x + 24.0 > ui.available_size_before_wrap().x {
+            ui.end_row();
+        }
         ui.add_enabled_ui(free, |ui| {
             let k = colors(ui);
-            let n = ids.len();
-            ui.menu_button(RichText::new(if n == 1 { "Delete the new file…".to_owned() } else { format!("Delete {n} new files…") }).color(k.bad), |ui| {
+            ui.menu_button(RichText::new(name).color(k.bad), |ui| {
                 ui.set_max_width(260.0);
                 note(ui, "Deleted for good. Your originals stay.");
                 if ui.button(if n == 1 { "Delete it".to_owned() } else { format!("Delete {n} files") }).clicked() {

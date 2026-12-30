@@ -592,12 +592,17 @@ impl App {
         ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
         self.titles_head(ui, &k);
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+        // One that is too wide doesn't make the list wider.
+        let r = ui.available_rect_before_wrap();
+        let mut strip = ui.new_child(UiBuilder::new().id_salt("strips").max_rect(r).layout(Layout::top_down(Align::Min)));
         if self.tab == Tab::Rename && self.counts.odd > 0 && !self.hide_odd {
-            self.odd_strip(ui);
+            self.odd_strip(&mut strip);
         }
         if self.tab == Tab::Convert && self.counts.held > 0 {
-            self.held_strip(ui);
+            self.held_strip(&mut strip);
         }
+        let high = strip.min_rect().height();
+        ui.allocate_space(vec2(r.width(), high));
         if self.view.is_empty() {
             ui.add_space(16.0);
             ui.vertical_centered(|ui| {
@@ -765,7 +770,7 @@ impl App {
             }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            self.find_box(ui, 130.0);
+            self.find_box(ui, if r.width() < 480.0 { 76.0 } else { 130.0 });
             const SORTS: [(Sort, &str); 11] =
                 [(Sort::Added, "As added"), (Sort::Title, "Title"), (Sort::Year, "Year"), (Sort::Number, "Number"), (Sort::Episode, "Episode or track"), (Sort::Cut, "Cut from the old name"), (Sort::Name, "Old name"), (Sort::New, "New name"), (Sort::Stand, "State"), (Sort::Kind, "Kind"), (Sort::Size, "Size")];
             let (mut by, turned) = self.sort;
