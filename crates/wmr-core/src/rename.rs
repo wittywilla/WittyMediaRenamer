@@ -5,7 +5,7 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -1105,7 +1105,7 @@ pub(crate) fn undo_open(b: &mut Batch, pacer: &Pacer) -> (Vec<(Step, String)>, O
             {
                 Err("it was changed since, so it was kept".to_owned())
             } else {
-                fs::remove_file(&s.to).map_err(|e| e.to_string())
+                take_away(&s.from, &s.to)
             };
             match done {
                 Ok(()) => gone.push((s.to.parent(), s.from.parent())),
@@ -1123,6 +1123,27 @@ pub(crate) fn undo_open(b: &mut Batch, pacer: &Pacer) -> (Vec<(Step, String)>, O
         b.steps = left;
     }
     (failed, way)
+}
+
+/// Removes a copy. Servers differ in which names are one to them (capitals, accents, "ß" as "SS"), so there the copy is
+/// put aside first: when the original goes with it, they are one file, and it is put back.
+fn take_away(from: &Path, to: &Path) -> Result<(), String> {
+    if !witty_netfs::is_remote(from) && !witty_netfs::is_remote(to) {
+        return fs::remove_file(to).map_err(|e| e.to_string());
+    }
+    let id = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_nanos());
+    let aside = to.with_file_name(format!(".wmr-{id:x}.tmp"));
+    if fs::symlink_metadata(&aside).is_ok() {
+        return Err("a name for the time between is taken, so it was kept".into());
+    }
+    fs::rename(to, &aside).map_err(|e| e.to_string())?;
+    if fs::exists(from) {
+        return fs::remove_file(&aside).map_err(|e| format!("{e}. It is now called {}", aside.display()));
+    }
+    match fs::rename(&aside, to) {
+        Ok(()) => Err("it is the original itself, so it was kept".into()),
+        Err(e) => Err(format!("it was kept, but is now called {}: {e}", aside.display())),
+    }
 }
 
 /// Whether taking one away would take the other away too: two spellings of one name, or a link to the other.
