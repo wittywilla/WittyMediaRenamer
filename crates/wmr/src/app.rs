@@ -270,6 +270,7 @@ pub struct App {
     pub into: (bool, bool),
     /// What the last job did, until it is closed.
     pub report: Option<crate::guide::Report>,
+    pub watch: Option<crate::subs_page::Watch>,
     /// The page the list was last narrowed down for.
     sifted_for: Tab,
     closing: bool,
@@ -351,6 +352,7 @@ impl App {
             see_new: None,
             into: (true, false),
             report: None,
+            watch: None,
             sifted_for: Tab::Rename,
             closing: false,
             prefs,
@@ -696,6 +698,7 @@ impl App {
                     self.rows[i].saved = Some(v.into_iter().map(|s| (s.clone(), s)).collect());
                 }
             }
+            Msg::SubLines(id, file, r) => self.lines_came(id, &file, r),
             Msg::SubNote(id, r) => {
                 if let Some(i) = self.at(id) {
                     self.rows[i].sub_note = Some(r);

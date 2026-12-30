@@ -1,6 +1,7 @@
 //! A player in another process.
 //!
-//! It is told, a line each: `open <path>`, `play`, `pause`, `seek <ms>`, `volume <0-100>`, `stop`, `quit`. It answers
+//! It is told, a line each: `open <path>`, `play`, `pause`, `seek <ms>`, `volume <0-100>`, `words on`, `words off`, `stop`,
+//! `quit`. It answers
 //! with `S` + playing, ended (a byte each), time, length (8 bytes each, little end first); `F` + width, height (4 bytes
 //! each) + the picture; or `E` + length (4 bytes) + words.
 
@@ -25,12 +26,13 @@ pub struct Remote {
     child: Option<(Child, ChildStdin)>,
     shared: Arc<Mutex<Shared>>,
     volume: u8,
+    own_words: bool,
 }
 
 impl Remote {
     /// `make` gives the program to run. `wake` is called when there is something new to show.
     pub fn new(name: &str, make: impl Fn() -> Command + Send + 'static, wake: impl Fn() + Send + Sync + 'static) -> Remote {
-        Remote { name: name.into(), make: Box::new(make), wake: Arc::new(wake), child: None, shared: Arc::default(), volume: 60 }
+        Remote { name: name.into(), make: Box::new(make), wake: Arc::new(wake), child: None, shared: Arc::default(), volume: 60, own_words: true }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Shared> {
@@ -142,6 +144,7 @@ impl Player for Remote {
         }
         let v = self.volume;
         self.say(&format!("volume {v}"));
+        self.say(if self.own_words { "words on" } else { "words off" });
         match path.to_str().filter(|p| !p.contains(['\n', '\r'])) {
             Some(p) => self.say(&format!("open {p}")),
             None => self.lock().state.problem = Some("This file's name has characters the player can't be given".into()),
@@ -157,6 +160,12 @@ impl Player for Remote {
     fn volume(&mut self, percent: u8) {
         self.volume = percent.min(100);
         self.say(&format!("volume {}", percent.min(100)));
+    }
+    fn own_words(&mut self, on: bool) {
+        if self.own_words != on {
+            self.own_words = on;
+            self.say(if on { "words on" } else { "words off" });
+        }
     }
     fn stop(&mut self) {
         self.end();

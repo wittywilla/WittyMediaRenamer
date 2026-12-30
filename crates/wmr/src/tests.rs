@@ -477,5 +477,20 @@ fn plays_in_the_window() {
     std::thread::sleep(Duration::from_millis(500));
     h.step();
     shot(&mut h, "playing");
+    // A subtitle that was only found shows over it, moved in time as it is set.
+    let a = app(&mut h);
+    a.preview.stop();
+    a.tab = Tab::Subtitles;
+    a.rows[0].slots = vec![crate::guide_tests::got("en", true, "Made for exactly this file")];
+    if let crate::subs_page::State::Got(g) = &mut a.rows[0].slots[0].state {
+        g.lines = std::sync::Arc::new(vec![wmr_core::submatch::Line { at: 41.0, until: 44.0, text: "The harbor light is out.".into() }]);
+    }
+    a.rows[0].slots[0].timing.offset = -38.0;
+    h.step();
+    h.step();
+    h.get_by_label("Watch with it").click();
+    h.step();
+    until(&mut h, "the place it was sent to", |a| a.preview.is_showing() && a.preview.said().is_some());
+    shot(&mut h, "watching");
     app(&mut h).preview.stop();
 }

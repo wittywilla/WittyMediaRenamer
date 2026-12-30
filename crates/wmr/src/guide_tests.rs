@@ -16,7 +16,7 @@ use crate::tests::{NAMES, app, harness, match_all, put, shot, until};
 const SRT: &str = "1\n00:00:41,500 --> 00:00:43,000\nThe harbor light is out.\n\n2\n00:00:44,000 --> 00:00:46,500\nThen someone has to climb up there.\n\n3\n00:01:02,000 --> 00:01:04,000\nTake the lantern.\n";
 
 #[allow(clippy::field_reassign_with_default)]
-fn got(language: &str, sure: bool, why: &'static str) -> Slot {
+pub fn got(language: &str, sure: bool, why: &'static str) -> Slot {
     let mut sub = Sub::default();
     (sub.language, sub.id, sub.release) = (language.into(), format!("{language}-{sure}"), "Arbour.Lane.S01E01.WEB.h264-GRP".into());
     let g = Got { pick: Pick { sub, sure, why }, data: Arc::new(SRT.into()), lines: Arc::new(submatch::lines(SRT, 99)), doubts: Vec::new() };

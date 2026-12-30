@@ -35,6 +35,8 @@ pub trait Player: Send {
     fn seek(&mut self, ms: i64);
     /// 0 to 100.
     fn volume(&mut self, percent: u8);
+    /// Whether the video's own subtitles show.
+    fn own_words(&mut self, on: bool);
     fn stop(&mut self);
     fn state(&self) -> State;
     /// The newest picture, once.

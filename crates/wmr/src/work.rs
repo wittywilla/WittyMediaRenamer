@@ -69,6 +69,8 @@ pub enum Msg {
     SubSaved(Id, usize, Result<subs::Kept, String>),
     SubsDone { saved: usize, failed: usize, place: Option<subs::Kept>, folder: Option<PathBuf> },
     SavedSubs(Id, Vec<submatch::Saved>),
+    /// The lines of one inside the `.wittyinfo`, for watching the video with it.
+    SubLines(Id, String, Result<Vec<submatch::Line>, String>),
     SubNote(Id, Result<String, String>),
     Chapters(Id, Vec<Set>, Vec<String>),
     ChapterNote(Id, Result<String, String>),
@@ -512,6 +514,13 @@ impl Work {
 
     pub fn saved_subs(&mut self, id: Id, path: PathBuf) {
         self.run(Lane::Names, move |t| t.say(Msg::SavedSubs(id, submatch::saved(&path))));
+    }
+
+    pub fn saved_lines(&mut self, id: Id, path: PathBuf, file: String) {
+        self.run(Lane::Names, move |t| {
+            let l = submatch::read_saved(&path, &file).map(|s| submatch::lines(&s, 20_000));
+            t.say(Msg::SubLines(id, file, l));
+        });
     }
 
     pub fn adjust_sub(&mut self, id: Id, path: PathBuf, file: String, timing: submatch::Timing, first: bool, look: Option<submatch::Look>) {

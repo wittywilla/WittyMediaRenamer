@@ -295,17 +295,20 @@ pub fn retimed(text: &str, t: Timing) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
     pub at: f64,
+    /// When it goes away.
+    pub until: f64,
     pub text: String,
 }
 
 /// The lines of an `.srt`, `.vtt` or `.ass`, without their marks.
 pub fn lines(text: &str, most: usize) -> Vec<Line> {
-    crate::text::rx!(CUE, r"^\s*(?:(\d{1,3}):)?(\d{2}):(\d{2})[.,](\d{1,3})\s*-->");
-    crate::text::rx!(SAID, r"^Dialogue:[^,]*,\s*(\d{1,3}):(\d{2}):(\d{2})\.(\d{1,3}),(?:[^,]*,){7}(.*)$");
+    crate::text::rx!(CUE, r"^\s*(?:(\d{1,3}):)?(\d{2}):(\d{2})[.,](\d{1,3})\s*-->\s*(?:(\d{1,3}):)?(\d{2}):(\d{2})[.,](\d{1,3})");
+    crate::text::rx!(SAID, r"^Dialogue:[^,]*,\s*(\d{1,3}):(\d{2}):(\d{2})\.(\d{1,3}),\s*(\d{1,3}):(\d{2}):(\d{2})\.(\d{1,3}),(?:[^,]*,){6}(.*)$");
     crate::text::rx!(MARKS, r"<[^>]{0,200}>|\{[^}]{0,2000}\}");
-    let time = |c: &regex::Captures<'_>| {
-        let n = |i: usize| c.get(i).map_or(0.0, |m| m.as_str().parse::<f64>().unwrap_or(0.0));
-        n(1) * 3600.0 + n(2) * 60.0 + n(3) + n(4) / 10f64.powi(c[4].len() as i32)
+    // The first of the four numbers of a time.
+    let time = |c: &regex::Captures<'_>, k: usize| {
+        let n = |i: usize| c.get(k + i).map_or(0.0, |m| m.as_str().parse::<f64>().unwrap_or(0.0));
+        n(0) * 3600.0 + n(1) * 60.0 + n(2) + n(3) / 10f64.powi(c[k + 3].len() as i32)
     };
     let plain = |s: &str| {
         let s = MARKS.replace_all(s, "").replace("\\N", " ").replace("\\n", " ").replace("\\h", " ");
@@ -318,13 +321,13 @@ pub fn lines(text: &str, most: usize) -> Vec<Line> {
             if out.len() >= most {
                 break;
             }
-            out.push(Line { at: time(&c), text: String::new() });
+            out.push(Line { at: time(&c, 1), until: time(&c, 5), text: String::new() });
             open = true;
         } else if let Some(c) = SAID.captures(l) {
             if out.len() >= most {
                 break;
             }
-            out.push(Line { at: time(&c), text: plain(&c[5]) });
+            out.push(Line { at: time(&c, 1), until: time(&c, 5), text: plain(&c[9]) });
             open = false;
         } else if l.trim().is_empty() {
             open = false;
@@ -579,10 +582,10 @@ mod tests {
             ass.replace("10.00", "20.00").replace("12.50", "25.00")
         );
         assert_eq!(retimed(srt, Timing::default()), srt);
-        assert_eq!(lines(ass, 9), [Line { at: 10.0, text: "Hello there, you".into() }]);
+        assert_eq!(lines(ass, 9), [Line { at: 10.0, until: 12.0, text: "Hello there, you".into() }]);
         assert_eq!(
             lines("1\n00:00:01,500 --> 00:00:02,000\n<i>One</i>\ntwo\n\n2\n00:01:00,000 --> 00:01:01,000\nThree\n", 9),
-            [Line { at: 1.5, text: "One two".into() }, Line { at: 60.0, text: "Three".into() }]
+            [Line { at: 1.5, until: 2.0, text: "One two".into() }, Line { at: 60.0, until: 61.0, text: "Three".into() }]
         );
     }
 
