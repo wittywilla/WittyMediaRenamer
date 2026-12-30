@@ -262,6 +262,116 @@ fn id<'a>(info: &'a Info, found: Option<&'a Found>, k: &str) -> Option<&'a str> 
     info.ids.get(k).or_else(|| found?.ids.get(k)).map(String::as_str).filter(|v| !v.is_empty())
 }
 
+const CHAPTERSDB: &str = "https://chaptersdb.com/api/v1";
+
+/// Asks chaptersdb.com. `None`: it doesn't have it.
+fn chaptersdb_at(path: &str) -> Result<Option<Value>, String> {
+    match net::json(&format!("{CHAPTERSDB}/{path}"), &[]) {
+        Ok(v) => Ok(Some(v)),
+        Err(e) if e.contains("has nothing there") => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// The best of the lists people sent in for one video. Nobody notes which copy a list was made from, so a list that
+/// goes on after this video's end is for another one, and the times are only sure where the video's own chapters agree.
+fn best_list(lists: &Value, own: &[Mark], length: f64) -> Option<Set> {
+    let read = |l: &Value| {
+        let mut marks: Vec<Mark> = l["entries"]
+            .as_array()?
+            .iter()
+            .take(MOST_MARKS)
+            .filter_map(|c| {
+                let title = c["name"].as_str().unwrap_or("").trim().to_owned();
+                Some(Mark { start: clock(c["time"].as_str()?)?, title, ..Mark::default() })
+            })
+            .collect();
+        // They come in no order.
+        marks.sort_by(|a, b| a.start.total_cmp(&b.start));
+        if marks.last()?.start >= length {
+            return None;
+        }
+        let same = own.len() == marks.len() && own.iter().zip(&marks).all(|(a, b)| (a.start - b.start).abs() < 1.0);
+        let named = marks.iter().any(|m| !is_plain(&m.title));
+        let votes = num(&l["upvotes"]).unwrap_or(0.0) - num(&l["downvotes"]).unwrap_or(0.0);
+        let note = crate::text::printable(l["note"].as_str().unwrap_or("").trim());
+        let set = Set {
+            source: "ChaptersDB".into(),
+            license: "Sent in by users, no license named".into(),
+            link: "https://chaptersdb.com/".into(),
+            fit: if same { Fit::Runtime } else { Fit::Title },
+            note: note.chars().take(200).collect(),
+            marks,
+            ..Set::default()
+        };
+        Some(((same, named, votes), set))
+    };
+    let all = lists.as_array()?.iter().take(200).filter_map(read);
+    // The first of equals stays: the service puts the best rated first.
+    let best = all.reduce(|a, b| if b.0.partial_cmp(&a.0).is_some_and(|o| o.is_gt()) { b } else { a });
+    best?.1.tidy(Some(length))
+}
+
+/// chaptersdb.com: whole chapter lists, without a key. Not to be mixed up with chapterdb.net below.
+fn chaptersdb(info: &Info, found: Option<&Found>, own: &[Mark], length: f64) -> Result<Option<Set>, String> {
+    let series = info.kind.is_series();
+    if series && (info.season.is_none() || info.episode().is_none()) {
+        return Ok(None);
+    }
+    let mut titles: Vec<&str> = Vec::new();
+    for t in [Some(info.title.as_str()), found.map(|f| f.title.as_str()), found.map(|f| f.original_title.as_str())] {
+        if let Some(t) = t.filter(|t| !t.trim().is_empty())
+            && !titles.iter().any(|o| crate::text::key(o) == crate::text::key(t))
+        {
+            titles.push(t);
+        }
+    }
+    let year = info.year.or(found.and_then(|f| f.year));
+    let ids = [("imdbId", id(info, found, "imdb")), ("tvdbId", id(info, found, "tvdb"))];
+    let kind = if series { "tv" } else { "movie" };
+    let is_it = |r: &Value| {
+        if r["type"].as_str() != Some(kind) {
+            return false;
+        }
+        // An id says it for sure, both ways. Without one, title and year have to agree.
+        for (k, ours) in ids {
+            if let (Some(ours), Some(theirs)) = (ours, r[k].as_str().filter(|t| !t.is_empty())) {
+                return ours == theirs;
+            }
+        }
+        let same =
+            r["title"].as_str().is_some_and(|t| titles.iter().any(|o| crate::text::key(o) == crate::text::key(t)));
+        let theirs = r["year"].as_str().and_then(|y| y.parse::<i32>().ok());
+        same && year.zip(theirs).is_none_or(|(a, b)| a.abs_diff(b) <= 1)
+    };
+    let mut hit = None;
+    for t in &titles {
+        // It only finds the very same letters, and file names leave out colons and the like: so by one word, and
+        // which of them it is gets decided here.
+        let word = t.split(|c: char| !c.is_alphanumeric()).max_by_key(|w| w.chars().count()).unwrap_or(t);
+        let v = chaptersdb_at(&format!("search?q={}&type={kind}&limit=100", enc(word)))?;
+        hit = v.and_then(|v| v["results"].as_array()?.iter().find(|r| is_it(r))?["id"].as_str().map(str::to_owned));
+        if hit.is_some() {
+            break;
+        }
+    }
+    // It may be there under a title in another language.
+    let Some(who) = hit.or_else(|| ids[0].1.map(str::to_owned)) else { return Ok(None) };
+    let Some(show) = chaptersdb_at(&format!("show/{}", enc(&who)))?.filter(is_it) else { return Ok(None) };
+    if !series {
+        return Ok(best_list(&show["chapters"], own, length));
+    }
+    crate::text::rx!(NUMBER, r"(?i)^\s*S(\d{1,4})\s*E(\d{1,5})\b");
+    let ours = (info.season, info.episode());
+    let episode = show["episodes"].as_array().into_iter().flatten().find(|e| {
+        let Some(c) = e["title"].as_str().and_then(|t| NUMBER.captures(t)) else { return false };
+        (c[1].parse().ok(), c[2].parse().ok()) == ours
+    });
+    let Some(e) = episode.and_then(|e| e["id"].as_str()) else { return Ok(None) };
+    let v = chaptersdb_at(&format!("chapters/{}", enc(e)))?;
+    Ok(v.and_then(|v| best_list(&v["chapters"], own, length)))
+}
+
 fn chapterdb(
     st: &Settings,
     video: &Path,
@@ -567,9 +677,8 @@ pub fn online(
     if info.kind == Kind::Creator {
         take(sponsorblock(info, length));
     } else {
-        if st.chapterdb_key.trim().is_empty() {
-            take(Err("ChapterDB wasn't asked: it needs a free key, entered in Preferences".into()));
-        } else {
+        take(chaptersdb(info, found, &embedded(probe), length));
+        if !st.chapterdb_key.trim().is_empty() {
             take(chapterdb(st, video, info, found, length));
         }
         take(theintrodb(info, found, length));
@@ -796,4 +905,30 @@ pub fn embed(video: &Path, sets: &[Set]) -> Result<(), String> {
         Ok(())
     };
     check()
+}
+
+#[cfg(test)]
+mod lists {
+    use super::*;
+
+    #[test]
+    fn the_list_that_fits_this_video() {
+        let list = |times: &[(&str, &str)], up: i64| {
+            let all: Vec<Value> = times.iter().map(|(t, n)| json!({"time": t, "name": n})).collect();
+            json!({"entries": all, "upvotes": up, "downvotes": 0, "note": "DVD"})
+        };
+        let plain = list(&[("00:01:00.000", "Chapter 2"), ("00:00:00.000", "Chapter 1")], 9);
+        let named = list(&[("00:01:30.500", "The gate"), ("00:00:00.000", "Rain")], 1);
+        let long = list(&[("00:00:00.000", "Rain"), ("00:09:00.000", "Too late")], 99);
+        let all = json!([plain, named, long]);
+        // Names count more than votes, a longer cut isn't taken, and the times come in order.
+        let s = best_list(&all, &[], 200.0).unwrap();
+        assert_eq!((s.marks[0].title.as_str(), s.marks[1].start, s.fit), ("Rain", 90.5, Fit::Title));
+        assert!(s.odd.is_empty());
+        // Where the video's own chapters agree, that list is for this copy.
+        let own = [0.0, 60.4].map(|start| Mark { start, ..Mark::default() });
+        let s = best_list(&all, &own, 200.0).unwrap();
+        assert_eq!((s.marks[1].start, s.fit), (60.0, Fit::Runtime));
+        assert!(best_list(&all, &[], 50.0).is_none() && best_list(&json!("x"), &[], 50.0).is_none());
+    }
 }

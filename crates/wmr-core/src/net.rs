@@ -182,7 +182,7 @@ fn pace(url: &str) {
     let gap = match host(url) {
         "musicbrainz.org" | "coverartarchive.org" => 1100,
         "api.tvmaze.com" => 520,
-        "rest.opensubtitles.org" | "api.opensubtitles.com" | "api.gestdown.info" => 400,
+        "rest.opensubtitles.org" | "api.opensubtitles.com" | "api.gestdown.info" | "chaptersdb.com" => 400,
         "api.subdl.com" | "dl.subdl.com" | "api.subsource.net" => 1000,
         "graphql.anilist.co" => 2100,
         // They answer "too many" after a quick burst.

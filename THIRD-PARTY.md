@@ -85,6 +85,7 @@ These services are asked only when you look something up. Their data belongs to 
 | [Subvault](https://www.subvault.tv) | subtitles of shows | Subtitles from Subvault (formerly Gestdown), which gathers them from Addic7ed and others |
 | [SubDL](https://subdl.com) | subtitles | Subtitles provided by SubDL |
 | [SubSource](https://subsource.net) | subtitles | Subtitles provided by SubSource |
+| [ChaptersDB](https://chaptersdb.com) | chapters | Chapter lists sent in by users of [ChaptersDB](https://chaptersdb.com). Free to ask, without a key. It names no license for the lists |
 | [ChapterDB](https://chapterdb.net) | chapters | Chapter data from [ChapterDB](https://chapterdb.net). [Terms](https://chapterdb.net/legal/api-terms) |
 | [TheIntroDB](https://theintrodb.org) | parts to skip | Data from [TheIntroDB](https://theintrodb.org). Non-commercial use. [Terms](https://theintrodb.org/docs/terms) |
 | [IntroDB](https://introdb.app) | parts to skip | Contains data from IntroDB (introdb.app), available under the ODbL. [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |

@@ -159,7 +159,7 @@ impl App {
 
     fn details_ticks(&mut self, ui: &mut Ui) {
         ui.add_enabled_ui(self.st.metadata != Mode::None, |ui| {
-            if ui.checkbox(&mut self.st.artwork, "Pictures").on_hover_text("Posters and other pictures beside the files").changed() {
+            if ui.checkbox(&mut self.st.artwork, "Pictures").on_hover_text("Posters and other pictures: inside the Witty files, or as files of their own beside the video with Standard").changed() {
                 self.changed();
             }
             let mut all = self.st.everything();
@@ -421,6 +421,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.set_min_height(30.0);
             self.details(ui);
+            let place = wmr_core::subs::Kept::with(self.st.metadata).label();
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let on = free && n > 0 && !self.st.subtitle_languages.is_empty();
                 for (get, name) in [(true, format!("Get subtitles for {}", files(n))), (false, "Only look".into())] {
@@ -431,6 +432,7 @@ impl App {
                         self.work.find_subs(list, self.st.clone(), get, self.st.metadata);
                     }
                 }
+                cut(ui, RichText::new(format!("Saved {place}")).size(11.5).color(k.dim));
             });
         });
     }

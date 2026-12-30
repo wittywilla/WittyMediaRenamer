@@ -261,12 +261,8 @@ pub fn run(c: Command, mut st: Settings) -> Result<(), String> {
                 }
                 if get && let Some(x) = all.first() {
                     let data = subs::download(&st, x)?;
-                    let to = subs::path_of(&it.path, x, &data);
-                    if to.exists() {
-                        return Err(format!("{} is already there", to.display()));
-                    }
-                    wmr_core::settings::write_whole(&to, &data, false).map_err(|e| e.to_string())?;
-                    println!("  saved {}", to.display());
+                    let kept = subs::keep(&it.path, x, &data, st.metadata)?;
+                    println!("  saved {}", kept.label());
                 }
             }
         }

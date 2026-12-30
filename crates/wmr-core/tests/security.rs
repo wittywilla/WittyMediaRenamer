@@ -1012,6 +1012,22 @@ fn replies() -> Vec<(&'static str, Value)> {
             json!({"data": {"Page": {"media": [{"idMal": 999999999, "title": {"romaji": "Show", "english": "Show", "native": "Show"}}]}}}),
         ),
         (
+            "/chaptersdb.com/api/v1/search",
+            json!({"results": [{"id": "c1", "title": "Show", "type": "tv", "year": "2020"}, {"id": "c2", "title": "Show", "type": "movie", "year": "2020"}]}),
+        ),
+        (
+            "/chaptersdb.com/api/v1/show/c1",
+            json!({"id": "c1", "title": "Show", "type": "tv", "year": "2020", "episodes": [{"id": "e1", "title": "S01E01 Part 1"}]}),
+        ),
+        (
+            "/chaptersdb.com/api/v1/show/c2",
+            json!({"id": "c2", "title": "Show", "type": "movie", "year": "2020", "chapters": [{"entries": [{"time": "00:00:05.000", "name": "Two"}, {"time": "00:00:00.000", "name": "One"}], "note": "DVD", "upvotes": 1, "downvotes": 0}]}),
+        ),
+        (
+            "/chaptersdb.com/api/v1/chapters/",
+            json!({"chapters": [{"entries": [{"time": "00:00:05.000", "name": "Two"}, {"time": "00:00:00.000", "name": "One"}], "note": "DVD", "upvotes": 1, "downvotes": 0}]}),
+        ),
+        (
             "/chapterdb.net/",
             json!({"match": "exact", "chapters": [{"start_ms": 0, "end_ms": 5000, "name": "One", "kind": "chapter"}, {"start_ms": 5000, "name": "Two", "kind": "credits"}]}),
         ),

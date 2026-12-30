@@ -160,7 +160,7 @@ fn sign_in(ui: &mut Ui, cx: &mut Cx<'_>) {
 
 pub fn chapterdb(ui: &mut Ui, cx: &mut Cx<'_>) {
     let links = [("Register", "https://chapterdb.net/register"), ("Get a key", "https://chapterdb.net/developers")];
-    let what = "Whole chapter lists with names, for movies and shows.";
+    let what = "More chapter lists, on top of ChaptersDB, which needs no key. This is chapterdb.net, another service with nearly the same name.";
     if spot(ui, "ChapterDB", |ui| card(ui, |ui| head(ui, "ChapterDB", &mut cx.st.chapterdb_key, what, &links))) {
         cx.changed();
     }
@@ -177,6 +177,7 @@ pub const OPEN: &[(&str, &str, &str)] = &[
     ("YouTube", "https://www.youtube.com/", "A video's title and channel"),
     ("Subvault", "https://www.subvault.tv/", "Subtitles for shows"),
     ("OpenSubtitles.org", "https://www.opensubtitles.org/", "Subtitles, while no key is set"),
+    ("ChaptersDB", "https://chaptersdb.com/", "Chapters of movies and shows"),
     ("TheIntroDB", "https://theintrodb.org/", "Intros, recaps and credits"),
     ("IntroDB", "https://introdb.app/", "Intros, recaps and credits"),
     ("AniSkip", "https://api.aniskip.com/", "Anime openings and endings"),

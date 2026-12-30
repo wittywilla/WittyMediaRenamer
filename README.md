@@ -10,7 +10,7 @@ Gives your media files proper names. It works out what each file is, looks up th
 - **Puts things back.** Each rename is kept in a history and can be undone. A record that came with someone else's folder only gives the files their old names, and never moves them out of that folder.
 - **Knows several episode orders.** A show can be numbered as first aired, by disc, by one count across all seasons, or by a region's order where a source has one. Files can be changed from one order to another.
 - **Writes details** beside the files: `.wittyinfo`, `.wittyaudio` and `.wittyplay` for WittyMediaServer, or NFO files and pictures for Kodi, Jellyfin, Emby and Plex. Or both, or none.
-- **Finds subtitles** on OpenSubtitles and Subvault, and with your own free key on SubDL and SubSource.
+- **Finds subtitles** on OpenSubtitles and Subvault, and with your own free key on SubDL and SubSource. With Witty details they are kept inside the `.wittyinfo`, so that no other file is needed. For other servers they lie beside the video.
 - **Finds chapters** and parts to skip, such as intros, and saves them in a `.wittyinfo` or in the video itself.
 - **Converts** video and sound with FFmpeg or HandBrake, from ready choices. It says beforehand about how much smaller a file will be, and at worst. Each new file is checked. One that is far too small, too short or broken is set aside for you to look at. Your original always stays.
 - **Converts by itself**, if you turn it on: it watches folders, says for each file what it would do and why, and works through a queue. Originals stay unless you allow replacing them, and even then they are kept for some days. See [Automatic conversion](docs/automatic-conversion.md).
@@ -75,13 +75,13 @@ This puts the last batch back:
 
 ## Keys for online services
 
-Much works without a key: TV shows from TVmaze, movies from Wikidata, and music from MusicBrainz. A key is like a password that a service gives you so that it knows who is asking. These services want one of your own:
+Much works without a key: TV shows from TVmaze, movies from Wikidata, music from MusicBrainz, and chapters from ChaptersDB. A key is like a password that a service gives you so that it knows who is asking. These services want one of your own:
 
 | Service | What you get | Where to get a key |
 | --- | --- | --- |
 | TMDB | Movies and shows, with better pictures and descriptions | Make a free account, then [Settings, API](https://www.themoviedb.org/settings/api). For non-commercial use |
 | TheTVDB | Shows, with many episode orders | [Sign up for a key](https://www.thetvdb.com/api-information/signup). A key of the kind paid for by its users also needs a PIN, which comes with a [subscription](https://thetvdb.com/subscribe) |
-| ChapterDB | Named chapters | Make a [free account](https://chapterdb.net/register), then make a key in its settings |
+| ChapterDB (chapterdb.net) | More named chapters. ChaptersDB (chaptersdb.com) is another service, and is asked without a key | Make a [free account](https://chapterdb.net/register), then make a key in its settings |
 | SubDL | Subtitles | Make a free account at [subdl.com](https://subdl.com), then a key in your account there |
 | SubSource | Subtitles | Make a free account at [subsource.net](https://subsource.net), then a key in your account there |
 | OpenSubtitles.com | Subtitles | See below. Not needed |

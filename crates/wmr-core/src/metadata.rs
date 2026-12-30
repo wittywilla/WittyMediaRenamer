@@ -124,7 +124,7 @@ pub(crate) fn read_there(path: &Path, most: u64) -> std::io::Result<Vec<u8>> {
     disk::read(path)
 }
 
-fn open(path: &Path, format: &'static Format) -> Result<(Package, bool), String> {
+pub(crate) fn open(path: &Path, format: &'static Format) -> Result<(Package, bool), String> {
     match read_there(path, witty_format::limits::MAX_FILE + witty_format::limits::MAX_SAVES) {
         Ok(b) => {
             let p = Package::load(&b).map_err(|e| format!("{} was left alone: {e}", path.display()))?;
@@ -165,7 +165,7 @@ fn list(v: &[String]) -> Value {
     v.iter().map(|s| clip(s, 200)).filter(|s| !s.is_empty()).take(50).collect::<Vec<_>>().into()
 }
 
-fn save(path: &Path, mut p: Package, out: &mut Written) -> Result<(), String> {
+pub(crate) fn save(path: &Path, mut p: Package, out: &mut Written) -> Result<(), String> {
     let now = jiff::Timestamp::now().to_string();
     p.stamp("", PROGRAM, env!("CARGO_PKG_VERSION"), &now).map_err(|e| e.to_string())?;
     if !p.changed() {

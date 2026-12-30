@@ -437,16 +437,20 @@ impl Work {
                             if get {
                                 let mut got = Vec::new();
                                 let mut bad = String::new();
+                                let mut place = subs::Kept::with(mode);
                                 for l in &want {
-                                    match all.iter().find(|s| s.language == *l).map(|s| get_one(&st, &it, s, false)) {
-                                        Some(Ok(_)) => got.push(l.to_uppercase()),
+                                    match all.iter().find(|s| s.language == *l).map(|s| get_one(&st, &it, s, mode, false)) {
+                                        Some(Ok(p)) => {
+                                            got.push(l.to_uppercase());
+                                            place = p;
+                                        }
                                         Some(Err(e)) => bad = e,
                                         None => {}
                                     }
                                 }
                                 t.say(Msg::SubNote(
                                     id,
-                                    if got.is_empty() { Err(if bad.is_empty() { "None found".into() } else { bad }) } else { Ok(format!("Got {}", got.join(", "))) },
+                                    if got.is_empty() { Err(if bad.is_empty() { "None found".into() } else { bad }) } else { Ok(format!("{}, saved {}", got.join(", "), place.label())) },
                                 ));
                                 details(&it, mode, &st, &[]);
                             }
@@ -466,7 +470,7 @@ impl Work {
 
     pub fn get_sub(&mut self, id: Id, it: Arc<Item>, s: Sub, st: Settings, mode: Mode, anyway: bool) {
         self.run(Lane::Subs, move |t| {
-            let r = get_one(&st, &it, &s, anyway);
+            let r = get_one(&st, &it, &s, mode, anyway);
             if let Err(e) = &r
                 && e.starts_with(ODD)
             {
@@ -475,7 +479,7 @@ impl Work {
             if r.is_ok() {
                 details(&it, mode, &st, &[]);
             }
-            t.say(Msg::SubNote(id, r.map(|p| format!("Got {}", p.file_name().unwrap_or_default().to_string_lossy()))));
+            t.say(Msg::SubNote(id, r.map(|p| format!("{}, saved {}", s.language.to_uppercase(), p.label()))));
         });
     }
 
@@ -800,21 +804,12 @@ fn past(t: &Tell, db: &record::Db, words: &str) {
 
 const ODD: &str = "Odd data: ";
 
-fn get_one(st: &Settings, it: &Item, s: &Sub, anyway: bool) -> Result<PathBuf, String> {
-    let to = subs::path_for(&it.path, s);
-    if wmr_core::disk::exists(&to) {
-        return Err("It has one already".into());
-    }
+fn get_one(st: &Settings, it: &Item, s: &Sub, mode: Mode, anyway: bool) -> Result<subs::Kept, String> {
     let data = subs::download(st, s)?;
     if !anyway && let Some(d) = vet::subtitle(s.source.label(), &data, None).first() {
         return Err(format!("{ODD}{}", d.what));
     }
-    let to = subs::path_of(&it.path, s, &data);
-    if wmr_core::disk::exists(&to) {
-        return Err("It has one already".into());
-    }
-    wmr_core::settings::write_whole(&to, &data, false).map_err(|e| e.to_string())?;
-    Ok(to)
+    subs::keep(&it.path, s, &data, mode)
 }
 
 fn details(it: &Item, mode: Mode, st: &Settings, orders: &[Order]) {
