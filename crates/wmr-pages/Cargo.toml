@@ -1,0 +1,22 @@
+[package]
+name = "wmr-pages"
+description = "Preferences, first-run setup and credits"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+eframe = "0.38"
+rfd = "0.18"
+wmr-core.workspace = true
+wmr-ui.workspace = true
+
+[dev-dependencies]
+egui_kittest = { version = "0.38.1", features = ["wgpu", "snapshot"] }
+image.workspace = true

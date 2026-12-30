@@ -1,18 +1,133 @@
 # WittyMediaRenamer
 
-Gives media files proper names, for WittyMediaServer, Plex, Jellyfin, Emby and Kodi. It is part of [WittyMediaServer](https://github.com/wittywilla/WittyMediaServer).
+Gives your media files proper names. It works out what each file is, looks up the details, and renames it so that WittyMediaServer, Plex, Jellyfin, Emby or Kodi recognizes it. It runs on macOS, Windows and Linux, from one folder, without an installer.
 
-**Nothing has reached `alpha` yet.** The work is on [`testing`](https://github.com/wittywilla/WittyMediaRenamer/tree/testing).
+**This is an early version, 0.1.** The command line and the window work. Both are still being tested. See [What isn't finished](#what-isnt-finished).
 
-## Branches
+## What it does
 
-The same as in every WittyMedia project. Work moves one way: `testing`, then `nightly`, then `alpha`.
+- **Renames** movies, TV shows, anime, music, music videos, audiobooks, games (ROMs), disc images, YouTube downloads and books or comics. You see the new names first, and nothing changes until you say so.
+- **Puts things back.** Each rename is kept in a history and can be undone. A record that came with someone else's folder only gives the files their old names, and never moves them out of that folder.
+- **Knows several episode orders.** A show can be numbered as first aired, by disc, by one count across all seasons, or by a region's order where a source has one. Files can be changed from one order to another.
+- **Writes details** beside the files: `.wittyinfo`, `.wittyaudio` and `.wittyplay` for WittyMediaServer, or NFO files and pictures for Kodi, Jellyfin, Emby and Plex. Or both, or none.
+- **Finds subtitles** on OpenSubtitles.
+- **Finds chapters** and parts to skip, such as intros, and saves them in a `.wittyinfo` or in the video itself.
+- **Converts** video and sound with FFmpeg or HandBrake, from ready choices. It says beforehand about how much smaller a file will be, and at worst. Each new file is checked. One that is far too small, too short or broken is set aside for you to look at. Your original always stays.
+- **Knows networks, studios and labels**, and keeps their names and logos in the witty files. The logos belong to their owners.
+- **Recognizes games** by their checksum, with the game lists of the libretro project.
 
-| Branch | What it is | How changes arrive |
+## The portable folder
+
+Everything is in one folder. Put it anywhere, on a USB stick too.
+
+- The programs it needs are in `tools`: FFmpeg, HandBrake and VLC. A copy without them uses those installed on the computer.
+- Settings, keys, history and logs are in `WittyMediaRenamer-data`, beside the program. To move to another computer, take the whole folder along. If the place can't be written to, they go to the system's usual folder for app data.
+- **Your keys are in that folder as plain text.** Don't give your own copy to someone else. Give them a fresh one.
+- To update, unpack the new version over the old one. Your settings stay.
+
+There are no ready-made downloads yet. For now it has to be [built from source](#building-it-yourself).
+
+### The first start
+
+The program isn't signed yet, so your system will warn you about a downloaded copy. Only go on if you got it from a place you trust.
+
+- **macOS**: open it once, then go to System Settings, Privacy & Security, and choose "Open Anyway". The programs in `tools` may be stopped in the same way, one after the other. This removes the mark from the whole folder at once. Change the path to yours:
+
+  ```bash
+  xattr -dr com.apple.quarantine ~/Downloads/WittyMediaRenamer-0.1.0-macos-arm64
+  ```
+
+- **Windows**: in the blue window choose "More info", then "Run anyway".
+
+## Using the command line
+
+The program is called `wittymediarenamer`. This only shows the new names:
+
+```bash
+./wittymediarenamer rename ~/Movies
+```
+
+This renames:
+
+```bash
+./wittymediarenamer rename ~/Movies --go
+```
+
+This puts the last batch back:
+
+```bash
+./wittymediarenamer undo
+```
+
+| Command | What it does |
+| --- | --- |
+| `rename` | Shows new names, and renames with `--go`. `--offline` asks no service. `--style`, `--metadata`, `--action` and `--output` choose how and where |
+| `orders` | Lists the episode orders of a show. `rename` takes them as `--from-order` and `--to-order` |
+| `subs` | Finds subtitles, and saves the best one with `--get` |
+| `chapters` | Finds chapters and parts to skip. `--save` keeps them in a `.wittyinfo`, `--embed` in the video |
+| `convert` | Lists the ready choices, or converts with one of them by `--preset` |
+| `history`, `undo`, `import` | The history of renames |
+
+`./wittymediarenamer help rename` explains one of them in full.
+
+## Keys for online services
+
+Much works without a key: TV shows from TVmaze, movies from Wikidata, and music from MusicBrainz. A key is like a password that a service gives you so that it knows who is asking. These services want one of your own:
+
+| Service | What you get | Where to get a key |
 | --- | --- | --- |
-| `testing` | Where new features land first | Feature pull requests, squash-merged |
-| `nightly` | Nightly builds come from here | A promotion pull request from `testing` |
-| `alpha` | What proved stable on nightly. The default branch | A promotion pull request from `nightly` |
-| `beta`, `stable` | Reserved | Nothing yet |
+| TMDB | Movies and shows, with better pictures and descriptions | Make a free account, then [Settings, API](https://www.themoviedb.org/settings/api). For non-commercial use |
+| TheTVDB | Shows, with many episode orders | [Sign up for a key](https://www.thetvdb.com/api-information/signup). A key of the kind paid for by its users also needs a PIN, which comes with a [subscription](https://thetvdb.com/subscribe) |
+| ChapterDB | Named chapters | Make a [free account](https://chapterdb.net/register), then make a key in its settings |
+| OpenSubtitles.com | Subtitles | See below |
 
-Please open pull requests against `testing`.
+The keys go into `WittyMediaRenamer-data/settings.json`, as `tmdb_key`, `tvdb_key`, `tvdb_pin`, `chapterdb_key` and `opensubtitles_key`. The first run of any command makes the folder. The file may not be there yet; then make one like this:
+
+```json
+{ "tmdb_key": "your key", "tvdb_key": "", "chapterdb_key": "" }
+```
+
+`TMDB_API_KEY`, `TVDB_API_KEY` and `OPENSUBTITLES_API_KEY` in the environment work too.
+
+**OpenSubtitles** is changing. Without a key, the app asks an older address of theirs that they have said they will shut down. Their newer service wants one key for the whole app, with each person signing in to their own account, and doesn't allow apps that send people to make a key themselves. So please don't make one for this app. This has to be arranged with them first.
+
+Each service has its own terms. They are linked in [THIRD-PARTY.md](THIRD-PARTY.md#where-the-information-comes-from).
+
+## FFmpeg's nonfree parts
+
+FFmpeg can be built with a few parts whose licenses don't go together with the rest. The best known is Fraunhofer's AAC encoder (`libfdk_aac`). FFmpeg calls such a build "nonfree and unredistributable": you may build and use it yourself, but **nobody may pass it on**. So it can't come with this app, and we can't give you a link to one either.
+
+You lose little. The FFmpeg meant for this app has its own AAC encoder and all the usual formats.
+
+If you have built such an FFmpeg yourself, the app can use it. Put its path into `settings.json` as `ffmpeg` (and `ffprobe`). When it has Fraunhofer's encoder, one more choice shows up under `convert`. Then don't pass that folder on.
+
+## Building it yourself
+
+You need [Rust](https://rustup.rs) and a C compiler: Xcode's command line tools on macOS, the Visual Studio Build Tools on Windows, `gcc` on Linux. Rust fetches the right version of itself from `rust-toolchain.toml`.
+
+```bash
+cargo build --release
+```
+
+The program is then `target/release/wittymediarenamer`. The tests:
+
+```bash
+cargo test --workspace
+```
+
+For a whole portable folder, with Python 3.9 or newer, see [docs/packaging.md](docs/packaging.md) in the source code.
+
+## What isn't finished
+
+- **The window** works, in three layouts to choose from, and still changes.
+- **Files on a network** (SMB, NFS, SFTP, FTP, WebDAV) have been tested against servers on the same computer, not yet against real network drives.
+- **HandBrake** conversions haven't been tried yet.
+- **Ready-made downloads, installers and signing.** On Linux, HandBrake and VLC will have to be installed separately.
+- **Subtitles** may stop working when OpenSubtitles closes its older address.
+- **Windows and Linux** haven't been tried by hand yet.
+
+## License
+
+WittyMediaRenamer is free software under the [GNU Affero General Public License](LICENSE), version 3 or later (AGPL-3.0-or-later). You may use it, change it and pass it on. If you pass it on, or let others use a changed version over a network, they have to be able to get its source too.
+
+The programs, libraries, font and services it uses are credited in [THIRD-PARTY.md](THIRD-PARTY.md), with their license texts in [licenses](licenses/).

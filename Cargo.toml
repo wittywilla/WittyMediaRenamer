@@ -1,0 +1,48 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+default-members = ["crates/wmr"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/wittywilla/WittyMediaRenamer"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+
+[workspace.dependencies]
+crc32fast = "1"
+flate2 = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+img-parts = "0.4"
+jiff = { version = "1", default-features = false, features = ["std", "serde", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
+quick-xml = "0.43"
+regex-lite = "0.1"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+witty-format = { path = "crates/witty-format" }
+witty-netfs = { path = "crates/witty-netfs" }
+wmr-ui = { path = "crates/wmr-ui" }
+wmr-pages = { path = "crates/wmr-pages" }
+wmr-panes = { path = "crates/wmr-panes" }
+wmr-preview = { path = "crates/wmr-preview" }
+wmr-core = { path = "crates/wmr-core" }
+
+[profile.release]
+lto = "thin"
+strip = true
+
+# Hashing and picture work in a debug build is far too slow without this.
+[profile.dev.package."*"]
+opt-level = 2

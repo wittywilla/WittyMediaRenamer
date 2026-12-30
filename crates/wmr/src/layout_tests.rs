@@ -1,0 +1,269 @@
+//! The three layouts: each is used with the mouse and the keyboard, and drawn on every page.
+
+use std::sync::Arc;
+
+use eframe::egui::{Key, Modifiers, Vec2, vec2};
+use egui_kittest::kittest::Queryable;
+use wmr_core::settings::Layout;
+
+use crate::app::{App, Stand, Tab};
+use crate::tests::{H, NAMES, app, harness, match_all, planned, put, shot, until};
+
+fn open(size: Vec2, light: bool, l: Layout, more: usize) -> (tempfile::TempDir, H) {
+    let d = tempfile::tempdir().unwrap();
+    put(d.path(), NAMES);
+    let many: Vec<String> = (1..=more).map(|n| format!("anime/[Grp] Kaze no Machi - {n:03} [1080p].mkv")).collect();
+    put(d.path(), &many.iter().map(String::as_str).collect::<Vec<_>>());
+    let mut h = harness(size, light, vec![d.path().to_path_buf()]);
+    app(&mut h).st.layout = l;
+    planned(&mut h, 8 + more);
+    match_all(app(&mut h));
+    until(&mut h, "planned", |a| a.settled() && a.rows.iter().any(|r| r.stand() == Stand::Ready));
+    (d, h)
+}
+
+fn key(h: &mut H, m: Modifiers, k: Key) {
+    h.key_press_modifiers(m, k);
+    h.step();
+    h.step();
+}
+
+fn names(a: &App) -> Vec<String> {
+    a.rows.iter().filter(|r| a.sel.contains(&r.id)).map(|r| r.name.clone()).collect()
+}
+
+fn every_page(l: Layout, tag: &str) {
+    for (size, light, how) in [(vec2(1280.0, 800.0), false, "dark"), (vec2(1280.0, 800.0), true, "light"), (vec2(900.0, 560.0), false, "small")] {
+        let (_d, mut h) = open(size, light, l, 60);
+        let a = app(&mut h);
+        let bad = Arc::new(vec![wmr_core::vet::Doubt { source: "TVmaze".into(), what: "The title has HTML in it".into(), value: "<b>".into() }]);
+        for (word, why) in [("Night", true), ("Star", false)] {
+            let r = a.rows.iter_mut().find(|r| r.name.contains(word)).unwrap();
+            if why {
+                r.why = Some("Choose which one it is".into());
+                r.cands = Arc::new([("Night Ferry", 1987), ("The Night Ferry", 1976)].map(|(t, y)| wmr_core::lookup::Found { id: t.into(), title: t.into(), year: Some(y), score: 0.7, ..Default::default() }).to_vec());
+            } else {
+                r.doubts = bad.clone();
+            }
+        }
+        a.plan();
+        let at = a.view.iter().position(|i| a.rows[*i].name.contains("e02")).unwrap();
+        a.pick(at, false, false);
+        a.pick(at - 2, true, false);
+        a.follow = true;
+        until(&mut h, "planned", |a| a.settled() && a.counts.look == 2);
+        for (t, name) in [(Tab::Rename, "rename"), (Tab::Subtitles, "subtitles"), (Tab::Chapters, "chapters"), (Tab::Convert, "convert"), (Tab::History, "history"), (Tab::Prefs, "prefs")] {
+            app(&mut h).tab = t;
+            h.step();
+            h.step();
+            shot(&mut h, &format!("{tag}-{name}-{how}"));
+        }
+    }
+}
+
+#[test]
+fn workbench_pages() {
+    every_page(Layout::Workbench, "a");
+}
+
+#[test]
+fn wide_pages() {
+    every_page(Layout::Wide, "b");
+}
+
+#[test]
+fn title_pages() {
+    every_page(Layout::Titles, "c");
+}
+
+/// Keys, a filter by kind, and the main button do the same in each.
+#[test]
+fn the_same_work_in_each() {
+    for l in Layout::ALL {
+        let (d, mut h) = open(vec2(1240.0, 760.0), false, l, 0);
+        key(&mut h, Modifiers::COMMAND, Key::A);
+        assert_eq!(app(&mut h).sel.len(), 8, "{l:?}");
+        key(&mut h, Modifiers::COMMAND, Key::F);
+        assert!(h.ctx.text_edit_focused(), "{l:?}");
+        key(&mut h, Modifiers::NONE, Key::Escape);
+        h.ctx.memory_mut(|m| m.stop_text_input());
+        // The video format stays when it is asked to.
+        h.get_by_label("Video format").click();
+        h.step();
+        until(&mut h, "the format in the names", |a| a.settled() && a.rows.iter().any(|r| r.shown.ends_with("- x264.mkv")));
+        let n = app(&mut h).counts.ready;
+        h.get_by_label(&format!("Rename {n} files")).click();
+        h.step();
+        until(&mut h, "renamed", |a| a.rows.iter().any(|r| r.stand() == Stand::Done) && !a.held_up());
+        let left = NAMES.iter().filter(|n| d.path().join(n).exists()).count();
+        assert!(left < NAMES.len(), "{l:?}");
+        key(&mut h, Modifiers::COMMAND, Key::Z);
+        until(&mut h, "put back", |a| a.rows.iter().all(|r| r.stand() != Stand::Done) && !a.held_up());
+        assert!(NAMES.iter().all(|n| d.path().join(n).exists()), "{l:?}");
+    }
+}
+
+#[test]
+fn titles_open_and_are_walked_through() {
+    let (_d, mut h) = open(vec2(1240.0, 760.0), false, Layout::Titles, 5);
+    let a = app(&mut h);
+    // Every file is under exactly one title.
+    assert_eq!(a.groups.list.iter().map(|g| g.to - g.from).sum::<usize>(), a.rows.len());
+    assert!(a.groups.list.len() < a.rows.len());
+    let show = a.groups.list.iter().position(|g| g.to - g.from == 4).expect("the show");
+    a.pick_title(show, false, false);
+    h.step();
+    assert!(names(app(&mut h)).iter().all(|n| n.contains("arbour")));
+    assert_eq!(app(&mut h).sel.len(), 4);
+    assert!(!app(&mut h).groups.is_open(show));
+    key(&mut h, Modifiers::NONE, Key::ArrowRight);
+    assert!(app(&mut h).groups.is_open(show));
+    key(&mut h, Modifiers::NONE, Key::ArrowDown);
+    assert_eq!(app(&mut h).sel.len(), 1);
+    key(&mut h, Modifiers::SHIFT, Key::ArrowDown);
+    assert_eq!(app(&mut h).sel.len(), 2);
+    // Back to its title, and closed.
+    key(&mut h, Modifiers::NONE, Key::ArrowLeft);
+    assert_eq!(app(&mut h).sel.len(), 4);
+    key(&mut h, Modifiers::NONE, Key::ArrowLeft);
+    assert!(!app(&mut h).groups.is_open(show));
+    // Up goes past the closed files.
+    key(&mut h, Modifiers::NONE, Key::ArrowUp);
+    assert!(names(app(&mut h)).iter().all(|n| !n.contains("arbour")));
+    // From end to end with Shift is everything.
+    key(&mut h, Modifiers::NONE, Key::Home);
+    key(&mut h, Modifiers::SHIFT, Key::End);
+    let a = app(&mut h);
+    assert_eq!(a.sel.len(), a.rows.len());
+    // Space unticks all of a title.
+    a.pick_title(show, false, false);
+    h.step();
+    key(&mut h, Modifiers::NONE, Key::Space);
+    until(&mut h, "unticked", |a| a.settled());
+    assert_eq!(app(&mut h).rows.iter().filter(|r| !r.item.picked).count(), 4);
+}
+
+#[test]
+fn a_question_is_answered_in_the_list() {
+    let (_d, mut h) = open(vec2(1240.0, 760.0), false, Layout::Titles, 0);
+    let a = app(&mut h);
+    let bad = Arc::new(vec![wmr_core::vet::Doubt { source: "TVmaze".into(), what: "The title has HTML in it".into(), value: "<b>".into() }]);
+    a.rows.iter_mut().filter(|r| r.name.contains("arbour")).for_each(|r| r.doubts = bad.clone());
+    a.sel.clear();
+    a.plan();
+    until(&mut h, "held back", |a| a.settled() && a.counts.look == 4);
+    h.get_by_label("Use it anyway").click();
+    h.step();
+    until(&mut h, "let through", |a| a.settled() && a.counts.look == 0);
+}
+
+/// `cargo test --release -- --ignored huge_in_each`: a list of fifty thousand in each layout.
+#[test]
+#[ignore = "measures"]
+fn huge_in_each() {
+    use std::time::Instant;
+    for l in Layout::ALL {
+        let mut h = harness(vec2(1280.0, 800.0), false, vec!["/nothing/here".into()]);
+        let a = app(&mut h);
+        a.st.layout = l;
+        for id in 0..50_000u32 {
+            let path = std::path::PathBuf::from(format!("/media/tv/Show {}/show.{}.s{:02}e{:02}.1080p.mkv", id / 50, id / 50, id / 25 % 2 + 1, id % 25 + 1));
+            let item = wmr_core::job::Item::new(path, None);
+            a.rows.push(crate::app::Row { id, name: item.name(), item: Arc::new(item), ..Default::default() });
+        }
+        a.plan();
+        until(&mut h, "planned", |a| a.settled() && a.rows.iter().all(|r| r.to.is_some()));
+        let mut time = |what: &str, f: &dyn Fn(&mut App)| {
+            let t = Instant::now();
+            for _ in 0..20 {
+                f(app(&mut h));
+                h.step();
+            }
+            let ms = t.elapsed().as_secs_f64() * 50.0;
+            println!("{l:?}, {what}: {ms:.1} ms a picture");
+            ms
+        };
+        let still = time("resting", &|_| {});
+        time("going down", &|a| {
+            let n = a.view.iter().position(|i| Some(a.rows[*i].id) == a.cursor).unwrap_or(0) + 700;
+            a.pick(n, false, false);
+            a.follow = true;
+        });
+        time("all selected", &|a| a.sel = (0..50_000).collect());
+        time("sifted again", &|a| a.dirty = true);
+        assert!(still < 16.0, "{l:?}");
+    }
+}
+
+/// What is saved is told for each file and for all, and a new file that looks wrong waits for a person.
+#[test]
+fn savings_and_held_files() {
+    use crate::saves::Held;
+    use wmr_core::convert::Made;
+    use wmr_core::estimate::{Measured, Sizes};
+    for (l, tag) in [(Layout::Workbench, "a"), (Layout::Wide, "b"), (Layout::Titles, "c")] {
+        for (size, end) in [(vec2(1280.0, 800.0), "dark"), (vec2(900.0, 560.0), "small")] {
+            let d = tempfile::tempdir().unwrap();
+            let names = ["Night Ferry (1987).mkv", "The Glass Orchard (2011).mkv", "Harbour Lights - S01E01.mkv", "Harbour Lights - S01E02.mkv", "Harbour Lights - S01E03.mkv"];
+            put(d.path(), &names);
+            let mut h = harness(size, false, vec![d.path().to_path_buf()]);
+            planned(&mut h, names.len());
+            let a = app(&mut h);
+            a.st.layout = l;
+            a.tab = Tab::Convert;
+            a.preset = a.presets.iter().position(|p| p.args.iter().any(|x| x == "-crf")).unwrap();
+            let p = a.presets[a.preset].clone();
+            for (n, r) in a.rows.iter_mut().enumerate() {
+                let bytes = 4_700_000_000;
+                let m = Measured { size: bytes, seconds: 6000.0, codec: if n == 0 { "hevc" } else { "h264" }.into(), kbps: if n == 0 { 900.0 } else { 6000.0 }, width: 1920.0, height: 1080.0, fps: 24.0, ..Measured::default() };
+                r.meas = Some((r.item.size, if n == 1 { Err("Its length isn't known".into()) } else { Ok(m) }));
+            }
+            let held = |n: usize| {
+                let path = d.path().join(format!("{n} (check this).mkv"));
+                std::fs::write(&path, "new").unwrap();
+                Held { made: Made { path, sizes: Sizes::real(4_700_000_000, 90_000_000), doubts: vec!["It is far smaller than these settings give".into(), "One of 2 sound tracks is missing".into()] }, out: d.path().join(format!("{n} new.mkv")), preset: p.clone() }
+            };
+            a.dirty = true;
+            h.step();
+            h.step();
+            let a = app(&mut h);
+            assert!(a.rows.iter().enumerate().all(|(n, r)| r.est.as_ref().is_some_and(|e| e.is_ok() == (n != 1))));
+            let before = a.rows[2].est.clone();
+            // At once with another preset, with nothing measured again.
+            let (was, other) = (a.preset, a.presets.iter().position(|p| p.args.iter().any(|x| x.contains("x265"))).unwrap());
+            a.preset = if other == was { was + 1 } else { other };
+            h.step();
+            assert_ne!(app(&mut h).rows[2].est, before);
+            app(&mut h).preset = was;
+            h.step();
+            shot(&mut h, &format!("{tag}-saves-{end}"));
+
+            let ids: Vec<_> = app(&mut h).rows.iter().map(|r| r.id).collect();
+            for n in [0, 2, 3] {
+                app(&mut h).was_made(ids[n], held(n));
+            }
+            let a = app(&mut h);
+            let at = a.view.iter().position(|v| a.rows[*v].id == ids[0]).unwrap();
+            a.pick(at, false, false);
+            h.step();
+            h.step();
+            assert_eq!(app(&mut h).counts.held, 3);
+            h.get_by_label("New file").click();
+            h.step();
+            h.step();
+            let a = app(&mut h);
+            assert!(a.film_path(0).ends_with("0 (check this).mkv"));
+            shot(&mut h, &format!("{tag}-held-{end}"));
+
+            // One is kept: it gets its name. The others go. The originals are never touched.
+            h.get_by_label("Keep").click();
+            until(&mut h, "kept", |a| a.settled() && a.counts.held == 2);
+            assert!(d.path().join("0 new.mkv").exists() && !d.path().join("0 (check this).mkv").exists());
+            assert_eq!(app(&mut h).rows[0].conv, Some(Ok(1.0)));
+            h.get_by_label("Discard all").click();
+            until(&mut h, "discarded", |a| a.settled() && a.counts.held == 0);
+            assert!(!d.path().join("2 (check this).mkv").exists() && !d.path().join("2 new.mkv").exists());
+            assert!(names.iter().all(|n| d.path().join(n).exists()));
+        }
+    }
+}
