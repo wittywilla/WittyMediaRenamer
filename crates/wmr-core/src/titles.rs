@@ -92,7 +92,7 @@ pub fn service_name(key: &str) -> &str {
     SERVICES.iter().find(|(k, _)| *k == key).map_or(key, |(_, n)| n)
 }
 
-fn service_key(s: Source) -> &'static str {
+pub fn service_key(s: Source) -> &'static str {
     match s {
         Source::TvMaze => "tvmaze",
         Source::Tmdb => "tmdb",

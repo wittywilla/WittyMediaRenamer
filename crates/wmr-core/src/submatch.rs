@@ -582,7 +582,7 @@ mod tests {
             ass.replace("10.00", "20.00").replace("12.50", "25.00")
         );
         assert_eq!(retimed(srt, Timing::default()), srt);
-        assert_eq!(lines(ass, 9), [Line { at: 10.0, until: 12.0, text: "Hello there, you".into() }]);
+        assert_eq!(lines(ass, 9), [Line { at: 10.0, until: 12.5, text: "Hello there, you".into() }]);
         assert_eq!(
             lines("1\n00:00:01,500 --> 00:00:02,000\n<i>One</i>\ntwo\n\n2\n00:01:00,000 --> 00:01:01,000\nThree\n", 9),
             [Line { at: 1.5, until: 2.0, text: "One two".into() }, Line { at: 60.0, until: 61.0, text: "Three".into() }]

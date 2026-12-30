@@ -2501,10 +2501,15 @@
             "trailer",
             "teaser",
             "making-of",
+            "behind-the-scenes",
+            "featurette",
             "deleted-scene",
+            "scene",
+            "clip",
             "interview",
             "short",
-            "bloopers"
+            "bloopers",
+            "other"
           ],
           "description": "What it is.",
           "x-status": "kept"
@@ -2516,7 +2521,30 @@
         },
         "beside": {
           "$ref": "#/$defs/besideName",
-          "description": "The file in the same folder.",
+          "description": "The file's name. It lies in the same folder, or in the one `folders` leads to.",
+          "x-status": "kept"
+        },
+        "folders": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/besideName"
+          },
+          "description": "The folders below this one that lead to the file, the outermost first: `Season 01`, `Trailers`. Each is a plain name.",
+          "x-status": "kept"
+        },
+        "for": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/belongs"
+          },
+          "description": "The seasons and episodes it goes with. None: the whole film or show.",
+          "x-status": "kept"
+        },
+        "special": {
+          "$ref": "#/$defs/special",
+          "description": "It is also an official special, and shows among the specials.",
           "x-status": "kept"
         },
         "duration": {
@@ -3453,6 +3481,100 @@
           "x-status": "kept"
         }
       }
+    },
+    "belongs": {
+      "type": "object",
+      "description": "A season, or one episode of it.",
+      "properties": {
+        "season": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9999,
+          "description": "The season.",
+          "x-status": "kept"
+        },
+        "episode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99999,
+          "description": "The episode. None: the whole season.",
+          "x-status": "kept"
+        }
+      },
+      "required": [
+        "season"
+      ]
+    },
+    "special": {
+      "type": "object",
+      "description": "The number of an official special, here and at each service. Services don't agree on them.",
+      "properties": {
+        "episode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99999,
+          "description": "Its number in season 0, the one that counts.",
+          "x-status": "kept"
+        },
+        "from": {
+          "$ref": "#/$defs/word",
+          "description": "The service in `numbers` whose number that is. None: a person chose it.",
+          "x-status": "kept"
+        },
+        "numbers": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/specialNumber"
+          },
+          "description": "What each service lists it as.",
+          "x-status": "kept"
+        }
+      },
+      "required": [
+        "episode"
+      ]
+    },
+    "specialNumber": {
+      "type": "object",
+      "description": "One service's number for a special.",
+      "properties": {
+        "system": {
+          "$ref": "#/$defs/word",
+          "description": "The service, as in `ids`: `tmdb`, `tvdb`, `tvmaze`.",
+          "x-status": "kept"
+        },
+        "season": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9999,
+          "description": "Its season there. Default 0.",
+          "x-status": "kept"
+        },
+        "episode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99999,
+          "description": "Its number there.",
+          "x-status": "kept"
+        },
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Its id there. A number can change, an id doesn't.",
+          "x-status": "kept"
+        },
+        "title": {
+          "$ref": "#/$defs/text",
+          "description": "Its title there.",
+          "x-status": "kept"
+        }
+      },
+      "required": [
+        "system",
+        "episode"
+      ]
     }
   }
 }

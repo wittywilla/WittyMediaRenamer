@@ -389,7 +389,7 @@ One disc is one item in the library. Something on it is found by the item and th
 | `season` | For an episode: its season. | kept |
 | `episode` | For an episode: its number. | kept |
 | `work` | The work it is, with its ids. | kept |
-| `extraKind` | For an extra: what sort. Known: `trailer`, `teaser`, `making-of`, `deleted-scene`, `interview`, `short`, `bloopers`. | kept |
+| `extraKind` | For an extra: what sort. Known: `trailer`, `teaser`, `making-of`, `behind-the-scenes`, `featurette`, `deleted-scene`, `scene`, `clip`, `interview`, `short`, `bloopers`, `other`. | kept |
 | `duration` | Its length. Also used to know the disc again. | kept |
 | `picture` | A picture in `pictures`. | kept |
 | `description` | What it shows. | kept |
@@ -464,11 +464,34 @@ Extras that are files of their own:
 | `id` (required) | Its id. | kept |
 | `kind` (required) | What it is. Known: `trailer`, `teaser`, `making-of`, `deleted-scene`, `interview`, `short`, `bloopers`. | kept |
 | `title` | Its title. | kept |
-| `beside` (required) | The file in the same folder. | kept |
+| `beside` (required) | The file's name. It lies in the same folder, or in the one `folders` leads to. | kept |
+| `folders` | The folders below this one that lead to the file, the outermost first. Each is a plain name. | kept |
+| `for` | The seasons and episodes it goes with. None: the whole film or show. | kept |
+| `special` | It is also an official special, and shows among the specials. | kept |
 | `duration` | Its length. | kept |
 | `language` | Its language. | kept |
 | `picture` | A picture in `pictures`. | kept |
 | `description` | What it shows. | kept |
+
+What it goes with, an entry in `for`: `season` (required) and `episode`; without `episode` it is the whole season.
+
+An official special, in `special`:
+
+| Field | What it is | Status |
+| --- | --- | --- |
+| `episode` (required) | Its number in season 0, the one that counts. | kept |
+| `from` | The service in `numbers` whose number that is. None: a person chose it. | kept |
+| `numbers` | What each service lists it as: `system` (required), `season` (default 0), `episode` (required), `itemId` (its id there: a number can change, an id doesn't), `title`. | kept |
+
+The three are apart from each other. An entry can be a special, go with an episode and be a making-of film all at once; a reader shows it in each place, and the file is there once.
+
+```json
+"extras": [
+  { "id": "x1", "kind": "short", "title": "Before the Harbor", "beside": "Harbor - S00E01 - Before the Harbor.mkv", "folders": ["Season 00"],
+    "for": [ { "season": 2, "episode": 1 } ],
+    "special": { "episode": 1, "from": "tvdb", "numbers": [ { "system": "tvdb", "episode": 1, "itemId": "9001" }, { "system": "tmdb", "episode": 3, "itemId": "77" } ] } }
+]
+```
 
 What to watch before and after is in `related`:
 

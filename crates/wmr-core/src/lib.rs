@@ -8,6 +8,7 @@ pub mod detect;
 pub mod companies;
 pub mod estimate;
 pub mod extract;
+pub mod extras;
 pub mod folder;
 pub mod games;
 pub mod job;
