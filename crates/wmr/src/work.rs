@@ -653,6 +653,10 @@ impl Work {
         });
     }
 
+    pub fn gaps_unwanted(&mut self, s: extras::Set, all: std::collections::BTreeSet<(u32, u32)>) {
+        self.run(Lane::Rename, move |t| t.say(Msg::Tools(Box::new(Came::Unwanted(wmr_core::gaps::keep_unwanted(&s, &all).map(drop))))));
+    }
+
     pub fn tools_list(&mut self, s: extras::Set) {
         self.run(Lane::Rename, move |t| {
             let r = extras::list(&s).map(drop);

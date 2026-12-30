@@ -418,8 +418,8 @@ impl Flow {
         let mut out = Vec::new();
         if let Some((_, o)) = self.own_options() {
             out.push(format!(
-                "It passes options of its own to FFmpeg: {}. Only those for picture and sound are let through, but \
-                 they can ruin the quality or take very long. Agree only if you know what they do",
+                "This came from someone else, or was written by hand, and may spoil your videos. Not sure? Remove it. \
+                 It uses its own FFmpeg options: {}",
                 text::printable(&o.join(" "))
             ));
         }

@@ -282,7 +282,7 @@ impl App {
                 ui.label(RichText::new("More it can do").font(bold(20.0)));
                 for (t, about) in [
                     ("Library tools", "Tidy up a folder you already have: pack loose files together, take them out again, sort bonus material, and see which episodes are missing."),
-                    ("Automatic", "Watches folders you choose and converts what arrives there. It is off until you turn it on."),
+                    ("Automatic", "Looks after folders you choose: new files get proper names, huge or old videos become smaller, and damage is found. It is off until you turn it on."),
                     ("From a server or NAS", "Works on files on another computer as if they were on this one."),
                     ("The ? button", "Shows you around the page you are on, in a few short steps."),
                 ] {

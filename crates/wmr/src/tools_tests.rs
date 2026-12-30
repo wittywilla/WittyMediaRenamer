@@ -163,8 +163,14 @@ fn missing_episodes_are_listed_and_kept() {
     (0..3).for_each(|_| h.step());
     let _ = h.get_by_label("4 episodes are missing.");
     shot(&mut h, "tools-missing");
-    h.get_by_label("Save what's missing").click();
+    h.get_by_label("I don't want S00E02").click();
+    h.step();
+    until(&mut h, "remembered", |a| a.settled());
+    assert_eq!(wmr_core::gaps::unwanted(&s.witty), [(0, 2)].into());
+    (0..3).for_each(|_| h.step());
+    let _ = h.get_by_label("3 episodes are missing.");
+    h.get_by_label("Save this list").click();
     h.step();
     until(&mut h, "saved", |a| a.settled() && a.tools.report.as_ref().is_some_and(|r| r.good));
-    assert_eq!(wmr_core::gaps::kept(&s.witty).unwrap().2, 4);
+    assert_eq!(wmr_core::gaps::kept(&s.witty).unwrap().2, 3);
 }

@@ -11,12 +11,13 @@ use wmr_core::folder::{self, Go, Owner, State, Thing};
 use wmr_core::gaps::{self, Season};
 use wmr_core::lookup::Order;
 use wmr_core::rename::Batch;
-use wmr_ui::theme::{Colors, bold, colors};
+use wmr_ui::theme::{Colors, Icon, bold, colors, font, icon};
 use wmr_ui::tour::Mark;
 use wmr_ui::widgets::{badge, callout, cut, edit, named, note, primary, segmented};
 
 use crate::app::{App, Row, Tab};
 use crate::bars::files;
+use crate::calm;
 use crate::guide::Report;
 use crate::work::{Id, Lane, Msg};
 
@@ -73,6 +74,7 @@ pub enum Came {
     Gaps(PathBuf, Result<Vec<(&'static str, Vec<Season>)>, String>),
     /// How many shows were written, and what went wrong.
     GapsKept(Vec<PathBuf>, Vec<String>),
+    Unwanted(Result<(), String>),
     Owners(Result<Vec<Owner>, String>),
     Sets(Result<Vec<Set>, String>),
     Done { way: Way, items: usize, bad: Vec<String>, batch: Option<Box<Batch>> },
@@ -108,6 +110,10 @@ pub struct Tools {
     no_specials: bool,
     /// Shows with nothing missing aren't listed.
     only_missing: bool,
+    /// Seasons whose missing episodes are all listed by name.
+    long: HashSet<(usize, u32)>,
+    /// The titles in the list were opened here once: after that a person chooses.
+    opened: bool,
     pub report: Option<Report>,
     pub rows: Vec<Row>,
     sel: BTreeSet<Id>,
@@ -208,9 +214,9 @@ impl Tools {
 }
 
 const WAYS: [(Way, &str, &str); 3] = [
-    (Way::Pack, "Pack into .wittyinfo", "Pictures, subtitles and .nfo files go inside one .wittyinfo file for each video. For WittyMediaServer: fewer files in your folders."),
-    (Way::Unpack, "Unpack to separate files", "What is inside comes out as files beside the video, for Plex, Jellyfin, Emby, Kodi or anything else. The .wittyinfo file stays as it is."),
-    (Way::Both, "Keep both, up to date", "Everything is inside and beside the video. Run it again after you add or change files: it finds what is different."),
+    (Way::Pack, "Pack into one file", "Posters, subtitles and info go into one .wittyinfo file for each video. WittyMediaServer reads it. Plex, Jellyfin, Emby and Kodi can't."),
+    (Way::Unpack, "Take out as files", "Posters, subtitles and info come out as files beside each video, for Plex, Jellyfin, Emby, Kodi and others. The .wittyinfo file stays."),
+    (Way::Both, "Keep both", "Everything is inside the .wittyinfo file and beside the video. After you add or change files, do it again: it finds what is different."),
 ];
 
 impl App {
@@ -229,7 +235,7 @@ impl App {
     }
 
     pub fn tools_open(&mut self, root: PathBuf) {
-        self.tools = Tools { view: self.tools.view, way: self.tools.way, keep: self.tools.keep, root: Some(root), ..Tools::default() };
+        self.tools = Tools { view: self.tools.view, way: self.tools.way, keep: self.tools.keep, root: Some(root), which: self.tools.which, opened: true, ..Tools::default() };
         self.tools_read();
     }
 
@@ -273,10 +279,15 @@ impl App {
                     }
                 }
                 let n = did.len();
-                let head = format!("What is missing was saved for {}", if n == 1 { "1 show".into() } else { format!("{n} shows") });
+                let head = format!("The missing episodes were saved for {}", if n == 1 { "1 show".into() } else { format!("{n} shows") });
                 let more = bad.first().cloned().unwrap_or_else(|| "It is in each show's show.wittyinfo file, with today's date.".into());
                 t.report = done(bad.is_empty(), head, more, None);
                 self.problems.extend(bad);
+            }
+            Came::Unwanted(r) => {
+                if let Err(e) = r {
+                    t.report = done(false, "It couldn't be saved that you don't want it".into(), e, None);
+                }
             }
             Came::Owners(Err(e)) | Came::Sets(Err(e)) => t.problem = Some(e),
             Came::Done { way, items: n, bad, batch } => {
@@ -289,7 +300,7 @@ impl App {
                 let moved = batch.as_ref().is_some_and(|b| !b.steps.is_empty());
                 let more = match bad.first() {
                     Some(b) => b.clone(),
-                    None if moved => "Files that aren't needed any more were set aside, not deleted. Undo brings them back.".into(),
+                    None if moved => "The loose files were moved into this app's own folder, not deleted. Undo brings them back.".into(),
                     None => "Your videos weren't changed.".into(),
                 };
                 t.report = done(bad.is_empty(), head, more, batch.as_ref().map(|b| b.id.clone()));
@@ -313,9 +324,9 @@ impl App {
                         let more = match (any, differ) {
                             (0, _) => "No service lists any of these as a special. You can still give them a number yourself.".into(),
                             (_, 0) => format!("{}. They agree on the numbers.", crate::guide::several(&said)),
-                            (_, n) => format!("{}. They disagree about {}: choose below whose numbers to use.", crate::guide::several(&said), items(n)),
+                            (_, n) => format!("{}. They number {} differently: choose below whose numbers to use.", crate::guide::several(&said), items(n)),
                         };
-                        t.report = done(any > 0 && differ == 0, "Numbers for the specials looked up".into(), more, None);
+                        t.report = done(any > 0, if any > 0 { "Found numbers for the specials" } else { "No numbers for the specials" }.into(), more, None);
                         if any > 0 {
                             t.changed.insert(dir);
                         }
@@ -336,7 +347,7 @@ impl App {
             }
             Came::Sorted { set, n, bad, batch } => {
                 let head = if bad.is_empty() { format!("{} sorted into folders", files(n)) } else { format!("{} sorted into folders, {} not", files(n), bad.len()) };
-                let more = bad.first().cloned().unwrap_or_else(|| "The list in the .wittyinfo file has the new places.".into());
+                let more = bad.first().cloned().unwrap_or_else(|| "Plex, Jellyfin and Emby find them there. The list in the .wittyinfo file has the new places.".into());
                 t.report = done(bad.is_empty(), head, more, batch.as_ref().map(|b| b.id.clone()));
                 t.put(*set);
                 self.problems.extend(bad);
@@ -379,11 +390,23 @@ impl App {
             Panel::top("tools-said").frame(bar(5)).resizable(false).show(ui, |ui| self.tools_said(ui));
         }
         if self.tools.root.is_none() {
-            CentralPanel::no_frame().show(ui, |ui| self.tools_start(ui));
-            return;
+            if !std::mem::replace(&mut self.tools.opened, true) && let Some(d) = self.loaded_in() {
+                self.tools_open(d);
+            } else {
+                CentralPanel::no_frame().show(ui, |ui| self.tools_start(ui));
+                return;
+            }
         }
         if let Some(p) = self.tools.problem.clone() {
-            CentralPanel::no_frame().frame(Frame::new().inner_margin(12)).show(ui, |ui| callout(ui, k.warn, |ui| drop(ui.label(p))));
+            CentralPanel::no_frame().show(ui, |ui| {
+                ui.painter().rect_filled(ui.max_rect(), 0.0, k.bg);
+                calm::page(ui, "tools-problem", |ui| {
+                    calm::heading(ui, "This folder can't be read", &p);
+                    if calm::big(ui, "Choose another folder").clicked() {
+                        self.tools_ask();
+                    }
+                });
+            });
             return;
         }
         let ready = match self.tools.view {
@@ -392,10 +415,10 @@ impl App {
         };
         if !ready {
             CentralPanel::no_frame().show(ui, |ui| {
-                ui.add_space(40.0);
-                ui.vertical_centered(|ui| {
+                ui.painter().rect_filled(ui.max_rect(), 0.0, k.bg);
+                calm::page(ui, "tools-wait", |ui| {
+                    calm::heading(ui, "Looking at the folder", "Nothing is changed.");
                     ui.spinner();
-                    note(ui, "Looking at the folder. Nothing is changed.");
                 });
             });
             return;
@@ -411,7 +434,7 @@ impl App {
         let k = colors(ui);
         let free = !self.held_up() && !self.is_busy(Lane::Tools);
         ui.horizontal(|ui| {
-            let views = [(View::Files, "Files around videos", "Pictures, subtitles and info files"), (View::Extras, "Specials, extras and trailers", "What they are, what they belong to, and their subtitles"), (View::Missing, "What's missing", "Episodes, specials and seasons you don't have")];
+            let views = [(View::Files, "Posters and subtitles", "The files around your videos"), (View::Extras, "Trailers and extras", "Specials, extras and trailers: what they are, what they belong to, and their subtitles"), (View::Missing, "Missing episodes", "Episodes, specials and seasons you don't have")];
             segmented(ui, &mut self.tools.view, &views);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button("Look into a file…").on_hover_text("Shows what is inside any .wittyinfo file").clicked()
@@ -426,10 +449,8 @@ impl App {
                 if self.tools.root.is_some() && ui.add_enabled(free, egui::Button::new("Scan for changes")).on_hover_text("Looks at the folder again, for files that were added or changed").clicked() {
                     self.tools_read();
                 }
-                if ui.add_enabled(free, egui::Button::new("Choose a folder…")).clicked()
-                    && let Some(d) = rfd::FileDialog::new().pick_folder()
-                {
-                    self.tools_open(d);
+                if self.tools.root.is_some() && ui.add_enabled(free, egui::Button::new("Choose a folder…")).clicked() {
+                    self.tools_ask();
                 }
                 if let Some(r) = &self.tools.root {
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -466,42 +487,63 @@ impl App {
         }
     }
 
+    fn tools_ask(&mut self) {
+        if let Some(d) = rfd::FileDialog::new().pick_folder() {
+            self.tools_open(d);
+        }
+    }
+
+    /// The folder that all titles in the list lie in, unless that is a whole disk or home.
+    fn loaded_in(&self) -> Option<PathBuf> {
+        let mut dirs = self.rows.iter().filter_map(|r| r.item.path.parent());
+        let mut all = dirs.next()?.to_path_buf();
+        for d in dirs {
+            while !d.starts_with(&all) {
+                all.pop();
+            }
+        }
+        // From within a season, the show is meant.
+        if wmr_core::detect::season_of_dir(&all.file_name()?.to_string_lossy()).is_some() {
+            all.pop();
+        }
+        let home = std::env::home_dir().is_some_and(|h| h.starts_with(&all));
+        (!home && all.components().count() > 3).then_some(all)
+    }
+
     /// Nothing chosen yet: what this page is for.
     fn tools_start(&mut self, ui: &mut Ui) {
-        let k = colors(ui);
-        ui.painter().rect_filled(ui.max_rect(), 0.0, k.bg);
-        ScrollArea::vertical().show(ui, |ui| {
-            ui.add_space(18.0);
-            let w = (ui.available_width() - 30.0).min(640.0);
-            ui.vertical_centered(|ui| {
-                ui.set_max_width(w);
-                ui.label(RichText::new("Tidy up a folder of videos you have already").font(bold(17.0)));
-                note(ui, "Choose a show, a film, or your whole library. It is only looked at first: you see every change before it is made.");
-                ui.add_space(10.0);
-                let cards = [
-                    ("Fewer files", "Pack posters, subtitles and .nfo files into one .wittyinfo file for each video, or take them out again for another media server."),
-                    ("What is missing or broken", "Videos without a poster, subtitles or info, .wittyinfo files whose video is gone, and files that can't be read."),
-                    ("What's missing from a show", "Compares your shows with the episode lists online: episodes, specials and whole seasons you don't have."),
-                    ("Specials, extras and trailers", "Say what each one is and which episode or season it belongs to. Give specials their right number, and sort them into folders every media server knows."),
-                    ("Subtitles for specials and extras", "The best place to find those: this page knows the special's number and what it belongs to."),
-                ];
-                for (head, more) in cards {
-                    Frame::new().fill(k.tile).corner_radius(7).inner_margin(10).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                            ui.label(RichText::new(head).font(bold(13.0)));
-                            note(ui, more);
-                        });
-                    });
-                    ui.add_space(2.0);
-                }
-                ui.add_space(8.0);
-                if primary(ui, "Choose a folder…", !self.is_busy(Lane::Tools)).clicked()
-                    && let Some(d) = rfd::FileDialog::new().pick_folder()
-                {
-                    self.tools_open(d);
+        ui.painter().rect_filled(ui.max_rect(), 0.0, colors(ui).bg);
+        let free = !self.is_busy(Lane::Tools);
+        calm::page(ui, "tools-start", |ui| {
+            calm::heading(ui, "Tidy up the library you have", "Choose a show, a film or everything. It is only looked at first: you see every change before it is made.");
+            let ways = [
+                (Icon::File, "Fewer files in your folders", "Pack posters, subtitles and info into one file for each video", View::Files, Some(Way::Pack), Which::All),
+                (Icon::Out, "Files for Plex, Jellyfin and others", "Take posters, subtitles and info out again, as files beside each video", View::Files, Some(Way::Unpack), Which::All),
+                (Icon::Need, "Missing episodes", "See which episodes, specials and seasons you don't have", View::Missing, None, Which::All),
+                (Icon::Warn, "Videos that lack something", "Find those without a poster, subtitles or info, and files that are damaged", View::Files, None, Which::Lacks),
+                (Icon::Film, "Trailers and bonus videos", "Say what each one is, give specials their number, and sort them into folders", View::Extras, None, Which::All),
+                (Icon::Text, "Subtitles for bonus videos", "Specials are searched by their number, so more is found", View::Extras, None, Which::All),
+            ];
+            let mut to = None;
+            calm::sheet(ui, |ui| {
+                for (n, (i, head, more, view, way, which)) in ways.into_iter().enumerate() {
+                    if n > 0 {
+                        calm::between(ui);
+                    }
+                    if ui.add_enabled_ui(free, |ui| calm::way(ui, i, head, more)).inner.clicked() {
+                        to = Some((view, way, which));
+                    }
                 }
             });
+            ui.add_space(18.0);
+            if calm::big(ui, "Choose a folder").clicked() && free {
+                self.tools_ask();
+            }
+            if let Some((view, way, which)) = to {
+                (self.tools.view, self.tools.which) = (view, which);
+                self.tools.way = way.unwrap_or(self.tools.way);
+                self.tools_ask();
+            }
         });
     }
 
@@ -530,7 +572,7 @@ impl App {
             (Which::Loose, "With loose files", "Files in the folder that aren't inside the .wittyinfo yet"),
             (Which::Inside, "Only inside", "Inside the .wittyinfo, and not in the folder"),
             (Which::Changed, "Changed", "In both places, and not the same"),
-            (Which::Lacks, "Missing something", "Without info, a picture or subtitles"),
+            (Which::Lacks, "Incomplete", "Without info, a picture or subtitles"),
             (Which::Alone, "No video", "A .wittyinfo file whose video was renamed or deleted"),
             (Which::Broken, "Can't be read", "Damaged, or not a .wittyinfo file at all"),
         ];
@@ -564,14 +606,13 @@ impl App {
         }
         t.owners = Some(owners);
         if lines.is_empty() {
-            ui.add_space(30.0);
-            ui.vertical_centered(|ui| note(ui, "There are no videos with files like these in this folder."));
-            return;
+            let (head, more) = if t.which == Which::All { ("No videos here", "There is no video in this folder. Choose another one above.") } else { ("None of these", "No video in this folder is like that.") };
+            return calm::page(ui, "tools-none", |ui| calm::heading(ui, head, more));
         }
         ui.spacing_mut().item_spacing.y = 0.0;
-        ScrollArea::vertical().id_salt("things").auto_shrink([false, false]).show_rows(ui, 24.0, lines.len(), |ui, range| {
+        ScrollArea::vertical().id_salt("things").auto_shrink([false, false]).show_rows(ui, 30.0, lines.len(), |ui, range| {
             for (i, n) in lines[range].iter().copied() {
-                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
                 let mut ui = ui.new_child(egui::UiBuilder::new().id_salt((i, n)).max_rect(r.shrink2(vec2(10.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
                 match n {
                     None => {
@@ -706,33 +747,30 @@ impl App {
         let k = colors(ui);
         let free = !self.held_up() && !self.is_busy(Lane::Tools);
         let (pack, out, ask) = self.tools.sums();
-        ui.horizontal(|ui| {
-            for (w, name, _) in WAYS {
-                if wmr_ui::widgets::choice(ui, self.tools.way == w, name).clicked() {
-                    self.tools.way = w;
-                }
-            }
+        ui.horizontal_wrapped(|ui| {
+            segmented(ui, &mut self.tools.way, &WAYS);
             if self.tools.way == Way::Pack {
-                ui.separator();
+                ui.add_space(8.0);
                 let mut away = !self.tools.keep;
-                if wmr_ui::widgets::check(ui, &mut away, "Then take the loose files out of the folder").on_hover_text("They are set aside, not deleted: Undo or the History page brings them back").changed() {
+                if wmr_ui::widgets::check(ui, &mut away, "Then move the leftover files away").on_hover_text("Into this app's own folder. Undo or the History page brings them back").changed() {
                     self.tools.keep = !away;
                 }
             }
         });
-        note(ui, WAYS.iter().find(|w| w.0 == self.tools.way).map_or("", |w| w.2));
+        let (n, about) = (pack + out, WAYS.iter().find(|w| w.0 == self.tools.way).map_or("", |w| w.2));
+        ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.set_min_height(28.0);
+            ui.set_min_height(44.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let text = match self.tools.way {
-                    _ if pack + out == 0 => "Nothing to do".into(),
-                    Way::Pack => format!("Pack {}", items(pack)),
-                    Way::Unpack => format!("Unpack {}", items(out)),
-                    Way::Both => format!("Update {}", items(pack + out)),
-                };
-                let can = free && pack + out > 0;
-                if primary(ui, &text, can).clicked() || (go && can) {
-                    self.tools_run();
+                if n > 0 {
+                    let text = match self.tools.way {
+                        Way::Pack => format!("Pack {}", items(pack)),
+                        Way::Unpack => format!("Take out {}", items(out)),
+                        Way::Both => format!("Update {}", items(n)),
+                    };
+                    if primary(ui, &text, free).clicked() || (go && free) {
+                        self.tools_run();
+                    }
                 }
                 if ask > 0 {
                     let mut all = None;
@@ -751,17 +789,17 @@ impl App {
                         }
                     }
                 }
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.label(RichText::new("What will happen").font(bold(12.0)).color(k.accent_text));
-                    let mut s = Vec::new();
-                    if pack > 0 {
-                        s.push(format!("{} go into .wittyinfo files", items(pack)));
-                    }
-                    if out > 0 {
-                        s.push(format!("{} come out as files", items(out)));
-                    }
-                    let s = if s.is_empty() { "Nothing: everything is as chosen already.".into() } else { format!("{}. Your videos aren't changed.", crate::guide::several(&s)) };
-                    cut(ui, RichText::new(s).size(12.0));
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    let (s, c) = match self.tools.way {
+                        _ if n == 0 && ask > 0 => (format!("{} changed in both places. Choose which one is right.", items(ask)), k.warn),
+                        _ if n == 0 => ("All tidy. Nothing left to do.".into(), k.good),
+                        Way::Pack => (format!("{} will go into .wittyinfo files", items(pack)), k.text),
+                        Way::Unpack => (format!("{} will come out as files", items(out)), k.text),
+                        Way::Both => (format!("{} will be brought up to date", items(n)), k.text),
+                    };
+                    cut(ui, RichText::new(s).font(bold(15.0)).color(c));
+                    cut(ui, RichText::new(about).size(13.0).color(k.dim)).on_hover_text(format!("{about} Your videos aren't changed."));
                 });
             });
         });
@@ -793,9 +831,8 @@ impl App {
         let bar = |x, y| Frame::new().fill(k.tile).inner_margin(Margin::symmetric(x, y));
         let n = self.tools.sets.as_ref().map_or(0, Vec::len);
         if n == 0 {
-            ui.add_space(30.0);
-            ui.vertical_centered(|ui| note(ui, "There is no show or film in this folder."));
-            return;
+            ui.painter().rect_filled(ui.max_rect(), 0.0, k.bg);
+            return calm::page(ui, "tools-none", |ui| calm::heading(ui, "No show or film here", "Choose the folder of a show or a film, or one with several in it."));
         }
         let small = ui.available_width() < 980.0;
         if n > 1 {
@@ -910,7 +947,7 @@ impl App {
         if let Some((n, l)) = twice.first() {
             ui.colored_label(k.warn, format!("{} specials have the number {}. Give all but one another number.", l.len(), s00(*n)));
         } else if differ > 0 {
-            note(ui, &format!("Services give {} different numbers. Use the one your media server gets its info from, or its title will be wrong there.", items(differ)));
+            note(ui, &format!("Websites number {} differently. Choose the one your media server takes its info from under “Use the numbers of…”.", items(differ)));
         }
     }
 
@@ -921,9 +958,8 @@ impl App {
         let bar = |x, y| Frame::new().fill(k.tile).inner_margin(Margin::symmetric(x, y));
         let shows: Vec<usize> = self.tools.sets.iter().flatten().enumerate().filter(|(_, s)| s.show).map(|(i, _)| i).collect();
         if shows.is_empty() {
-            ui.add_space(30.0);
-            ui.vertical_centered(|ui| note(ui, "There is no show in this folder. Choose the folder of a show, or one with shows in it."));
-            return;
+            ui.painter().rect_filled(ui.max_rect(), 0.0, k.bg);
+            return calm::page(ui, "tools-none", |ui| calm::heading(ui, "No show here", "Choose the folder of a show, or one with shows in it."));
         }
         if !shows.contains(&self.tools.at) {
             self.tools.at = shows[0];
@@ -940,7 +976,7 @@ impl App {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let all = if shows.len() == 1 { "Check this show".to_owned() } else { format!("Check all {} shows", shows.len()) };
                     if sum > 0 {
-                        if primary(ui, "Save what's missing", free).on_hover_text("Into each show's show.wittyinfo file, with today's date. For WittyMediaServer").clicked() || (go && free) {
+                        if primary(ui, "Save this list", free).on_hover_text("Into each show's show.wittyinfo file, with today's date, so that WittyMediaServer can show what is missing").clicked() || (go && free) {
                             self.gaps_keep();
                         }
                         if ui.add_enabled(free, egui::Button::new("Check again").min_size(vec2(0.0, 26.0))).clicked() {
@@ -954,12 +990,12 @@ impl App {
                     }
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         wmr_ui::widgets::check(ui, &mut self.tools.no_specials, "Leave out specials");
-                        note(ui, "Your folders are compared with the episode lists online. Nothing is downloaded.");
+                        
                     });
                 });
             });
         }).mark("do");
-        CentralPanel::no_frame().frame(Frame::new().fill(k.bg).inner_margin(Margin::symmetric(12, 8))).show(ui, |ui| self.gaps_of(ui)).mark("lib-gaps");
+        CentralPanel::no_frame().frame(Frame::new().fill(k.bg).inner_margin(Margin::symmetric(24, 16))).show(ui, |ui| self.gaps_of(ui, free)).mark("lib-gaps");
     }
 
     fn gaps_ask(&mut self, which: &[usize]) {
@@ -985,17 +1021,18 @@ impl App {
         self.work.gaps_keep(jobs);
     }
 
-    fn gaps_of(&mut self, ui: &mut Ui) {
+    fn gaps_of(&mut self, ui: &mut Ui, free: bool) {
         let k = colors(ui);
         let t = &mut self.tools;
-        let Some(s) = t.sets.as_ref().and_then(|l| l.get(t.at)) else { return };
-        ui.label(RichText::new(&s.title).font(bold(16.0)));
+        let Some(s) = t.sets.as_ref().and_then(|l| l.get(t.at)).cloned() else { return };
         let c = match t.checked.get_mut(&s.dir) {
             None => {
-                note(ui, "Not checked yet.");
+                let ask = if self.is_busy(Lane::Tools) { "Being looked up now." } else { "Compares your folder with the episode lists online. Nothing is downloaded." };
+                calm::heading(ui, &s.title, ask);
                 return;
             }
             Some(Err(e)) => {
+                calm::heading(ui, &s.title, "");
                 callout(ui, k.warn, |ui| {
                     ui.label("This show couldn't be checked.");
                     note(ui, e);
@@ -1004,72 +1041,120 @@ impl App {
             }
             Some(Ok(c)) => c,
         };
-        if c.lists.len() > 1 {
-            ui.horizontal(|ui| {
-                ui.label("By the list of");
-                let name = |i: usize| wmr_core::titles::service_name(c.lists[i].0);
-                let mut by = c.by;
+        let n = c.count(t.no_specials);
+        let (text, col) = match n {
+            0 => ("Nothing is missing.".to_owned(), k.good),
+            1 => ("1 episode is missing.".into(), k.text),
+            n => (format!("{n} episodes are missing."), k.text),
+        };
+        cut(ui, RichText::new(&s.title).size(15.0).color(k.dim));
+        ui.label(RichText::new(text).font(bold(if calm::short(ui) { 22.0 } else { 26.0 })).color(col));
+        ui.add_space(4.0);
+        let name = |i: usize| wmr_core::titles::service_name(c.lists[i].0);
+        let mut by = c.by;
+        ui.horizontal_wrapped(|ui| {
+            if c.lists.len() > 1 {
+                ui.label("Checked against the episode list of");
                 let r = ComboBox::from_id_salt("gaps-by").selected_text(name(by)).show_ui(ui, |ui| {
                     for i in 0..c.lists.len() {
                         ui.selectable_value(&mut by, i, name(i));
                     }
                 });
                 named(&r.response, "Whose episode list");
-                if by != c.by {
-                    (c.by, c.saved) = (by, false);
-                }
-                note(ui, "Services count some shows differently. Use the one your files are numbered by.");
-            });
-        } else if let Some((key, _)) = c.lists.first() {
-            note(ui, &format!("By the list of {}.", wmr_core::titles::service_name(key)));
-        }
-        let n = c.count(t.no_specials);
-        let (text, col) = match n {
-            0 => ("Nothing is missing.".to_owned(), k.good),
-            1 => ("1 episode is missing.".into(), k.warn),
-            n => (format!("{n} episodes are missing."), k.warn),
-        };
-        ui.add_space(4.0);
-        ui.label(RichText::new(text).font(bold(13.5)).color(col));
-        let Some((_, all)) = c.lists.get(c.by) else { return };
-        ScrollArea::vertical().id_salt("gaps").auto_shrink([false, false]).show(ui, |ui| {
-            for x in all.iter().filter(|x| x.season > 0 || !t.no_specials) {
-                ui.add_space(6.0);
-                Frame::new().fill(k.tile).corner_radius(7).inner_margin(Margin::symmetric(10, 7)).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        let name = if x.season == 0 { "Specials".to_owned() } else { format!("Season {}", x.season) };
-                        ui.label(RichText::new(name).font(bold(13.0)));
-                        let (says, c) = match x {
-                            _ if x.listed == 0 => ("not aired yet".to_owned(), k.dim),
-                            _ if x.missing.is_empty() => (format!("all {} there", x.listed), k.good),
-                            _ if x.whole() && x.season > 0 => (format!("the whole season is missing: {}", episodes(x.listed)), k.warn),
-                            _ => (format!("{} of {} there", x.have, x.listed), k.warn),
-                        };
-                        ui.colored_label(c, says);
-                    });
-                    for e in &x.missing {
-                        cut(ui, RichText::new(format!("E{:02}   {}   {}", e.number, e.title, e.aired)).size(12.0));
-                    }
-                    if !x.coming.is_empty() {
-                        let days: Vec<&str> = x.coming.iter().map(|e| e.aired.as_str()).filter(|d| !d.is_empty()).collect();
-                        let next = days.iter().min().map_or_else(String::new, |d| format!(", the next on {d}"));
-                        note(ui, &format!("{} still to come{next}. They don't count as missing.", episodes(x.coming.len())));
-                    }
-                });
+                r.response.on_hover_text("Websites count some shows differently. Use the one your files are numbered by");
+            } else if !c.lists.is_empty() {
+                ui.label(format!("Checked against {}'s episode list.", name(0)));
+            }
+            if n > 0 && ui.button("Copy list").on_hover_text("The missing episodes as text").clicked() {
+                let all: Vec<String> = c.lists[c.by].1.iter().filter(|x| x.season > 0 || !t.no_specials).flat_map(|x| x.missing.iter().map(|e| line_of(&s.title, x.season, e))).collect();
+                ui.ctx().copy_text(all.join("\n"));
             }
         });
+        if by != c.by {
+            (c.by, c.saved) = (by, false);
+        }
+        ui.add_space(6.0);
+        let (at, no_specials, long) = (t.at, t.no_specials, &mut t.long);
+        let Some((_, all)) = c.lists.get(c.by) else { return };
+        let mut turn = None;
+        ScrollArea::vertical().id_salt("gaps").auto_shrink([false, false]).show(ui, |ui| {
+            legend(ui, &k);
+            for x in all.iter().filter(|x| x.season > 0 || !no_specials) {
+                ui.add_space(18.0);
+                ui.horizontal(|ui| {
+                    let name = if x.season == 0 { "Specials".to_owned() } else { format!("Season {}", x.season) };
+                    ui.label(RichText::new(name).font(bold(16.0)));
+                    let (says, c) = match x {
+                        _ if x.listed == 0 => ("not aired yet".to_owned(), k.dim),
+                        _ if x.missing.is_empty() && x.unwanted.is_empty() => (format!("all {} there", x.listed), k.good),
+                        _ if x.missing.is_empty() => (format!("{} there, and you don't want the others", x.have), k.good),
+                        _ if x.whole() && x.season > 0 => ("the whole season is missing".into(), k.dim),
+                        _ => (format!("{} of {} there", x.have, x.listed), k.dim),
+                    };
+                    ui.colored_label(c, says);
+                });
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                    let mut all: Vec<(u32, Tile, Option<&wmr_core::lookup::Ep>)> = x.had.iter().map(|n| (*n, Tile::Had, None)).collect();
+                    all.extend(x.missing.iter().map(|e| (e.number, Tile::Missing, Some(e))));
+                    all.extend(x.unwanted.iter().map(|e| (e.number, Tile::Unwanted, Some(e))));
+                    all.extend(x.coming.iter().map(|e| (e.number, Tile::Coming, Some(e))));
+                    all.sort_by_key(|a| a.0);
+                    for (n, kind, e) in all {
+                        if tile(ui, n, x.season, kind, e, free, &k) {
+                            turn = Some((x.season, n));
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+                let most = if long.contains(&(at, x.season)) { usize::MAX } else { 6 };
+                for e in x.missing.iter().take(most) {
+                    ui.horizontal(|ui| {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let r = ui.add_enabled(free, egui::Button::new("I don't want this one"));
+                            named(&r, &format!("I don't want S{:02}E{:02}", x.season, e.number));
+                            if r.clicked() {
+                                turn = Some((x.season, e.number));
+                            }
+                            ui.label(RichText::new(&e.aired).size(13.0).color(k.dim));
+                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| cut(ui, format!("{}. {}", e.number, e.title)));
+                        });
+                    });
+                }
+                if x.missing.len() > most && ui.button(format!("Show {} more", x.missing.len() - most)).clicked() {
+                    long.insert((at, x.season));
+                }
+                if !x.coming.is_empty() {
+                    let next = x.coming.iter().map(|e| e.aired.as_str()).filter(|d| !d.is_empty()).min().map_or_else(String::new, |d| format!(", the next on {d}"));
+                    note(ui, &format!("{} still to come{next}. They don't count as missing.", episodes(x.coming.len())));
+                }
+            }
+        });
+        if let Some(at) = turn {
+            self.unwanted(&s, at);
+        }
+    }
+
+    /// Not wanted, or wanted after all. It is kept in the show's file at once.
+    fn unwanted(&mut self, s: &Set, at: (u32, u32)) {
+        let Some(Ok(c)) = self.tools.checked.get_mut(&s.dir) else { return };
+        let mut un: BTreeSet<(u32, u32)> = c.lists[c.by].1.iter().flat_map(|x| x.unwanted.iter().map(|e| (x.season, e.number))).collect();
+        if !un.remove(&at) {
+            un.insert(at);
+        }
+        c.lists.iter_mut().for_each(|l| gaps::sort_out(&mut l.1, &un));
+        c.saved = false;
+        self.start(Lane::Rename);
+        self.work.gaps_unwanted(s.clone(), un);
     }
 
     fn extras_list(&mut self, ui: &mut Ui) {
         let k = colors(ui);
         let shown = self.tools.shown();
         if shown.is_empty() {
-            ui.add_space(26.0);
-            ui.vertical_centered(|ui| {
-                ui.set_max_width(480.0);
-                ui.label(RichText::new("No specials, extras or trailers here").font(bold(13.5)));
-                note(ui, "Put them in a folder such as Trailers, Featurettes, Deleted Scenes or Season 00 in the folder of the show or film, then press “Scan for changes”.");
+            calm::page(ui, "extras-none", |ui| {
+                calm::heading(ui, "No trailers or extras here", "Put them in a folder such as Trailers, Featurettes, Deleted Scenes or Season 00 in the folder of the show or film, then press “Scan for changes”.");
             });
             return;
         }
@@ -1082,7 +1167,7 @@ impl App {
                     t.ticked = if all { shown.iter().copied().collect() } else { BTreeSet::new() };
                     t.rows.clear();
                 }
-                note(ui, "Select one or more to say what they are, where they belong, or to find subtitles.");
+                note(ui, "Select one or more to say what they are, or to find subtitles.");
             });
         });
         let Some(s) = t.sets.as_ref().and_then(|l| l.get(t.at)) else { return };
@@ -1235,7 +1320,7 @@ impl App {
         ui.add_space(8.0);
         ui.separator();
         ui.label(RichText::new("Subtitles").font(bold(13.5)));
-        note(ui, "This is the best place to find them for specials and extras: a special is searched by its number, not by its file name.");
+        note(ui, "Find subtitles for bonus episodes here. A special is searched by its number, not by its file name.");
         self.tool_rows(hand);
         let n = self.tools.rows.len();
         let numbered = self.tools.set().is_some_and(|s| hand.iter().all(|i| s.extras[*i].special.is_some()));
@@ -1290,7 +1375,7 @@ impl App {
             ui.set_min_height(30.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let can = free && dirty;
-                list = primary(ui, "Save the list", can).on_hover_text(format!("Writes what each one is and where it belongs into {file}. No video is moved")).clicked() || (go && can);
+                list = primary(ui, if dirty { "Save this list" } else { "Saved" }, can).on_hover_text(format!("Writes what each one is and where it belongs into {file}. No video is moved")).clicked() || (go && can);
                 let text = if moves == 0 { "Sort into folders".to_owned() } else { format!("Sort {} into folders", files(moves)) };
                 let r = ui.add_enabled(free && moves > 0, egui::Button::new(text).min_size(vec2(0.0, 26.0)));
                 let why = match &plan {
@@ -1303,14 +1388,17 @@ impl App {
                     for x in plan.iter().flatten().take(14) {
                         let rel = |p: &std::path::Path| p.strip_prefix(&s.dir).unwrap_or(p).to_string_lossy().into_owned();
                         ui.label(RichText::new(rel(&x.from)).size(12.0).color(k.dim));
-                        ui.label(RichText::new(format!("    → {}", rel(&x.to))).size(12.0));
+                        ui.label(RichText::new(format!("    goes to {}", rel(&x.to))).size(12.0));
                     }
                 });
                 sort = r.clicked();
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.label(RichText::new("What will be saved").font(bold(12.0)).color(k.accent_text));
-                    let text = if dirty { format!("The list goes into {file}, for WittyMediaServer. Sorting also moves the videos into folders that Plex, Jellyfin and Emby know.") } else { "The list is saved. Sort into folders if another media server should find them too.".into() };
-                    ui.add(egui::Label::new(RichText::new(text).size(12.0)).wrap());
+                    let (text, c) = match (dirty, moves) {
+                        (true, _) => (format!("Your choices go into {file}. No video is moved by that."), k.text),
+                        (_, 0) => ("All sorted and saved. Nothing left to do.".into(), k.good),
+                        _ => ("Saved. Using Plex or Jellyfin? Sort them into folders, so they show up there too.".into(), k.text),
+                    };
+                    ui.add(egui::Label::new(RichText::new(text).size(14.0).color(c)).wrap());
                 });
             });
         });
@@ -1333,6 +1421,83 @@ impl Checked {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Tile {
+    Had,
+    Missing,
+    Unwanted,
+    Coming,
+}
+
+fn line_of(show: &str, season: u32, e: &wmr_core::lookup::Ep) -> String {
+    let day = if e.aired.is_empty() { String::new() } else { format!(" ({})", e.aired) };
+    format!("{show} S{season:02}E{:02} {}{day}", e.number, e.title)
+}
+
+fn paint_tile(ui: &Ui, r: egui::Rect, text: &str, kind: Tile, k: &Colors) {
+    let p = ui.painter();
+    let line = |c| p.rect_stroke(r.shrink(0.75), 6.0, Stroke::new(1.5, c), egui::StrokeKind::Inside);
+    let c = match kind {
+        Tile::Had => {
+            p.rect_filled(r, 6.0, k.accent);
+            egui::Color32::WHITE
+        }
+        Tile::Missing => {
+            line(k.warn);
+            k.text
+        }
+        Tile::Unwanted | Tile::Coming => {
+            p.rect_filled(r, 6.0, k.raised);
+            k.faint
+        }
+    };
+    let g = p.layout_no_wrap(text.to_owned(), if kind == Tile::Had { bold(13.0) } else { font(13.0) }, c);
+    p.galley(r.center() - g.size() / 2.0, g, c);
+    if kind == Tile::Unwanted {
+        p.line_segment([r.left_bottom() + vec2(8.0, -8.0), r.right_top() + vec2(-8.0, 8.0)], Stroke::new(1.5, k.faint));
+    }
+}
+
+/// An episode's number: filled when it is there, hollow when it is missing. Gives whether it was turned to wanted or not.
+fn tile(ui: &mut Ui, n: u32, season: u32, kind: Tile, e: Option<&wmr_core::lookup::Ep>, free: bool, k: &Colors) -> bool {
+    let (r, resp) = ui.allocate_exact_size(vec2(38.0, 30.0), Sense::click());
+    let says = match kind {
+        Tile::Had => "there",
+        Tile::Missing => "missing",
+        Tile::Unwanted => "not wanted",
+        Tile::Coming => "not aired yet",
+    };
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Episode {n}: {says}")));
+    paint_tile(ui, r, &n.to_string(), kind, k);
+    if resp.hovered() || resp.has_focus() {
+        ui.painter().rect_stroke(r.expand(1.5), 7.0, Stroke::new(1.0, k.accent_text), egui::StrokeKind::Outside);
+    }
+    let mut turned = false;
+    let title = e.map_or_else(|| format!("S{season:02}E{n:02} is there"), |e| format!("{}. {}", e.number, e.title));
+    let resp = resp.on_hover_text(e.map_or_else(|| title.clone(), |e| if e.aired.is_empty() { format!("{title}: {says}") } else { format!("{title}, {}: {says}", e.aired) }));
+    if matches!(kind, Tile::Missing | Tile::Unwanted) {
+        egui::Popup::menu(&resp).show(|ui| {
+            ui.label(RichText::new(&title).font(bold(13.0)));
+            if ui.add_enabled(free, egui::Button::new(if kind == Tile::Missing { "I don't want this one" } else { "I want it after all" })).clicked() {
+                turned = true;
+                ui.close();
+            }
+        });
+    }
+    turned
+}
+
+fn legend(ui: &mut Ui, k: &Colors) {
+    ui.horizontal_wrapped(|ui| {
+        for (kind, name) in [(Tile::Had, "You have it"), (Tile::Missing, "Missing"), (Tile::Unwanted, "You don't want it"), (Tile::Coming, "Not aired yet")] {
+            let (r, _) = ui.allocate_exact_size(vec2(18.0, 16.0), Sense::hover());
+            paint_tile(ui, r, "", kind, k);
+            ui.label(RichText::new(name).size(13.0).color(k.dim));
+            ui.add_space(8.0);
+        }
+    });
+}
+
 fn episodes(n: usize) -> String {
     if n == 1 { "1 episode".into() } else { format!("{n} episodes") }
 }
@@ -1348,6 +1513,8 @@ pub fn check(s: &Set, st: &wmr_core::settings::Settings) -> Result<Vec<(&'static
     let have = gaps::have(&set);
     let today = jiff::Timestamp::now().strftime("%Y-%m-%d").to_string();
     let mut out: Vec<_> = lists.iter().map(|(key, o)| (*key, gaps::find(&set, &have, key, o, &today))).collect();
+    let un = gaps::unwanted(&set.witty);
+    out.iter_mut().for_each(|l| gaps::sort_out(&mut l.1, &un));
     // The list that knows most of what is there is likely the one the files are numbered by.
     out.sort_by_key(|(_, l)| std::cmp::Reverse(l.iter().map(|s| s.have).sum::<usize>()));
     Ok(out)

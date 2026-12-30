@@ -69,14 +69,16 @@ fn converts_by_itself() {
     }
     let was = std::fs::read(vault.join("Nosferatu (1922).avi")).unwrap();
     let mut h = page(d.path(), false, false);
-    h.get_by_label("Choose a flow");
+    shot(&mut h, "auto-first");
+    go(&mut h, Place::Queue);
+    h.get_by_label("See the recipes");
     shot(&mut h, "auto-begin");
     app(&mut h).auto.office().unwrap().set_running(Running::No).unwrap();
-    h.get_by_label("Choose a flow").click();
+    h.get_by_label("See the recipes").click();
     h.step();
     read(&mut h);
     shot(&mut h, "auto-flows-begin");
-    h.get_by_label("Old formats to HEVC").click();
+    h.get_by_label("Edit Fix old formats").click();
     h.step();
     read(&mut h);
     assert!(!app(&mut h).auto.seen.flows[0].on, "off until a person turns it on");
@@ -154,7 +156,7 @@ fn pages_of_automatic() {
             (_, true) => "light",
             _ => "dark",
         };
-        for (p, name) in [(Place::Queue, "queue"), (Place::Flows, "flows"), (Place::Folders, "folders"), (Place::Health, "health"), (Place::Figures, "figures"), (Place::Nodes, "nodes")] {
+        for (p, name) in [(Place::Recipes, "recipes"), (Place::Queue, "queue"), (Place::Flows, "flows"), (Place::Folders, "folders"), (Place::Health, "health"), (Place::Figures, "figures"), (Place::Options, "options")] {
             go(&mut h, p);
             let a = app(&mut h);
             let first = match p {
@@ -199,7 +201,7 @@ fn an_original_comes_back() {
     read(&mut h);
     h.step();
     shot(&mut h, "auto-held");
-    h.get_by_label("Put the original back").click();
+    h.get_by_label("Put the old one back").click();
     h.step();
     until(&mut h, "back", |_| film.exists());
     assert_eq!(std::fs::read(&film).unwrap(), was);
@@ -221,7 +223,7 @@ fn asks_about_options() {
     read(&mut h);
     assert!(!app(&mut h).auto.seen.flows[0].on);
     shot(&mut h, "auto-options");
-    h.get_by_label("I know these options and agree").click();
+    h.get_by_label("I know these options, use them").click();
     h.step();
     read(&mut h);
     press(&mut h, Key::Space);

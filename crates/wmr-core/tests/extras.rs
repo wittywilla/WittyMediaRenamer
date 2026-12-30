@@ -159,6 +159,15 @@ fn what_is_missing_is_found_and_kept() {
     // The list of extras is written beside it, not over it.
     list_again(&s);
     assert!(gaps::kept(&s.witty).is_some());
+    // One that isn't wanted doesn't count, and that is remembered.
+    gaps::keep_unwanted(&s, &[(2, 1)].into()).unwrap();
+    let mut all = all;
+    gaps::sort_out(&mut all, &gaps::unwanted(&s.witty));
+    assert_eq!((all[1].missing.len(), all[1].unwanted.len(), all[0].had.as_slice()), (1, 1, &[1, 2, 4][..]));
+    gaps::keep(&s, "tvdb", &all).unwrap();
+    assert_eq!(gaps::kept(&s.witty).unwrap().2, 3);
+    let p = witty_format::Package::load(&std::fs::read(d.join("show.wittyinfo")).unwrap()).unwrap();
+    assert!(p.doc.report.problems.is_empty(), "{:?}", p.doc.report.problems);
 }
 
 fn list_again(s: &extras::Set) {

@@ -9,7 +9,9 @@ use wmr_flow::{Do, Flow, When};
 use wmr_ui::theme::{Icon, bold, colors};
 use wmr_ui::widgets::{callout, edit, icon_button, icon_text, named, note, section, segmented};
 
-use crate::auto::{Auto, Cell, button, cell, keep_row};
+use crate::auto::{Auto, Cell, Place, button, cell, checks_only, keep_row};
+use crate::bars::files;
+use crate::calm;
 
 fn list(l: &[String]) -> String {
     l.join(", ")
@@ -271,7 +273,255 @@ fn part(ui: &mut Ui, n: usize, gone: &mut Option<usize>, what: &str, add: impl F
     });
 }
 
+/// What a recipe does, in the middle of a sentence about videos.
+fn does_it(f: &Flow) -> String {
+    match f.id.as_str() {
+        "ready-smaller" => "huge ones are made smaller".into(),
+        "ready-old" => "old formats are made new".into(),
+        "ready-container" => "recordings become MKV".into(),
+        "ready-languages" => "languages you don't need are left out".into(),
+        "ready-stereo" => "clear sound for small speakers is added".into(),
+        "ready-everywhere" => "a copy that plays everywhere is made".into(),
+        _ if checks_only(f) => "they are checked for damage".into(),
+        _ => format!("“{}” is applied", f.name),
+    }
+}
+
+fn joined(v: &[String]) -> String {
+    match v {
+        [] => String::new(),
+        [a] => a.clone(),
+        [a @ .., b] => format!("{} and {b}", a.join(", ")),
+    }
+}
+
+/// What a card was asked: to switch, to change, or to show more.
+enum Hit {
+    Switch,
+    Edit,
+}
+
 impl Auto {
+    /// The one of the person's own that a ready-made one became.
+    fn mine(&self, r: &Flow) -> Option<&Flow> {
+        self.seen.flows.iter().find(|f| f.id == r.id || (f.when == r.when && f.act == r.act))
+    }
+
+    /// Everything that will happen, in plain sentences.
+    pub fn plan(&self) -> String {
+        let on: Vec<&Flow> = self.seen.flows.iter().filter(|f| f.on).collect();
+        if on.is_empty() && !self.seen.names_on {
+            return "Turn on what you want done with new videos. From then on it happens without you.".into();
+        }
+        let dirs: Vec<_> = self.seen.folders.iter().filter(|f| f.on).collect();
+        if dirs.is_empty() {
+            return "Choose the folder where your new videos arrive. Nothing happens before that.".into();
+        }
+        let places = match &dirs[..] {
+            [a] => format!("“{}”", wmr_flow::facts::name_of(&a.path)),
+            many => format!("{} folders", many.len()),
+        };
+        let mut s = String::new();
+        if self.seen.names_on {
+            s += &format!("New files in {places} get proper names. ");
+        }
+        if !on.is_empty() {
+            s += &format!("Every video in {places}, also those there now: {}. ", joined(&on.iter().map(|f| does_it(f)).collect::<Vec<_>>()));
+        }
+        if on.iter().any(|f| f.makes_file()) {
+            use wmr_flow::Output::{Beside, Into, Replace};
+            let first = &dirs[0].output;
+            s += match first {
+                _ if dirs.iter().any(|d| d.output != *first) => "Where the new ones go is set for each folder.",
+                Beside => "The new one goes beside the old one, which stays.",
+                Into { .. } => "The new ones go to another folder. The old ones stay.",
+                Replace { .. } => "The new one takes the old one's place, and the old one is kept for some days.",
+            };
+        }
+        s.trim().to_owned()
+    }
+
+    pub fn recipes(&mut self, ui: &mut Ui) {
+        let (_, state, _) = self.state();
+        let plan = self.plan();
+        let off = !self.recipe_on() && !self.seen.names_on;
+        calm::page(ui, "auto-recipes", |ui| {
+            calm::heading(ui, if off { "Let it work by itself" } else { &state }, &plan);
+            if !off || self.paused() {
+                ui.horizontal(|ui| self.levers(ui, true));
+                ui.add_space(20.0);
+            }
+            let ready = flow::ready();
+            let (first, rest) = ready.split_at(2);
+            calm::sheet(ui, |ui| {
+                self.names_card(ui);
+                for f in first {
+                    calm::between(ui);
+                    self.ready_card(ui, f);
+                }
+                // A person's own, and the rarer ready-made ones that are in use.
+                let shown: Vec<Flow> = self.seen.flows.iter().filter(|f| !first.iter().any(|r| self.mine(r).is_some_and(|m| m.id == f.id))).filter(|f| f.on || !ready.iter().any(|r| r.id == f.id)).cloned().collect();
+                for f in &shown {
+                    calm::between(ui);
+                    self.own_card(ui, f);
+                }
+                if self.more {
+                    for f in rest.iter().filter(|r| !self.mine(r).is_some_and(|m| shown.iter().any(|s| s.id == m.id))).collect::<Vec<_>>() {
+                        calm::between(ui);
+                        self.ready_card(ui, f);
+                    }
+                }
+            });
+            ui.add_space(12.0);
+            ui.horizontal_wrapped(|ui| {
+                if button(ui, true, if self.more { "Fewer recipes" } else { "More recipes" }).clicked() {
+                    self.more = !self.more;
+                }
+                if button(ui, true, "Advanced").on_hover_text("Make your own recipes, change their order, import and export them").clicked() {
+                    self.go(Place::Flows);
+                }
+            });
+            if !self.seen.folders.is_empty() {
+                ui.add_space(26.0);
+                self.where_to(ui);
+            }
+        });
+    }
+
+    fn where_to(&mut self, ui: &mut Ui) {
+        ui.label(RichText::new("Folders it looks after").font(bold(18.0)));
+        ui.add_space(8.0);
+        let mut to = None;
+        calm::sheet(ui, |ui| {
+            for (n, f) in self.seen.folders.iter().enumerate() {
+                if n > 0 {
+                    calm::between(ui);
+                }
+                let name = wmr_flow::facts::name_of(&f.path);
+                let about = format!("{}{}", if f.on { "" } else { "Off. " }, f.path.display());
+                if calm::way(ui, Icon::Dir, &name, &about).on_hover_text("Change what happens in this folder").clicked() {
+                    to = Some(f.id.clone());
+                }
+            }
+        });
+        if let Some(id) = to {
+            self.go(Place::Folders);
+            self.choose(id);
+        }
+        ui.add_space(12.0);
+        if button(ui, true, "Add another folder…").clicked() {
+            self.ask_watch();
+        }
+    }
+
+    /// A row: what it does, whether it is on, and the way to change it.
+    fn card(ui: &mut Ui, name: &str, about: &str, on: bool, more: impl FnOnce(&mut Ui)) -> Option<Hit> {
+        let k = colors(ui);
+        let mut hit = None;
+        ui.add_space(12.0);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 14.0;
+            if calm::switch(ui, on, name).on_hover_text(if on { "On" } else { "Off" }).clicked() {
+                hit = Some(Hit::Switch);
+            }
+            ui.vertical(|ui| {
+                ui.set_width(ui.available_width() - 74.0);
+                ui.label(RichText::new(name).font(bold(16.0)));
+                ui.add_space(2.0);
+                ui.add(egui::Label::new(RichText::new(about).size(13.5).color(k.dim)).wrap());
+                more(ui);
+            });
+        });
+        ui.add_space(12.0);
+        hit
+    }
+
+    fn with_edit(ui: &mut Ui, name: &str, about: &str, on: bool) -> Option<Hit> {
+        let top = ui.cursor().top();
+        let right = ui.max_rect().right();
+        let mut hit = Self::card(ui, name, about, on, |_| {});
+        let r = egui::Rect::from_min_size(egui::pos2(right - 58.0, top + 12.0), egui::vec2(58.0, 28.0));
+        // Drawn over the row, which has its height already.
+        let b = ui.new_child(egui::UiBuilder::new().id_salt(("edit", name)).max_rect(r)).add_sized(r.size(), egui::Button::new("Edit"));
+        named(&b, &format!("Edit {name}"));
+        if b.clicked() {
+            hit = Some(Hit::Edit);
+        }
+        hit
+    }
+
+    fn own_card(&mut self, ui: &mut Ui, f: &Flow) {
+        let about = if f.about.is_empty() {
+            let when = if f.when.is_empty() { "Every file".into() } else { f.when.iter().map(said).collect::<Vec<_>>().join(", ") };
+            format!("{when}: {}", f.act.iter().map(act).collect::<Vec<_>>().join(", "))
+        } else {
+            f.about.clone()
+        };
+        match Self::with_edit(ui, &f.name, &about, f.on) {
+            Some(Hit::Switch) => self.switch_flow(&f.id),
+            Some(Hit::Edit) => {
+                self.go(Place::Flows);
+                self.choose(&f.id);
+            }
+            None => {}
+        }
+    }
+
+    /// One that comes with the program. It joins the person's own once it is turned on or changed.
+    fn ready_card(&mut self, ui: &mut Ui, r: &Flow) {
+        if let Some(f) = self.mine(r).cloned() {
+            return self.own_card(ui, &f);
+        }
+        let Some(hit) = Self::with_edit(ui, &r.name, &r.about, false) else { return };
+        let mut all = self.seen.flows.clone();
+        // One that takes every file stays last, or nothing would come to those after it.
+        let at = if checks_only(r) { all.len() } else { all.iter().position(checks_only).unwrap_or(all.len()) };
+        all.insert(at, Flow { on: matches!(hit, Hit::Switch), ..r.clone() });
+        if self.keep_flows(all) && matches!(hit, Hit::Edit) {
+            self.go(Place::Flows);
+            self.choose(&r.id);
+        }
+    }
+
+    fn names_card(&mut self, ui: &mut Ui) {
+        let k = colors(ui);
+        let on = self.seen.names_on;
+        let (done, left) = (self.seen.named.len(), self.seen.left.len());
+        let mut show = self.show_named;
+        let mut over = false;
+        let hit = Self::card(ui, "Name new files", "New files get proper names when it is sure what they are. The others are left for you.", on, |ui| {
+            if done + left == 0 {
+                return;
+            }
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                if button(ui, true, &format!("{} named, {left} left for you", files(done))).on_hover_text("Show which").clicked() {
+                    show = !show;
+                }
+                if left > 0 && button(ui, true, "Name the others yourself").on_hover_text("Puts them in the list under Rename").clicked() {
+                    over = true;
+                }
+            });
+            if show {
+                ui.add_space(6.0);
+                for (p, _, why) in self.seen.left.iter().take(50) {
+                    let name = wmr_flow::facts::name_of(p);
+                    wmr_ui::widgets::cut(ui, RichText::new(format!("{name}: {why}")).color(k.warn)).on_hover_text(p.display().to_string());
+                }
+                for (p, _, _) in self.seen.named.iter().take(50) {
+                    wmr_ui::widgets::cut(ui, RichText::new(wmr_flow::facts::name_of(p)).color(k.dim)).on_hover_text(p.display().to_string());
+                }
+            }
+        });
+        self.show_named = show;
+        if over {
+            self.hand_over = self.seen.left.iter().map(|l| l.0.clone()).collect();
+        }
+        if hit.is_some() && self.change(|o| o.set_names(!on)).is_some() {
+            self.seen.names_on = !on;
+        }
+    }
+
     pub fn flow_tools(&mut self, ui: &mut Ui) {
         if icon_text(ui, Icon::File, "New recipe").clicked() {
             self.add_flow(Flow { on: false, when: vec![When::Kind { is: Kind::Video }], act: vec![things().remove(0)], ..Flow::new("New recipe") });
@@ -369,18 +619,18 @@ impl Auto {
 
     /// Nothing is there yet: the ready-made ones, to choose from.
     fn first_flows(&mut self, ui: &mut Ui) {
-        let k = colors(ui);
-        egui::Frame::new().inner_margin(12).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            ui.label(RichText::new("Begin with a ready-made recipe. It is added turned off, so you can change it first").font(bold(13.0)));
-            for f in flow::ready() {
-                ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new(&f.name).min_size(egui::vec2(210.0, 24.0))).clicked() {
-                        self.add_flow(Flow { id: flow::new_id(), ..f.clone() });
+        calm::page(ui, "auto-first", |ui| {
+            calm::heading(ui, "Your own recipes", "Begin with a ready-made one. It is added turned off, so you can change it first.");
+            calm::sheet(ui, |ui| {
+                for (n, f) in flow::ready().into_iter().enumerate() {
+                    if n > 0 {
+                        calm::between(ui);
                     }
-                    wmr_ui::widgets::cut(ui, RichText::new(&f.about).color(k.dim)).on_hover_text(&f.about);
-                });
-            }
+                    if calm::way(ui, Icon::File, &f.name, &f.about).clicked() {
+                        self.add_flow(f);
+                    }
+                }
+            });
         });
     }
 
@@ -414,13 +664,18 @@ impl Auto {
         for w in f.warnings() {
             callout(ui, k.warn, |ui| drop(note(ui, &w)));
         }
+        let mut thrown = false;
         if let Some((key, _)) = f.own_options()
             && !self.seen.agreed.contains(&key)
             && problems.is_empty()
-            && button(ui, true, "I know these options, use them").clicked()
-            && self.change(|o| o.agree(&f)).is_some()
         {
-            self.seen.agreed.insert(key);
+            // An id of its own: when it goes, no other button takes its place under the keyboard.
+            ui.push_id("agree", |ui| {
+                thrown = wmr_ui::widgets::primary(ui, "Remove it", true).clicked();
+                if button(ui, true, "I know these options, use them").clicked() && self.change(|o| o.agree(&f)).is_some() {
+                    self.seen.agreed.insert(key);
+                }
+            });
         }
         let changed = f != was;
         let (save, back) = keep_row(ui, changed, problems.is_empty());
@@ -428,7 +683,7 @@ impl Auto {
         let mut all = self.seen.flows.clone();
         let mut moved = false;
         let mut copy = None;
-        let mut gone = false;
+        let mut gone = thrown;
         ui.horizontal_wrapped(|ui| {
             if button(ui, at > 0, "Up").on_hover_text("Asked earlier").clicked() {
                 all.swap(at, at - 1);
@@ -441,9 +696,23 @@ impl Auto {
             if button(ui, true, "Copy").clicked() {
                 copy = Some(Flow { id: flow::new_id(), name: format!("{} (copy)", f.name), on: false, ..f.clone() });
             }
-            gone = button(ui, true, "Remove").on_hover_text("Files it converted stay as they are").clicked();
+            if button(ui, true, "Remove…").clicked() {
+                self.sure = Some(was.id.clone());
+            }
         });
+        if self.sure.as_deref() == Some(&*was.id) {
+            callout(ui, k.warn, |ui| {
+                ui.label(format!("Remove the recipe “{}”? Videos it made stay as they are.", was.name));
+                ui.horizontal(|ui| {
+                    if button(ui, true, "Keep it").clicked() {
+                        self.sure = None;
+                    }
+                    gone |= button(ui, true, "Remove the recipe").clicked();
+                });
+            });
+        }
         if gone {
+            self.sure = None;
             self.flows.remove(&was.id);
             all.remove(at);
             self.keep_flows(all);

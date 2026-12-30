@@ -20,7 +20,7 @@ use wmr_flow::{Do, Flow, Folder, Office, Output, Rules, Running, flow};
 use wmr_panes::network::size;
 use wmr_ui::theme::{Colors, Icon, bold, colors, font, icon};
 use wmr_ui::tour::Mark;
-use wmr_ui::widgets::{callout, icon_text, named, note, primary, progress, section, segmented};
+use wmr_ui::widgets::{callout, named, note, primary, progress, section, segmented};
 
 use crate::app::{App, Tab};
 use crate::bars::{files, thousands};
@@ -988,7 +988,7 @@ impl Auto {
         let (f, held) = (self.seen.figures.all.clone(), self.seen.figures.held);
         let n = files(f.converted as usize);
         let (big, mut more) = match f.saved() {
-            _ if f.converted == 0 => ("Nothing converted yet".into(), String::new()),
+            _ if f.converted == 0 => (format!("{} in the queue", files((self.seen.view.counts.waiting + self.seen.view.counts.running + self.seen.view.counts.failed) as usize)), "Nothing converted so far".into()),
             b if b > 0 => (format!("You got back {}", size(b as u64)), format!("{n} converted")),
             _ if f.copies > 0 => (format!("{n} converted"), format!("The old ones stay, so the new ones take {} more", size(f.copies))),
             _ => (format!("{n} converted"), String::new()),
@@ -1021,8 +1021,9 @@ impl Auto {
             return if self.want.only.is_some() { blank(ui, "Nothing here at the moment", "") } else { self.begin(ui) };
         }
         self.sum_line(ui);
-        let wide = ui.available_width() > 640.0;
-        let w = [if wide { 176.0 } else { 118.0 }, -1.4, if wide { -0.8 } else { 0.0 }, 76.0, if wide { 146.0 } else { 0.0 }, 70.0];
+        // What there is no room for is told at the side.
+        let (wide, some) = (ui.available_width() > 800.0, ui.available_width() > 520.0);
+        let w = [if some { 150.0 } else { 104.0 }, -1.4, if wide { -0.8 } else { 0.0 }, 80.0, if some { 146.0 } else { 0.0 }, if wide { 70.0 } else { 0.0 }];
         let ids = self.seen.queue.iter().map(|j| j.id.to_string()).collect();
         self.list(ui, &w, &["State", "File", "Recipe", "Size", "Expected", "Priority"], all, self.seen.from as usize, ids, |a, n, k| {
             let j = &a.seen.queue[n];
@@ -1210,8 +1211,21 @@ impl Auto {
         let (mut look, mut gone) = (false, false);
         ui.horizontal_wrapped(|ui| {
             look = button(ui, kept.on, "Look through it now").clicked();
-            gone = button(ui, true, "Stop watching").on_hover_text("Its files stay as they are. What waits from it leaves the queue").clicked();
+            if button(ui, true, "Stop watching…").clicked() {
+                self.sure = Some(kept.id.clone());
+            }
         });
+        if self.sure.as_deref() == Some(&*kept.id) {
+            callout(ui, k.warn, |ui| {
+                ui.label(format!("Stop watching “{}”? Its files stay as they are. Those of it that wait leave the queue.", name_of(&kept.path)));
+                ui.horizontal(|ui| {
+                    if button(ui, true, "Keep watching").clicked() {
+                        self.sure = None;
+                    }
+                    gone = button(ui, true, "Stop watching it").clicked();
+                });
+            });
+        }
         if look {
             self.engine(|e| {
                 e.start();
@@ -1225,6 +1239,7 @@ impl Auto {
             }
         }
         if gone {
+            self.sure = None;
             self.folders.remove(&kept.id);
             self.keep_folders(self.seen.folders.iter().filter(|x| x.id != kept.id).cloned().collect());
         } else if keep {
