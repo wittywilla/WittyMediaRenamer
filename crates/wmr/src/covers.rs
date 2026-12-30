@@ -2,66 +2,67 @@
 
 use std::path::PathBuf;
 
-use eframe::egui::{self, Align, Color32, Key, Layout, Modifiers as M, Rect, Role, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use eframe::egui::{self, Color32, Key, Modifiers as M, Rect, Role, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use wmr_core::model::Kind;
 use wmr_ui::theme::{Colors, Icon, bold, colors, font, icon};
 use wmr_ui::tour::Mark;
-use wmr_ui::widgets::{icon_button, named};
 
 use crate::app::{App, Filter, Tab};
 use crate::bars::{files, thousands};
 use crate::keys::written;
 
-const COVER: Vec2 = vec2(58.0, 87.0);
-const GAP: f32 = 8.0;
-
-/// Wide enough for so many covers side by side.
-pub fn wide(small: bool) -> f32 {
-    let n = if small { 2.0 } else { 4.0 };
-    n * (COVER.x + GAP) - GAP + 2.0 * MARGIN
-}
 pub const MARGIN: f32 = 16.0;
+const GAP: f32 = 12.0;
 
-/// A cover, or a blank sleeve with the title written on it.
+/// How many covers stand side by side, and how large each is.
+fn shelf(small: bool) -> (usize, Vec2) {
+    if small { (2, vec2(58.0, 87.0)) } else { (3, vec2(80.0, 120.0)) }
+}
+
+pub fn wide(small: bool) -> f32 {
+    let (n, c) = shelf(small);
+    n as f32 * (c.x + GAP) - GAP + 2.0 * MARGIN
+}
+
+/// A cover, or a plain sleeve with the title written on it.
 pub fn cover(app: &mut App, ui: &Ui, r: Rect, title: &str, url: &str) {
     if app.results.has(url) {
         return app.results.draw(ui, r, url);
     }
     let k = colors(ui);
-    let r = r.shrink(0.5);
     let p = ui.painter();
-    let edge = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
-    p.extend(egui::Shape::dashed_line(&edge, Stroke::new(1.0, k.edge), 3.0, 3.0));
+    p.rect_filled(r, 4.0, k.line);
+    // The fold at the back of a sleeve.
+    p.rect_filled(Rect::from_min_size(r.min, vec2(4.0, r.height())), egui::CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }, k.edge.gamma_multiply(0.6));
+    let room = r.width() - 16.0;
+    let longest = title.split_whitespace().map(|w| p.layout_no_wrap(w.to_owned(), bold(10.0), k.dim).size().x).fold(1.0, f32::max);
+    let size = 10.0 * room / longest;
     // On the smallest nothing could be read, and the title stands beside it.
-    if r.width() < 50.0 {
+    if r.width() < 56.0 || size < 6.0 {
         return;
     }
-    let room = r.width() - 10.0;
-    let up = title.to_uppercase();
-    let longest = up.split_whitespace().map(|w| p.layout_no_wrap(w.to_owned(), bold(10.0), k.dim).size().x).fold(1.0, f32::max);
-    let size = (10.0 * room / longest).clamp(9.0, if r.width() > 70.0 { 13.0 } else { 11.0 });
-    let mut j = egui::text::LayoutJob::simple(up, bold(size), k.dim, room);
-    j.wrap.max_rows = ((r.height() - 24.0) / (size * 1.25)).max(1.0) as usize;
-    p.galley(r.min + vec2(5.0, 6.0), p.layout_job(j), k.dim);
+    let size = size.clamp(9.0, if r.width() > 90.0 { 15.0 } else { 13.0 });
+    let mut j = egui::text::LayoutJob::simple(title.to_owned(), bold(size), k.text, room);
+    j.wrap.max_rows = ((r.height() - 26.0) / (size * 1.25)).max(1.0) as usize;
+    p.galley(r.min + vec2(11.0, 8.0), p.layout_job(j), k.text);
 }
 
 /// A line with a mark, a name and a number.
 fn state_row(ui: &mut Ui, i: Icon, name: &str, n: usize, on: bool, tint: Option<Color32>) -> bool {
     let k = colors(ui);
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(Role::RadioButton, true, on, format!("{name} {}", thousands(n))));
-    let back = r.expand2(vec2(6.0, 0.0));
     if on || resp.hovered() {
-        ui.painter().rect_filled(back, 4.0, if on { k.raised } else { k.hover });
+        ui.painter().rect_filled(r.expand2(vec2(8.0, 0.0)), 6.0, if on { k.raised } else { k.hover });
     }
-    let c = tint.unwrap_or(if on { k.text } else { k.dim });
     let y = r.center().y;
-    icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 7.0, y), vec2(13.0, 13.0)), i, c);
-    let g = ui.painter().layout_no_wrap(thousands(n), font(13.0), k.dim);
+    icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 8.0, y), vec2(15.0, 15.0)), i, tint.unwrap_or(k.dim));
+    let f = if on { bold(14.0) } else { font(14.0) };
+    let g = ui.painter().layout_no_wrap(thousands(n), f.clone(), if on { k.text } else { k.dim });
     let w = g.size().x;
     ui.painter().galley(pos2(r.right() - w, y - g.size().y / 2.0), g, k.dim);
-    let g = crate::table::text(ui, name, if on { bold(13.0) } else { font(13.0) }, tint.unwrap_or(k.text), r.width() - w - 28.0);
-    ui.painter().galley(pos2(r.left() + 22.0, y - g.size().y / 2.0), g, k.text);
+    let g = crate::table::text(ui, name, f, tint.unwrap_or(k.text), r.width() - w - 32.0);
+    ui.painter().galley(pos2(r.left() + 26.0, y - g.size().y / 2.0), g, k.text);
     resp.clicked()
 }
 
@@ -94,24 +95,29 @@ impl App {
                     self.dirty = true;
                 }
             }
-            ui.add_space(4.0);
         }
         self.only_pick(ui);
-        ui.add_space(8.0);
-        let foot = if small { 64.0 } else { 62.0 };
-        ScrollArea::vertical().id_salt("wall").auto_shrink([false, false]).max_height((ui.available_height() - foot).max(0.0)).show_viewport(ui, |ui, seen| {
-            let across = if small { 2 } else { 4 };
-            let high = COVER.y + GAP;
+        ui.add_space(12.0);
+        ui.spacing_mut().scroll.floating_allocated_width = 0.0;
+        // Room at the sides for the edge around a chosen one.
+        let all = ui.available_rect_before_wrap();
+        let shown = Rect::from_min_max(all.min - vec2(4.0, 0.0), all.max + vec2(MARGIN - 2.0, -52.0));
+        ui.allocate_rect(Rect::from_min_max(all.min, pos2(all.right(), shown.bottom())), Sense::hover());
+        let mut inner = ui.new_child(egui::UiBuilder::new().id_salt("wall").max_rect(shown));
+        ScrollArea::vertical().id_salt("wall").auto_shrink([false, false]).show_viewport(&mut inner, |ui, seen| {
+            let (across, size) = shelf(small);
+            let high = size.y + GAP;
             let n = self.groups.wall.len();
-            ui.set_height(n.div_ceil(across) as f32 * high + 4.0);
-            let o = ui.max_rect().min + vec2(0.0, 3.0);
+            ui.set_height(n.div_ceil(across) as f32 * high + 8.0);
+            let o = ui.max_rect().min + vec2(4.0, 4.0);
             let rows = (seen.top() / high) as usize..(seen.bottom() / high).ceil() as usize;
             for at in rows.start * across..(rows.end * across).min(n) {
-                let r = Rect::from_min_size(o + vec2((at % across) as f32 * (COVER.x + GAP), (at / across) as f32 * high), COVER);
+                let r = Rect::from_min_size(o + vec2((at % across) as f32 * (size.x + GAP), (at / across) as f32 * high), size);
                 self.wall_cover(ui, r, self.groups.wall[at], &k);
             }
-        }).mark("titles");
-        ui.add_space(6.0);
+        });
+        wmr_ui::tour::put(ui.ctx(), "titles", shown);
+        ui.add_space(8.0);
         self.add_row(ui, small);
     }
 
@@ -120,19 +126,21 @@ impl App {
         // A record's sleeve is square, and stands on the same shelf.
         let r = if t.square() { Rect::from_min_max(pos2(r.left(), r.bottom() - r.width()), r.max) } else { r };
         let resp = ui.interact(r, ui.scope_id().with(("wall", &t.key)), Sense::click());
-        let here = self.cursor.and_then(|c| self.at(c)).is_some_and(|c| self.view[t.from..t.to].contains(&c)) && !self.sel.is_empty();
+        let here = !self.sel.is_empty() && self.cursor.and_then(|c| self.at(c)).is_some_and(|c| self.view[t.from..t.to].contains(&c));
         let needs = t.needs();
         let said = format!("{} {}, {}{}", t.title, t.year, files(t.len()), if needs { ", needs you" } else { "" });
         resp.widget_info(|| egui::WidgetInfo::selected(Role::Button, true, here, &said));
         cover(self, ui, r, &t.title, &t.poster);
         let p = ui.painter();
-        let n = p.layout_no_wrap(thousands(t.len()), bold(12.0), k.text);
-        let b = Rect::from_min_max(r.max - n.size() - vec2(8.0, 1.0), r.max);
-        p.rect_filled(b, 0.0, k.bg);
-        p.galley(b.min + vec2(4.0, 0.5), n, k.text);
+        if t.len() > 1 {
+            let n = p.layout_no_wrap(thousands(t.len()), bold(12.0), k.text);
+            let b = Rect::from_min_max(r.max - n.size() - vec2(15.0, 9.0), r.max - vec2(5.0, 5.0));
+            p.rect_filled(b, 4.0, k.bg);
+            p.galley(b.center() - n.size() / 2.0, n, k.text);
+        }
         let edge = if here { Some(k.text) } else if needs { Some(k.warn) } else if resp.hovered() { Some(k.edge) } else { None };
         if let Some(c) = edge {
-            p.rect_stroke(r.expand(1.0), 2.0, Stroke::new(2.0, c), StrokeKind::Outside);
+            p.rect_stroke(r.expand(1.0), 5.0, Stroke::new(2.0, c), StrokeKind::Outside);
         }
         let resp = resp.on_hover_text(format!("{} {}\n{}", t.title, t.year, t.sub));
         if resp.clicked() {
@@ -158,63 +166,83 @@ impl App {
         let mut now: Vec<String> = self.kind_only.map(|k| k.label().to_owned()).into_iter().collect();
         now.extend(self.from_only.as_ref().map(name));
         let on = !now.is_empty();
-        let text = if on { format!("Only: {}", now.join(", ")) } else { "Every kind and folder".to_owned() };
+        let text = if on { now.join(", ") } else { "Every kind".to_owned() };
         let (kind, from) = (self.kind_only, self.from_only.clone());
-        ui.horizontal(|ui| {
-            ui.set_max_width(ui.available_width());
-            let r = ui.menu_button(crate::table::text(ui, &text, font(13.0), if on { k.text } else { k.dim }, ui.available_width() - if on { 46.0 } else { 20.0 }), |ui| {
-                ui.set_min_width(190.0);
-                ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                    if kinds {
-                        ui.label(RichText::new("Kind").font(bold(12.0)).color(k.dim));
-                        let all: Vec<(Kind, usize)> = self.facets.kinds.iter().map(|x| (*x.0, *x.1)).collect();
-                        for (x, n) in all {
-                            let on = self.kind_only == Some(x);
-                            if ui.selectable_label(on, format!("{}  {}", x.label(), thousands(n))).clicked() {
-                                self.kind_only = (!on).then_some(x);
-                            }
+        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, format!("Show only a kind or folder: {text}")));
+        if on || resp.hovered() {
+            ui.painter().rect_filled(r.expand2(vec2(8.0, 0.0)), 6.0, if on { k.raised } else { k.hover });
+        }
+        let at = |x: f32| Rect::from_center_size(pos2(x, r.center().y), vec2(13.0, 13.0));
+        icon(ui.painter(), at(r.left() + 8.0), Icon::Film, k.dim);
+        let g = crate::table::text(ui, &text, if on { bold(14.0) } else { font(14.0) }, k.text, r.width() - 52.0);
+        ui.painter().galley(pos2(r.left() + 26.0, r.center().y - g.size().y / 2.0), g, k.text);
+        icon(ui.painter(), at(r.right() - 6.0), Icon::Open, k.dim);
+        egui::Popup::menu(&resp).show(|ui| {
+            ui.set_min_width(200.0);
+            ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                if ui.selectable_label(!on, "Every kind and folder").clicked() {
+                    (self.kind_only, self.from_only) = (None, None);
+                }
+                if kinds {
+                    ui.separator();
+                    let all: Vec<(Kind, usize)> = self.facets.kinds.iter().map(|x| (*x.0, *x.1)).collect();
+                    for (x, n) in all {
+                        let on = self.kind_only == Some(x);
+                        if ui.selectable_label(on, format!("{}  {}", x.label(), thousands(n))).clicked() {
+                            self.kind_only = (!on).then_some(x);
                         }
                     }
-                    if places {
-                        ui.add_space(4.0);
-                        ui.label(RichText::new("From the folder").font(bold(12.0)).color(k.dim));
-                        for (p, n) in self.facets.places.clone() {
-                            let on = self.from_only.as_ref() == Some(&p);
-                            if ui.selectable_label(on, format!("{}  {}", name(&p), thousands(n))).on_hover_text(p.display().to_string()).clicked() {
-                                self.from_only = (!on).then_some(p);
-                            }
+                }
+                if places {
+                    ui.separator();
+                    for (p, n) in self.facets.places.clone() {
+                        let on = self.from_only.as_ref() == Some(&p);
+                        if ui.selectable_label(on, format!("From “{}”  {}", name(&p), thousands(n))).on_hover_text(p.display().to_string()).clicked() {
+                            self.from_only = (!on).then_some(p);
                         }
                     }
-                });
+                }
             });
-            named(&r.response, &format!("Show only a kind or folder: {text}"));
-            if on && icon_button(ui, Icon::Cross, "Show every kind and folder").clicked() {
-                (self.kind_only, self.from_only) = (None, None);
-            }
         });
         self.dirty |= kind != self.kind_only || from != self.from_only;
     }
 
-    /// Everything that brings files in.
-    pub fn add_row(&mut self, ui: &mut Ui, small: bool) {
+    /// Everything that brings files in, behind one button.
+    fn add_row(&mut self, ui: &mut Ui, small: bool) {
         let ctx = ui.ctx().clone();
-        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-        let add = |a: &mut App, ui: &mut Ui| {
-            a.adders(ui, small);
-            if icon_button(ui, Icon::Net, "Network").on_hover_text("Files on a server: SMB, NFS, SFTP, FTP or WebDAV").clicked() {
-                a.network.open = true;
-            }
-        };
-        ui.horizontal(|ui| add(self, ui)).mark("tools");
+        let k = colors(ui);
         ui.horizontal(|ui| {
-            self.hint_pick(ui);
-            if !small {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if crate::groups::link(ui, "All keys", false).on_hover_text(written(&ctx, M::NONE, Key::F1)).clicked() {
-                        self.show_keys = true;
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let w = ui.available_width() - if small { 0.0 } else { 82.0 };
+            let b = egui::Button::new(RichText::new(if small { "Add" } else { "Add more files" }).size(14.0)).fill(k.raised).stroke(Stroke::NONE).corner_radius(8).min_size(vec2(w, 38.0));
+            let r = ui.add(b);
+            egui::Popup::menu(&r).show(|ui| {
+                ui.set_min_width(210.0);
+                let key = |m, k| written(&ctx, m, k);
+                if ui.add(egui::Button::new("Add files").shortcut_text(key(M::COMMAND, Key::O))).clicked() {
+                    self.ask_files();
+                }
+                if ui.add(egui::Button::new("Add folder").shortcut_text(key(M::COMMAND | M::SHIFT, Key::O))).clicked() {
+                    self.ask_folder();
+                }
+                if ui.button("Add from a server").on_hover_text("Files on another computer or a NAS: SMB, NFS, SFTP, FTP or WebDAV").clicked() {
+                    self.network.open = true;
+                }
+                ui.separator();
+                ui.menu_button(self.hint.map_or("New files: detect kind".to_owned(), |k| format!("New files: {}", k.label())), |ui| {
+                    ui.selectable_value(&mut self.hint, None, "Detect it for me");
+                    for x in Kind::ALL {
+                        ui.selectable_value(&mut self.hint, Some(x), x.label());
                     }
-                });
+                }).response.on_hover_text("What the files are that you add next");
+                if small && ui.add(egui::Button::new("All keys").shortcut_text(key(M::NONE, Key::F1))).clicked() {
+                    self.show_keys = true;
+                }
+            });
+            if !small && crate::groups::link(ui, "All keys", false).on_hover_text(written(&ctx, M::NONE, Key::F1)).clicked() {
+                self.show_keys = true;
             }
-        });
+        }).mark("tools");
     }
 }

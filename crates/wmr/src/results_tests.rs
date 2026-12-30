@@ -133,7 +133,8 @@ fn open(size: Vec2, light: bool, l: Option<Layout>) -> (tempfile::TempDir, H) {
     let a = app(&mut h);
     let at = a.view.iter().position(|i| a.rows[*i].name.contains("s01e01")).unwrap();
     a.pick(at, false, false);
-    a.form.search = "Sherlock Holmes".into();
+    // In Covers the results are opened under the file.
+    a.open_part(crate::side::Part::Search);
     h.step();
     until(&mut h, "pictures and facts", |a| a.results.at_rest());
     (d, h)
@@ -220,6 +221,7 @@ fn the_panel_stays_as_wide() {
     for l in Layout::ALL {
         for with in [false, true] {
             let (_d, mut h) = open(vec2(900.0, 560.0), false, Some(l));
+            (app(&mut h).groups.more, app(&mut h).groups.part) = (true, None);
             if !with {
                 app(&mut h).rows.iter_mut().for_each(|r| r.cands = Arc::new(Vec::new()));
             }

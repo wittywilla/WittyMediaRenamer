@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use eframe::egui::{self, Align, Align2, Color32, ColorImage, FontId, Layout, Rect, Role, RichText, Sense, Stroke, StrokeKind, TextureHandle, Ui, Vec2, pos2, vec2};
 use wmr_core::lookup::{self, Found, Order, Source};
-use wmr_core::settings::{Layout as Shape, Settings};
+use wmr_core::settings::Settings;
 use wmr_ui::theme::{bold, colors, font};
 use wmr_ui::widgets::badge;
 
@@ -107,11 +107,11 @@ impl Results {
     }
 
     /// Whether there is a picture to leave room for: one that is there or may still come.
-    fn has(&self, url: &str) -> bool {
+    pub fn has(&self, url: &str) -> bool {
         !url.is_empty() && !matches!(self.pics.get(url), Some(Pic::Gone))
     }
 
-    fn draw(&mut self, ui: &Ui, r: Rect, url: &str) {
+    pub fn draw(&mut self, ui: &Ui, r: Rect, url: &str) {
         self.wanted.push(url.to_owned());
         match self.pics.get(url) {
             Some(Pic::Here(t)) => {
@@ -248,6 +248,52 @@ impl App {
         });
     }
 
+    /// What a title is about, where its cover stands beside it already.
+    pub fn story(&mut self, ui: &mut Ui, f: &Found) {
+        self.count(f);
+        let k = colors(ui);
+        let ctx = ui.ctx().clone();
+        let say = about(self.results.more(&ctx, &self.st, f).unwrap_or(f)).join(" · ");
+        lines(ui, &format!("{say}{}found on {}", if say.is_empty() { "" } else { " · " }, f.source.label()), font(13.0), k.dim, 1);
+        if !f.overview.is_empty() {
+            ui.scope(|ui| {
+                ui.set_max_width(680.0);
+                lines(ui, &f.overview, font(14.0), k.text, 3);
+            }).response.on_hover_text(f.overview.chars().take(900).collect::<String>());
+        }
+    }
+
+    /// One of the answers to "which one is it": its cover, its name and what tells it from the others.
+    pub fn candidate(&mut self, ui: &mut Ui, b: Rect, of: &str, f: &Found, free: bool) -> bool {
+        let k = colors(ui);
+        let ctx = ui.ctx().clone();
+        let resp = ui.interact(b, ui.scope_id().with(("candidate", of, f.source, &f.id)), if free { Sense::click() } else { Sense::hover() });
+        let said = said(f);
+        resp.widget_info(|| egui::WidgetInfo::labeled(Role::Button, free, &said));
+        ui.painter().rect_filled(b, 8.0, if free && (resp.hovered() || resp.has_focus()) { k.line } else { k.raised });
+        let pic = Rect::from_min_size(b.min + vec2(8.0, 8.0), vec2((b.height() - 16.0) / 1.5, b.height() - 16.0));
+        crate::covers::cover(self, ui, pic, &f.title, if f.thumb.is_empty() { &f.poster } else { &f.thumb });
+        let facts = self.results.more(&ctx, &self.st, f).unwrap_or(f);
+        let say = about(facts);
+        let (year, rest) = say.split_first().filter(|_| facts.year.is_some()).map_or((String::new(), &say[..]), |(y, r)| (y.clone(), r));
+        let x = pic.right() + 10.0;
+        let room = b.right() - x - 8.0;
+        let p = ui.painter();
+        let mut y = b.top() + 10.0;
+        for (s, f, c, most) in [(name(f), bold(15.0), if free { k.text } else { k.faint }, 2), (year, font(14.0), k.text, 1), (rest.join(" · "), font(12.0), k.dim, 1)] {
+            if s.is_empty() {
+                continue;
+            }
+            let mut j = egui::text::LayoutJob::simple(s, f, c, room);
+            j.wrap.max_rows = most;
+            let g = p.layout_job(j);
+            let h = g.size().y;
+            p.galley(pos2(x, y), g, c);
+            y += h + 2.0;
+        }
+        resp.on_hover_ui(|ui| self.glimpse(ui, f)).clicked()
+    }
+
     /// The same for one that is pointed at.
     pub fn glimpse(&mut self, ui: &mut Ui, f: &Found) {
         ui.set_width(340.0);
@@ -343,7 +389,7 @@ impl App {
     }
 
     fn result(&mut self, ui: &mut Ui, f: &Found, on: bool, free: bool) -> bool {
-        if on && self.laid != Shape::Covers {
+        if on {
             return self.result_large(ui, f, free);
         }
         let k = colors(ui);

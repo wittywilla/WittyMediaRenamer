@@ -115,6 +115,9 @@ fn titles_open_and_are_walked_through() {
     h.step();
     assert!(names(app(&mut h)).iter().all(|n| n.contains("arbour")));
     assert_eq!(app(&mut h).sel.len(), 4);
+    // A short one is open from the start.
+    assert!(app(&mut h).groups.is_open(show));
+    key(&mut h, Modifiers::NONE, Key::ArrowLeft);
     assert!(!app(&mut h).groups.is_open(show));
     key(&mut h, Modifiers::NONE, Key::ArrowRight);
     assert!(app(&mut h).groups.is_open(show));
@@ -141,6 +144,29 @@ fn titles_open_and_are_walked_through() {
     key(&mut h, Modifiers::NONE, Key::Space);
     until(&mut h, "unticked", |a| a.settled());
     assert_eq!(app(&mut h).rows.iter().filter(|r| !r.item.picked).count(), 4);
+}
+
+/// A cover goes to its title, and what stands in the list is what will be written.
+#[test]
+fn the_wall_leads_to_the_list() {
+    let (_d, mut h) = open(vec2(1280.0, 800.0), false, Layout::Covers, 20);
+    h.query_all_by_label_contains("Harbour Lights 2019, 4 files").next().expect("its cover").click();
+    (0..4).for_each(|_| h.step());
+    assert!(names(app(&mut h)).iter().all(|n| n.contains("arbour")));
+    let a = app(&mut h);
+    let g = a.view[a.groups.first];
+    assert!(a.rows[g].name.contains("arbour"), "at the top: {}", a.rows[g].name);
+    for r in a.rows.iter().filter(|r| r.stand() == Stand::Ready) {
+        assert!(r.shown.contains(&a.written(r, &r.item.info.episode_title).expect("its title")), "{}", r.shown);
+    }
+    // The details stay with one place: the panel at the right takes over from what was open in the list.
+    h.get_by_label("Wrong show?").click();
+    (0..4).for_each(|_| h.step());
+    h.get_by_label("Wrong title? Search again");
+    h.get_by_label("All details").click();
+    (0..4).for_each(|_| h.step());
+    h.get_by_label("Wrong title? Search again");
+    h.get_by_label("Extract parts…");
 }
 
 #[test]
@@ -317,7 +343,7 @@ fn logos_of_companies() {
             }
             h.step();
             // One company, once in the details. The title row has it too.
-            assert_eq!(shown(&h), if tag == "c" { 2 } else { 1 }, "{tag} {end}");
+            assert_eq!(shown(&h), if tag == "covers" { 2 } else { 1 }, "{tag} {end}");
             assert!(h.query_by_label("Paper Boat").is_some());
             shot(&mut h, &format!("{tag}-logos-{end}"));
             app(&mut h).st.logos = false;

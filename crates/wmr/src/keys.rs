@@ -151,7 +151,7 @@ impl App {
             self.focus_title = !self.sel.is_empty();
         }
         if hit(M::COMMAND, Key::I) && !self.sel.is_empty() {
-            self.preview.toggle();
+            self.play();
         }
         if !self.view.is_empty() {
             self.moves(ctx);

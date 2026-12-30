@@ -60,7 +60,7 @@ impl App {
         if self.saving.open > 0 || self.saving.over || self.held_up() {
             return;
         }
-        let first = ((self.scrolled / crate::table::H) as usize).min(self.view.len());
+        let first = if self.laid == wmr_core::settings::Layout::Covers { self.groups.first } else { (self.scrolled / crate::table::H) as usize }.min(self.view.len());
         let seen = first..first + 40;
         let next: Vec<(Id, PathBuf, u64)> = (first..self.view.len())
             .chain(0..first)
