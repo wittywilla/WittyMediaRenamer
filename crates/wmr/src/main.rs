@@ -12,6 +12,7 @@ mod guide_tests;
 mod inside;
 mod keys;
 mod layout;
+mod learn;
 mod logos;
 mod saves;
 mod names;
