@@ -37,18 +37,18 @@ impl Mode {
     pub const ALL: [Mode; 4] = [Mode::Witty, Mode::Standard, Mode::Both, Mode::None];
     pub fn label(self) -> &'static str {
         match self {
-            Mode::Witty => "WittyMediaServer",
-            Mode::Standard => "Plex, Jellyfin, Emby and Kodi",
-            Mode::Both => "Both of these",
-            Mode::None => "Don't save info",
+            Mode::Witty => "One file",
+            Mode::Standard => "Separate files",
+            Mode::Both => "Both together",
+            Mode::None => "No info or pictures",
         }
     }
     pub fn about(self) -> &'static str {
         match self {
-            Mode::Witty => "One .wittyinfo file beside each video, with everything inside: info, posters, logos, chapters and subtitles. Music gets .wittyaudio and games .wittyplay",
-            Mode::Standard => "Separate files beside each video: an .nfo file with the info, pictures, and subtitles as .srt files",
+            Mode::Witty => "For WittyMediaServer. One .wittyinfo file beside each video, with everything inside: info, posters, logos, chapters and subtitles. Music gets .wittyaudio and games .wittyplay",
+            Mode::Standard => "For Plex, Jellyfin, Emby and Kodi. Files beside each video: an .nfo file with the info, pictures, and subtitles as .srt files",
             Mode::Both => "The .wittyinfo file and the separate files. Takes more room, and works with every server",
-            Mode::None => "Only the file names change. Nothing else is written",
+            Mode::None => "Only the file names change. Subtitles are still saved if you ask for them",
         }
     }
     pub fn from_key(s: &str) -> Option<Mode> {

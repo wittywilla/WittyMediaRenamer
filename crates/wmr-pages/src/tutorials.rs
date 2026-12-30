@@ -3,10 +3,9 @@
 use eframe::egui::{Button, RichText, Ui};
 use wmr_core::settings::Settings;
 use wmr_ui::theme::{bold, colors};
-use wmr_ui::widgets::{note, section};
 
 use crate::Ask;
-use crate::parts::{Cx, spot, tick};
+use crate::parts::{Cx, card, cell, heading, note, section, split, spot, tick};
 
 /// The key, the name, and what it shows.
 pub const ALL: [(&str, &str, &str); 12] = [
@@ -17,7 +16,11 @@ pub const ALL: [(&str, &str, &str); 12] = [
     ("history", "History", "See what was renamed, and put names back"),
     ("auto", "Automatic", "Folders whose new files are converted by themselves"),
     ("files", "Library tools: files around videos", "Pack loose files into one, or take them out"),
-    ("extras", "Library tools: specials, extras and trailers", "Say what they are, number them, and find their subtitles"),
+    (
+        "extras",
+        "Library tools: specials, extras and trailers",
+        "Say what they are, number them, and find their subtitles",
+    ),
     ("missing", "Library tools: missing episodes", "Episodes, specials and seasons you don't have"),
     ("prefs", "Preferences", "Where everything can be set, and how to find it"),
     ("network", "Network servers", "Files on a NAS or another computer"),
@@ -26,8 +29,6 @@ pub const ALL: [(&str, &str, &str); 12] = [
 
 /// The choice in the first run.
 pub fn choose(ui: &mut Ui, st: &mut Settings) {
-    section(ui, "Would you like to be shown around?");
-    note(ui, "Each tutorial takes less than a minute. It starts when you first open that page, and every step can be skipped.");
     ui.horizontal(|ui| {
         if ui.button("All of them").clicked() {
             st.tutorials_wanted = ALL.iter().map(|t| t.0.to_owned()).collect();
@@ -36,19 +37,23 @@ pub fn choose(ui: &mut Ui, st: &mut Settings) {
             st.tutorials_wanted.clear();
         }
     });
-    for (key, name, about) in ALL {
-        let mut on = st.tutorials_wanted.contains(key);
-        ui.horizontal(|ui| {
-            if tick(ui, &mut on, name) {
-                if on {
-                    st.tutorials_wanted.insert(key.into());
-                } else {
-                    st.tutorials_wanted.remove(key);
+    ui.add_space(4.0);
+    card(ui, |ui| {
+        for (key, name, about) in ALL {
+            let mut on = st.tutorials_wanted.contains(key);
+            ui.horizontal(|ui| {
+                ui.set_height(22.0);
+                if cell(ui, 320.0, |ui| tick(ui, &mut on, name)) {
+                    if on {
+                        st.tutorials_wanted.insert(key.into());
+                    } else {
+                        st.tutorials_wanted.remove(key);
+                    }
                 }
-            }
-            note(ui, about);
-        });
-    }
+                note(ui, about);
+            });
+        }
+    });
     note(ui, "You can start any of them later with the ? button on its page, or in Preferences.");
 }
 
@@ -59,37 +64,45 @@ pub fn chosen(st: &mut Settings) {
 }
 
 pub fn page(ui: &mut Ui, cx: &mut Cx<'_>) {
-    section(ui, "Tutorials");
+    heading(ui, "Tutorials", "Each takes less than a minute, and every step can be skipped.");
     spot(ui, "Tutorials", |ui| {
-        if tick(ui, &mut cx.st.tutorials, "Offer a tutorial the first time I open a page") {
-            if !cx.st.tutorials {
-                cx.st.tutorials_wanted.clear();
+        card(ui, |ui| {
+            if tick(ui, &mut cx.st.tutorials, "Offer a tutorial the first time I open a page") {
+                if !cx.st.tutorials {
+                    cx.st.tutorials_wanted.clear();
+                }
+                cx.changed();
             }
-            cx.changed();
-        }
-        if ui.add_enabled(!cx.st.tutorials_seen.is_empty(), Button::new("Offer all of them again")).clicked() {
-            cx.st.tutorials = true;
-            cx.st.tutorials_seen.clear();
-            cx.changed();
+            if ui.add_enabled(!cx.st.tutorials_seen.is_empty(), Button::new("Offer all of them again")).clicked() {
+                cx.st.tutorials = true;
+                cx.st.tutorials_seen.clear();
+                cx.changed();
+            }
+        })
+    });
+    section(ui, "Start one now");
+    let k = colors(ui);
+    card(ui, |ui| {
+        for (n, (key, name, about)) in ALL.into_iter().enumerate() {
+            if n > 0 {
+                split(ui);
+            }
+            ui.horizontal(|ui| {
+                if ui.button("Start").on_hover_text(format!("Tutorial: {name}")).clicked() {
+                    cx.asks.push(Ask::Tutorial(key));
+                }
+                ui.add_space(6.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(name).font(bold(14.0)));
+                        if cx.st.tutorials_seen.contains(key) {
+                            ui.label(RichText::new("seen or skipped").size(12.0).color(k.dim));
+                        }
+                    });
+                    note(ui, about);
+                });
+            });
         }
     });
-    let k = colors(ui);
-    for (key, name, about) in ALL {
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            if ui.button("Start").on_hover_text(format!("Tutorial: {name}")).clicked() {
-                cx.asks.push(Ask::Tutorial(key));
-            }
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 1.0;
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(name).font(bold(13.0)));
-                    if cx.st.tutorials_seen.contains(key) {
-                        ui.label(RichText::new("seen or skipped").size(12.0).color(k.dim));
-                    }
-                });
-                note(ui, about);
-            });
-        });
-    }
 }

@@ -195,7 +195,7 @@ impl App {
                 ui.add_space(3.0);
             }
         });
-        named(&r.response, "Save info for");
+        named(&r.response, "Info saved as");
         r.response.on_hover_text(was.about());
         if was != self.st.metadata {
             self.into = chapters_into(self.st.metadata);
@@ -212,7 +212,7 @@ impl App {
     pub fn will_save(&self) -> String {
         let mode = self.st.metadata;
         match self.tab {
-            Tab::Subtitles => format!("Subtitles are saved {}. Your videos aren't changed.{}", Kept::with(mode).label(), if mode == Mode::Witty { " Only WittyMediaServer reads them there: for other players choose “Both of these”." } else { "" }),
+            Tab::Subtitles => format!("Subtitles are saved {}. Your videos aren't changed.{}", Kept::with(mode).label(), if mode == Mode::Witty { " Only WittyMediaServer reads them there: for other players choose “Both together”." } else { "" }),
             Tab::Chapters => match self.into {
                 (true, false) => "Chapters are saved inside the .wittyinfo file. Your videos aren't changed.".into(),
                 (false, true) => "Your videos are replaced by new copies with the chapters inside. This can't be undone.".into(),
