@@ -129,6 +129,20 @@ fn an_only_copy_on_a_server_is_kept() {
         }
         std::fs::remove_file(near.join(new)).unwrap();
     }
+    // The "original" is only a link to the copy.
+    #[cfg(unix)]
+    for action in ["copy", "hard-link"] {
+        std::fs::write(near.join("New.mkv"), "the only one").unwrap();
+        std::os::unix::fs::symlink("New.mkv", near.join("Old.mkv")).unwrap();
+        let r = serde_json::json!({"format": "wittymediarenamer", "version": 1, "renames": [{"batch": "1", "action": action, "oldPath": "Old.mkv", "newName": "New.mkv"}]});
+        std::fs::write(near.join(wmr_core::record::FILE), r.to_string()).unwrap();
+        for mut b in wmr_core::record::batches_in(&site.root()).unwrap() {
+            assert_eq!(wmr_core::job::undo(&mut b, &Settings::default(), None).len(), 1, "{action}");
+        }
+        assert_eq!(std::fs::read_to_string(near.join("New.mkv")).unwrap(), "the only one", "{action}");
+        assert!(!names(&near).iter().any(|n| n.starts_with(".wmr-")), "{:?}", names(&near));
+        ["New.mkv", "Old.mkv"].iter().for_each(|n| std::fs::remove_file(near.join(n)).unwrap());
+    }
     // A real copy still goes.
     std::fs::write(near.join("a.mkv"), "a film").unwrap();
     let step = wmr_core::rename::Step { from: site.root().join("a.mkv"), to: site.root().join("b.mkv"), info: None };
