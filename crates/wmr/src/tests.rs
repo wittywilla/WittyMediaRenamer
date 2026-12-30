@@ -414,8 +414,9 @@ fn keyboard_and_mouse() {
 
     press(&mut h, M::COMMAND, Key::Num4);
     assert!(app(&mut h).tab == Tab::Convert);
+    // The next one on the screen.
     press(&mut h, M::CTRL, Key::Tab);
-    assert!(app(&mut h).tab == Tab::History);
+    assert!(app(&mut h).tab == Tab::Tools);
     press(&mut h, M::COMMAND, Key::Comma);
     assert!(app(&mut h).tab == Tab::Prefs);
     press(&mut h, M::COMMAND, Key::Num1);

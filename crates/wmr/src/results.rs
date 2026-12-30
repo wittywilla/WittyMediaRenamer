@@ -253,7 +253,8 @@ impl App {
         self.count(f);
         let k = colors(ui);
         let ctx = ui.ctx().clone();
-        let say = about(self.results.more(&ctx, &self.st, f).unwrap_or(f)).join(" · ");
+        // The year stands in the heading.
+        let say = about(&Found { year: None, ..self.results.more(&ctx, &self.st, f).unwrap_or(f).clone() }).join(" · ");
         lines(ui, &format!("{say}{}found on {}", if say.is_empty() { "" } else { " · " }, f.source.label()), font(13.0), k.dim, 1);
         if !f.overview.is_empty() {
             ui.scope(|ui| {

@@ -43,7 +43,7 @@ pub fn cover(app: &mut App, ui: &Ui, r: Rect, title: &str, url: &str) {
     }
     let size = size.clamp(9.0, if r.width() > 90.0 { 15.0 } else { 13.0 });
     let mut j = egui::text::LayoutJob::simple(title.to_owned(), bold(size), k.text, room);
-    j.wrap.max_rows = ((r.height() - 26.0) / (size * 1.25)).max(1.0) as usize;
+    j.wrap.max_rows = ((r.height() - if r.height() < 70.0 { 12.0 } else { 26.0 }) / (size * 1.25)).max(1.0) as usize;
     p.galley(r.min + vec2(11.0, 8.0), p.layout_job(j), k.text);
 }
 

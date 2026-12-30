@@ -67,6 +67,56 @@ fn wide_pages() {
     every_page(Layout::Compact, "compact");
 }
 
+/// The columns, their order and whole names are chosen in one menu, and what is chosen for a file is a press away.
+#[test]
+fn compact_lines_are_set_out() {
+    use crate::app::Sort;
+    let (_d, mut h) = open(vec2(1280.0, 800.0), false, Layout::Compact, 3);
+    let press = |h: &mut H, n: &str| {
+        h.get_by_label(n).click();
+        h.step();
+        h.step();
+    };
+    press(&mut h, "Sort by episode or track");
+    let a = app(&mut h);
+    let last = |a: &App| a.rows[*a.view.last().unwrap()].item.info.episode_title.clone();
+    assert_eq!((a.sort, last(a).as_str()), ((Sort::Episode, false), "Where Is It?"));
+    press(&mut h, "Columns");
+    shot(&mut h, "compact-columns");
+    press(&mut h, "Old name and new name");
+    press(&mut h, "Cut from the old name");
+    assert_eq!(app(&mut h).sort.0, Sort::Cut);
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    h.get_by_label("Sort by new name");
+    shot(&mut h, "compact-whole");
+    // The number is reached with one press, and Play opens the player.
+    let a = app(&mut h);
+    let at = a.view.iter().position(|i| a.rows[*i].name.contains("e02")).unwrap();
+    a.pick(at, false, false);
+    h.step();
+    press(&mut h, "Change number");
+    assert!(h.ctx.text_edit_focused());
+    press(&mut h, "Old and new name");
+    press(&mut h, "Play");
+    shot(&mut h, "compact-play");
+    press(&mut h, "Close the player");
+    h.get_by_label("Play");
+    press(&mut h, "All keys");
+    assert!(app(&mut h).show_keys);
+}
+
+/// A press on the map goes to that part of the list.
+#[test]
+fn the_map_goes_there() {
+    let (_d, mut h) = open(vec2(1280.0, 800.0), false, Layout::Compact, 200);
+    assert!(app(&mut h).scrolled < 1.0);
+    h.get_by_label("Map of the list").click();
+    (0..3).for_each(|_| h.step());
+    let half = app(&mut h).view.len() as f32 * crate::table::H / 2.0;
+    let at = app(&mut h).scrolled;
+    assert!((half - 400.0..half).contains(&at), "{at} of {half}");
+}
+
 #[test]
 fn title_pages() {
     every_page(Layout::Covers, "covers");
@@ -160,13 +210,16 @@ fn the_wall_leads_to_the_list() {
     let line = h.get_by_label_contains("Use harbour.lights.s01e02").rect();
     assert!(line.bottom() < 700.0, "in sight: {line:?}");
     // The details stay with one place: the panel at the right takes over from what was open in the list.
+    shot(&mut h, "covers-title-dark");
     h.get_by_label("Wrong show?").click();
     (0..4).for_each(|_| h.step());
+    shot(&mut h, "covers-wrong-dark");
     h.get_by_label("Wrong title? Search again");
     h.get_by_label("All details").click();
     (0..4).for_each(|_| h.step());
     h.get_by_label("Wrong title? Search again");
     h.get_by_label("Extract parts…");
+    shot(&mut h, "covers-panel-dark");
 }
 
 #[test]
@@ -229,7 +282,7 @@ fn savings_and_held_files() {
     use crate::saves::Held;
     use wmr_core::convert::Made;
     use wmr_core::estimate::{Measured, Sizes};
-    for (l, tag) in [(Layout::Covers, "covers"), (Layout::Compact, "compact")] {
+    for (l, tag) in [(Layout::Compact, "compact"), (Layout::Covers, "covers")] {
         for (size, end) in [(vec2(1280.0, 800.0), "dark"), (vec2(900.0, 560.0), "small")] {
             let d = tempfile::tempdir().unwrap();
             let names = ["Night Ferry (1987).mkv", "The Glass Orchard (2011).mkv", "Harbour Lights - S01E01.mkv", "Harbour Lights - S01E02.mkv", "Harbour Lights - S01E03.mkv"];
@@ -305,7 +358,7 @@ fn savings_and_held_files() {
 fn logos_of_companies() {
     use wmr_core::companies::{Company, Logo};
     use wmr_core::titles::Names;
-    for (l, tag) in [(Layout::Covers, "covers"), (Layout::Compact, "compact")] {
+    for (l, tag) in [(Layout::Compact, "compact"), (Layout::Covers, "covers")] {
         for (size, end) in [(vec2(1280.0, 800.0), "dark"), (vec2(900.0, 560.0), "small")] {
             let d = tempfile::tempdir().unwrap();
             let names = ["Night Ferry (1987).mkv", "The Glass Orchard (2011).mkv", "Harbour Lights - S01E01.mkv"];
@@ -345,7 +398,7 @@ fn logos_of_companies() {
             }
             h.step();
             // One company, once in the details. The title row has it too.
-            assert_eq!(shown(&h), if tag == "covers" { 2 } else { 1 }, "{tag} {end}");
+            assert_eq!(shown(&h), if l == Layout::Covers { 2 } else { 1 }, "{tag} {end}");
             assert!(h.query_by_label("Paper Boat").is_some());
             shot(&mut h, &format!("{tag}-logos-{end}"));
             app(&mut h).st.logos = false;

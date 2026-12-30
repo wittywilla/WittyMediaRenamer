@@ -22,6 +22,7 @@ mod run;
 #[cfg(all(test, debug_assertions))]
 mod results_tests;
 mod side;
+mod splice;
 mod start;
 mod subs_page;
 #[cfg(test)]

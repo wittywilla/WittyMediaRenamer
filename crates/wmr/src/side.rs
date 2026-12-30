@@ -92,21 +92,30 @@ impl App {
         self.groups.part = Some((self.rows[i].id, p));
         // The panel has the same fields: one of them is enough.
         self.groups.more &= p == Part::Play;
-        self.focus_title = p == Part::Fields;
+        use crate::splice::Go;
+        // What is meant is written into at once.
+        let one = self.groups.is_line() && self.rows[i].item.info.kind.is_series();
+        self.focus_title = p == Part::Fields && !one;
+        self.splice.go = match p {
+            Part::Fields if one => Some(Go::Number),
+            Part::Search => Some(Go::Search),
+            _ => None,
+        };
         self.follow = true;
     }
 
     /// Plays the current file, or stops for a moment.
-    pub fn play(&mut self) {
+    pub fn play_in_list(&mut self) {
         let Some(i) = self.current() else { return };
-        if self.laid != wmr_core::settings::Layout::Covers || self.film_open(i) {
-            return self.preview.toggle();
+        if !self.film_in_list(i) {
+            self.open_part(Part::Play);
         }
-        self.open_part(Part::Play);
-        self.groups.play = true;
+        let path = self.film_path(i);
+        self.preview.aim(&path, self.is_film(i));
+        self.preview.toggle();
     }
 
-    pub fn film_open(&self, i: usize) -> bool {
+    pub fn film_in_list(&self, i: usize) -> bool {
         let id = self.rows[i].id;
         self.part(i) == Some(Part::Play) || self.see_new == Some(id) || self.watch.as_ref().is_some_and(|w| w.id == id)
     }
@@ -157,7 +166,7 @@ impl App {
                 }
             }
             for (p, name) in all {
-                let on = now == Some(p) || (p == Part::Play && self.film_open(i));
+                let on = now == Some(p) || (p == Part::Play && self.film_in_list(i));
                 let b = egui::Button::new(RichText::new(name).size(13.0).color(if on { k.accent_text } else { k.text })).fill(k.line).stroke(egui::Stroke::NONE).corner_radius(6).min_size(vec2(0.0, 30.0)).selected(false);
                 if !ui.add(b).clicked() {
                     continue;
@@ -168,7 +177,7 @@ impl App {
                         (self.see_new, self.watch) = (None, None);
                     }
                 } else if p == Part::Play {
-                    self.play();
+                    self.play_in_list();
                 } else {
                     self.open_part(p);
                 }
@@ -182,7 +191,7 @@ impl App {
                 self.follow = true;
             }
         });
-        if self.film_open(i) {
+        if self.film_in_list(i) {
             ui.add_space(4.0);
             let w = ui.available_width().min(560.0);
             ui.allocate_ui(vec2(w, 0.0), |ui| self.side_film(ui, i));
@@ -225,9 +234,6 @@ impl App {
         }
         let asks = self.preview.show(ui, &path, video);
         self.preview_asks(id, asks);
-        if std::mem::take(&mut self.groups.play) {
-            self.preview.toggle();
-        }
     }
 
     /// What is in the way, when something is.
@@ -306,6 +312,7 @@ impl App {
         }
         let mut hit = [false; 5];
         let focus = std::mem::take(&mut self.focus_title);
+        let number = self.splice.go.take_if(|g| *g == crate::splice::Go::Number).is_some();
         let f = &mut self.form;
         line(ui, "Title", k, |ui| {
             let r = ui.add(edit(&mut f.title).desired_width(f32::INFINITY));
@@ -322,18 +329,21 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 4.0;
             }
             if series {
-                let r = ui.add(edit(&mut f.season).desired_width(if tight { 24.0 } else { 34.0 }));
+                let r = ui.add(edit(&mut f.season).margin(egui::Margin::symmetric(6, 2)).desired_width(if tight { 24.0 } else { 34.0 }));
                 named(&r, "Season");
                 hit[2] = r.changed();
                 ui.add_enabled_ui(many == 1, |ui| {
                     ui.colored_label(k.dim, if tight { "Ep." } else { "Episode" });
-                    let r = ui.add(edit(&mut f.episode).desired_width(if tight { 32.0 } else { 44.0 })).on_hover_text("5, or 5-6 for two in one file");
+                    let r = ui.add(edit(&mut f.episode).margin(egui::Margin::symmetric(6, 2)).desired_width(if tight { 32.0 } else { 44.0 })).on_hover_text("5, or 5-6 for two in one file");
                     named(&r, "Episode");
+                    if number {
+                        r.request_focus();
+                    }
                     hit[3] = r.changed();
                 });
                 ui.colored_label(k.dim, "Year");
             }
-            let r = ui.add(edit(&mut f.year).desired_width(44.0));
+            let r = ui.add(edit(&mut f.year).margin(egui::Margin::symmetric(6, 2)).desired_width(44.0));
             named(&r, "Year");
             hit[1] = r.changed();
         });
@@ -393,7 +403,7 @@ impl App {
         self.side_chars(ui, i, k);
     }
 
-    fn side_doubts(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
+    pub fn side_doubts(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
         let r = &self.rows[i];
         let mut go = None;
         callout(ui, k.warn, |ui| {
@@ -568,6 +578,9 @@ impl App {
         let free = !self.is_busy(Lane::Other) && !self.is_busy(Lane::Match) && !self.held_up();
         ui.horizontal(|ui| {
             let r = ui.add(edit(&mut self.form.search).hint_text("Title").desired_width(ui.available_width() - 66.0));
+            if self.splice.go.take_if(|g| *g == crate::splice::Go::Search).is_some() {
+                r.request_focus();
+            }
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             let on = free && !self.form.search.trim().is_empty();
             if (ui.add_enabled(on, egui::Button::new("Search")).clicked() || (enter && on)) && let Some(r) = self.rows.get(i) {

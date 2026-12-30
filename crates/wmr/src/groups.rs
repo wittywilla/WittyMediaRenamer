@@ -156,8 +156,6 @@ pub struct Groups {
     pub part: Option<(Id, Part)>,
     /// All that can be changed, in a panel at the right.
     pub more: bool,
-    /// Play as soon as the player is there.
-    pub play: bool,
     /// A title to bring to the top.
     pub go: Option<usize>,
     /// The first file in sight, as a place in the view.
@@ -174,6 +172,11 @@ impl Groups {
             None if t.len() <= FEW + 2 || self.list.len() == 1 => Open::All,
             None => Open::Few,
         }
+    }
+
+    /// Whether the details are those of a file under its title.
+    pub fn is_line(&self) -> bool {
+        matches!(self.detail, Some(Line::File(_)))
     }
 
     /// Whether the details are those of a title with one file.
@@ -607,7 +610,7 @@ impl App {
             self.groups.chase = 3;
         }
         // A film goes on only while it is seen.
-        if !self.current().is_some_and(|i| self.film_open(i)) {
+        if !self.current().is_some_and(|i| self.film_in_list(i)) {
             self.preview.stop();
         }
         ui.spacing_mut().scroll.floating_allocated_width = 0.0;
@@ -643,7 +646,7 @@ impl App {
         }
         let mut area = ScrollArea::vertical().id_salt("titles").auto_shrink([false, false]);
         if let Some(y) = to {
-            area = area.vertical_scroll_offset(y);
+            area = area.vertical_scroll_offset(y.min(self.groups.high - room).max(0.0));
         }
         let high = self.groups.high;
         let out = area.show_viewport(ui, |ui, seen| {
@@ -756,8 +759,8 @@ impl App {
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             self.find_box(ui, 130.0);
-            const SORTS: [(Sort, &str); 6] =
-                [(Sort::Added, "As added"), (Sort::Name, "Old name"), (Sort::New, "New name"), (Sort::Stand, "State"), (Sort::Kind, "Kind"), (Sort::Size, "Size")];
+            const SORTS: [(Sort, &str); 11] =
+                [(Sort::Added, "As added"), (Sort::Title, "Title"), (Sort::Year, "Year"), (Sort::Number, "Number"), (Sort::Episode, "Episode or track"), (Sort::Cut, "Cut from the old name"), (Sort::Name, "Old name"), (Sort::New, "New name"), (Sort::Stand, "State"), (Sort::Kind, "Kind"), (Sort::Size, "Size")];
             let (mut by, turned) = self.sort;
             if by != Sort::Added {
                 let (i, tip) = if turned { (Icon::Open, "Turned around: press for the usual order") } else { (Icon::Shut, "Turn the order around") };
@@ -778,15 +781,6 @@ impl App {
                 self.dirty = true;
             }
         });
-    }
-
-    /// The size of what is selected, added up again only when that changes.
-    fn weight(&mut self) -> u64 {
-        let now = (self.sel.len(), self.cursor, self.rows.len());
-        if self.weighed.0 != now {
-            self.weighed = (now, self.sel.iter().filter_map(|i| self.at(*i)).map(|i| self.rows[i].item.size).sum());
-        }
-        self.weighed.1
     }
 
     /// A title or an episode's own, as it will be written in the name, if it is in it.
@@ -1060,7 +1054,7 @@ impl App {
         let on = self.sel.contains(&id);
         resp.widget_info(|| egui::WidgetInfo::selected(Role::ListItem, true, on, if tab == Tab::Rename { format!("{}, {}: {}", row.name, row.says(), row.shown) } else { format!("{}, {}", row.called(tab), self.tells(row, k, k.faint).0) }));
         self.ground(ui, r, &resp, on, self.groups.detail == Some(Line::File(v)), k);
-        if self.cursor == Some(id) && self.sel.len() > 1 {
+        if self.cursor == Some(id) && self.sel.len() > 1 && self.groups.on_title != Some(id) {
             // Where the keyboard is.
             ui.painter().rect_stroke(r.shrink(0.5), 0.0, Stroke::new(1.0, k.accent_text), StrokeKind::Inside);
         }

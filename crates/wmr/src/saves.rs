@@ -265,22 +265,36 @@ impl App {
         let Some(h) = self.rows[i].held.clone() else { return };
         let id = self.rows[i].id;
         callout(ui, k.warn, |ui| {
-            ui.label(RichText::new("Held back").font(bold(13.0)));
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Held back").font(bold(13.0)));
+                let s = h.made.sizes;
+                if s.before > 0 {
+                    note(ui, &format!("{} to {}, {}", size(s.before), size(s.after), s.said(true)));
+                }
+            });
             for d in &h.made.doubts {
                 note(ui, d);
             }
-            let s = h.made.sizes;
-            if s.before > 0 {
-                note(ui, &format!("{} to {}, {}", size(s.before), size(s.after), s.said(true)));
-            }
-            let mut new = self.see_new == Some(id);
-            if segmented(ui, &mut new, &[(false, "Original", "Look at the old file"), (true, "New file", "Look at the one that was made")]) {
-                self.preview.stop();
-                self.see_new = new.then_some(id);
-            }
             let ids: Vec<Id> = if self.sel.len() > 1 { self.held_ids().into_iter().filter(|x| self.sel.contains(x)).collect() } else { vec![id] };
             let all = if ids.len() > 1 { format!(" {}", files(ids.len())) } else { String::new() };
-            ui.horizontal_wrapped(|ui| self.fates(ui, &ids, &all));
+            // In one line where there is room for it, so that nothing has to be scrolled to.
+            let wide = ui.available_width() > 560.0;
+            let look = |a: &mut App, ui: &mut Ui| {
+                let mut new = a.see_new == Some(id);
+                if segmented(ui, &mut new, &[(false, "Original", "Look at the old file"), (true, "New file", "Look at the one that was made")]) {
+                    a.preview.stop();
+                    a.see_new = new.then_some(id);
+                }
+            };
+            if !wide {
+                look(self, ui);
+            }
+            ui.horizontal_wrapped(|ui| {
+                if wide {
+                    look(self, ui);
+                }
+                self.fates(ui, &ids, &all);
+            });
         });
         ui.add_space(4.0);
     }

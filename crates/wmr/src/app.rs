@@ -82,6 +82,11 @@ pub enum Sort {
     Added,
     Name,
     New,
+    Title,
+    Year,
+    Number,
+    Episode,
+    Cut,
     Stand,
     Kind,
     Size,
@@ -246,6 +251,8 @@ pub struct App {
     /// Where old names end, in each layout.
     pub split: [f32; 3],
     pub laid: Shape,
+    pub lines: crate::table::Lines,
+    pub splice: crate::splice::Splice,
     pub groups: crate::groups::Groups,
     pub facets: crate::layout::Facets,
     pub kind_only: Option<Kind>,
@@ -345,6 +352,8 @@ impl App {
             scrolled: 0.0,
             split: [0.43, 0.36, 0.55],
             laid: Shape::Covers,
+            lines: Default::default(),
+            splice: Default::default(),
             groups: Default::default(),
             facets: Default::default(),
             kind_only: None,
@@ -966,20 +975,13 @@ impl App {
                 view.push(i);
             }
         }
-        let (rows, tab) = (&self.rows, self.listed());
-        match self.sort.0 {
-            Sort::Added => {}
-            Sort::Name => view.sort_by_cached_key(|i| job::natural(&rows[*i].called(tab))),
-            Sort::New => view.sort_by_cached_key(|i| job::natural(&rows[*i].shown)),
-            Sort::Stand => view.sort_by_key(|i| rows[*i].stand()),
-            Sort::Kind => view.sort_by_key(|i| rows[*i].item.info.kind),
-            Sort::Size => view.sort_by_key(|i| std::cmp::Reverse(rows[*i].item.size)),
-        }
+        self.order(&mut view);
         if self.sort.1 {
             view.reverse();
         }
         self.view = view;
         self.counts = c;
+        self.lines.forget();
         if self.st.layout == Shape::Covers {
             self.gather();
         }
@@ -1109,6 +1111,10 @@ impl App {
                     ui.painter().line_segment([r.left_bottom() + vec2(10.0, -1.0), r.right_bottom() + vec2(-10.0, -1.0)], egui::Stroke::new(2.0, k.text));
                 }
                 ui.painter().galley(r.center() - g.size() / 2.0, g, k.text);
+                let resp = match crate::keys::TABS.iter().find(|p| p.1 == t) {
+                    Some((key, _)) => resp.on_hover_text(crate::keys::written(ui.ctx(), egui::Modifiers::COMMAND, *key)),
+                    None => resp,
+                };
                 if resp.clicked() {
                     self.tab = t;
                     if t == Tab::History {
