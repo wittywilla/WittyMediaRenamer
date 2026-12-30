@@ -6,6 +6,7 @@ use eframe::egui::{self, Align, Key, Layout, RichText, ScrollArea, Ui, vec2};
 use wmr_core::chars::Way;
 use wmr_core::job;
 use wmr_core::model::Kind;
+use wmr_core::settings::Layout as Shape;
 use wmr_core::vet;
 use wmr_ui::theme::{Colors, Icon, bold, colors, font, icon};
 use wmr_ui::widgets::{edit, named, badge, callout, cut, note, primary, segmented};
@@ -35,6 +36,8 @@ impl App {
         let k = colors(ui);
         let Some(i) = self.current() else {
             ui.add_space(8.0);
+            // As wide as it will be with something in it.
+            ui.set_min_width(ui.available_width());
             ui.colored_label(k.faint, "Select a file to see and change what it is");
             return;
         };
@@ -372,7 +375,11 @@ impl App {
         }
     }
 
-    pub fn side_found(&mut self, ui: &mut Ui, i: usize, k: &Colors) {
+    pub fn side_found(&mut self, ui: &mut Ui, i: usize, _: &Colors) {
+        // By title has it at the top. Elsewhere it is large in the list, unless it came without a search.
+        if self.laid != Shape::Titles && !self.is_listed(i) {
+            self.chosen_card(ui, i);
+        }
         head(ui, "Look for another");
         let free = !self.is_busy(Lane::Other) && !self.is_busy(Lane::Match) && !self.held_up();
         ui.horizontal(|ui| {
@@ -385,41 +392,7 @@ impl App {
                 self.work.search(id, it, self.form.search.trim().to_owned(), self.st.clone());
             }
         });
-        let r = &self.rows[i];
-        let mut pick = None;
-        for (n, f) in r.cands.iter().enumerate().take(30) {
-            let on = r.item.found.as_ref().is_some_and(|x| x.id == f.id && x.source == f.source);
-            let year = f.year.map(|y| format!(" ({y})")).unwrap_or_default();
-            let who = if f.artist.is_empty() { String::new() } else { format!("{} – ", f.artist) };
-            let name = format!("{who}{}{year}", f.title);
-            let w = ui.available_width();
-            let (b, _) = ui.allocate_exact_size(vec2(w, 20.0), egui::Sense::hover());
-            let resp = ui.interact(b, ui.scope_id().with(("found", n)), if free || on { egui::Sense::click() } else { egui::Sense::hover() });
-            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, free || on, on, &name));
-            let p = ui.painter();
-            if on || resp.hovered() || resp.has_focus() {
-                p.rect_filled(b, 3.0, if on { k.accent.gamma_multiply(0.20) } else { k.hover });
-            }
-            let at = b.left_center() + vec2(9.0, 0.0);
-            p.circle_stroke(at, 5.5, egui::Stroke::new(1.2, if on { k.accent_text } else { k.faint }));
-            if on {
-                p.circle_filled(at, 3.0, k.accent_text);
-            }
-            // How well it fits, where it is from, its year, and what is left for the title.
-            let fits = if f.score > 0.0 { format!("{:.0}%", f.score * 100.0) } else { String::new() };
-            p.text(b.right_center() - vec2(4.0, 0.0), egui::Align2::RIGHT_CENTER, fits, font(11.0), k.dim);
-            let put = |x: f32, room: f32, s: &str, c| {
-                let g = crate::table::text(ui, s, font(if x > 30.0 { 11.0 } else { 12.0 }), c, room);
-                p.galley(b.left_center() + vec2(x, -g.size().y / 2.0), g, c);
-            };
-            let from = if w > 250.0 { put(w - 106.0, 68.0, f.source.label(), k.dim); 0.0 } else { 70.0 };
-            put(w - 138.0 + from, 32.0, &f.year.map(|y| y.to_string()).unwrap_or_default(), k.dim);
-            put(20.0, w - 164.0 + from, &format!("{who}{}", f.title), if free || on { k.text } else { k.faint });
-            let tip = if f.overview.is_empty() { f.original_title.clone() } else { f.overview.chars().take(400).collect() };
-            if resp.on_hover_text(tip).clicked() && !on {
-                pick = Some(f.clone());
-            }
-        }
+        let pick = self.show_results(ui, i, free);
         if let Some(f) = pick {
             self.choose(i, f);
         }

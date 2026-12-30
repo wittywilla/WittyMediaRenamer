@@ -622,7 +622,7 @@ impl App {
             if w > ui.available_width() - 130.0 {
                 break;
             }
-            if ui.add_enabled(free, egui::Button::new(b)).on_hover_text(f.source.label()).clicked() {
+            if ui.add_enabled(free, egui::Button::new(b)).on_hover_ui(|ui| self.glimpse(ui, f)).clicked() {
                 pick = Some(f.clone());
             }
         }

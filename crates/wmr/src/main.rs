@@ -7,6 +7,9 @@ mod keys;
 mod layout;
 mod saves;
 mod names;
+mod results;
+#[cfg(all(test, debug_assertions))]
+mod results_tests;
 mod side;
 #[cfg(test)]
 mod layout_tests;

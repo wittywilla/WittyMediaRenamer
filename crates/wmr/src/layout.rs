@@ -216,7 +216,8 @@ impl App {
         if !self.rows.is_empty() {
             Panel::bottom("keys").frame(bar(&k, 8, 1)).resizable(false).exact_size(22.0).show(ui, |ui| self.key_bar(ui));
             Panel::bottom("job").frame(bar(&k, 8, 5)).resizable(false).show(ui, |ui| self.job_bar(ui));
-            Panel::right("side").frame(bar(&k, 8, 6)).resizable(true).default_size(320.0).size_range(260.0..=520.0).show(ui, |ui| self.side(ui));
+            let narrow = ui.max_rect().width() < 1000.0;
+            Panel::right("side").frame(bar(&k, 8, 6)).resizable(true).default_size(if narrow { 260.0 } else { 320.0 }).size_range(260.0..=520.0).show(ui, |ui| self.side(ui));
         }
         self.list_or_empty(ui);
     }
@@ -591,29 +592,19 @@ impl App {
         let k = colors(ui);
         let Some(i) = self.current() else {
             ui.add_space(8.0);
+            ui.set_min_width(ui.available_width());
             ui.colored_label(k.faint, "Select a title or a file to see and change what it is");
             return;
         };
         ScrollArea::vertical().id_salt("side-titles").auto_shrink([false, false]).show(ui, |ui| {
-            let item = self.rows[i].item.clone();
-            let info = &item.info;
-            let title = if info.title.is_empty() { &self.rows[i].name } else { &info.title };
-            ui.add(egui::Label::new(RichText::new(title).font(bold(15.0))).truncate());
-            let mut about: Vec<String> = info.year.map(|y| y.to_string()).into_iter().collect();
-            about.push(info.kind.label().into());
-            if let Some(f) = &item.found {
-                about.push(f.source.label().into());
-                if f.score > 0.0 {
-                    about.push(format!("fits {:.0}%", f.score * 100.0));
-                }
-            }
-            ui.label(RichText::new(about.join(" · ")).size(11.5).color(k.dim));
-            if let Some(f) = item.found.as_ref().filter(|f| !f.overview.is_empty()) {
-                let mut s: String = f.overview.chars().take(170).collect();
-                if s.len() < f.overview.len() {
-                    s.push('…');
-                }
-                ui.add(egui::Label::new(RichText::new(s).size(11.5).color(k.dim)).wrap()).on_hover_text(&f.overview);
+            if !self.chosen_card(ui, i) {
+                let item = self.rows[i].item.clone();
+                let info = &item.info;
+                let title = if info.title.is_empty() { &self.rows[i].name } else { &info.title };
+                ui.add(egui::Label::new(RichText::new(title).font(bold(15.0))).truncate());
+                let mut about: Vec<String> = info.year.map(|y| y.to_string()).into_iter().collect();
+                about.push(info.kind.label().into());
+                ui.label(RichText::new(about.join(" · ")).size(11.5).color(k.dim));
             }
             self.side_says(ui, i, &k);
             if matches!(self.tab, Tab::Rename | Tab::Convert) {
