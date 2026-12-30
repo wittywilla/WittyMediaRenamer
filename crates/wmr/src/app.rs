@@ -1,0 +1,1203 @@
+//! The window: what it holds, and what it does with what the workers tell it.
+
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use eframe::egui::{self, Align, Layout, RichText, Ui, vec2};
+use wmr_core::chapters::Set;
+use wmr_core::convert::{self, Preset};
+use wmr_core::job::{self, Item, Numbering, Order2};
+use wmr_core::log;
+use wmr_core::lookup::{Found, Order};
+use wmr_core::model::Kind;
+use wmr_core::record::Row as Past;
+use wmr_core::rename::{Action, Batch};
+use wmr_core::settings::{Layout as Shape, Remember, Settings};
+use wmr_core::subs::Sub;
+use wmr_core::vet::{self, Doubt};
+use wmr_pages::{Ask, Page, Prefs, Setup};
+use wmr_panes::{Network, Preview, preview};
+use wmr_ui::theme::{Icon, bold, colors, logo};
+use wmr_ui::widgets::{icon_button, note, primary};
+
+use crate::work::{Id, Lane, Msg, Work};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tab {
+    Rename,
+    Subtitles,
+    Chapters,
+    Convert,
+    History,
+    Prefs,
+}
+
+/// Where a file stands.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord)]
+pub enum Stand {
+    Failed,
+    Doubt,
+    Blocked,
+    Choose,
+    Looking,
+    Read,
+    Ready,
+    Right,
+    Done,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Filter {
+    #[default]
+    All,
+    Go,
+    Look,
+    Right,
+    Done,
+}
+
+impl Filter {
+    fn takes(self, s: Stand) -> bool {
+        match self {
+            Filter::All => true,
+            Filter::Go => matches!(s, Stand::Ready | Stand::Read),
+            Filter::Look => matches!(s, Stand::Failed | Stand::Doubt | Stand::Blocked | Stand::Choose),
+            Filter::Right => s == Stand::Right,
+            Filter::Done => s == Stand::Done,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Sort {
+    #[default]
+    Added,
+    Name,
+    New,
+    Stand,
+    Kind,
+    Size,
+}
+
+#[derive(Default)]
+pub struct Row {
+    pub id: Id,
+    pub item: Arc<Item>,
+    pub name: String,
+    pub to: Option<Result<PathBuf, String>>,
+    /// The new path, from where it parts from the old one.
+    pub shown: String,
+    pub clash: Option<String>,
+    pub odd: Vec<char>,
+    /// Why it has no title yet.
+    pub why: Option<String>,
+    pub looking: bool,
+    pub cands: Arc<Vec<Found>>,
+    /// What is odd about what a source sent, and whether someone said to use it anyway.
+    pub doubts: Arc<Vec<Doubt>>,
+    pub allowed: bool,
+    pub done: Option<Result<(), String>>,
+    pub subs: Vec<Sub>,
+    pub sub_note: Option<Result<String, String>>,
+    /// The subtitle that looked odd when it came.
+    pub sub_odd: Option<String>,
+    pub sets: Vec<(bool, Set)>,
+    pub set_note: Option<Result<String, String>>,
+    pub conv: Option<Result<f32, String>>,
+    /// What it holds, for a file of this size.
+    pub meas: Option<(u64, Result<wmr_core::estimate::Measured, String>)>,
+    pub est: Option<Result<wmr_core::estimate::Sizes, String>>,
+    pub real: Option<wmr_core::estimate::Sizes>,
+    pub held: Option<Box<crate::saves::Held>>,
+}
+
+impl Row {
+    pub fn stand(&self) -> Stand {
+        let right = matches!(&self.to, Some(Ok(t)) if *t == self.item.path);
+        match () {
+            () if matches!(self.done, Some(Err(_))) => Stand::Failed,
+            () if self.looking => Stand::Looking,
+            () if self.done.is_some() && right => Stand::Done,
+            () if !self.doubts.is_empty() && !self.allowed => Stand::Doubt,
+            () if self.why.is_some() => Stand::Choose,
+            () if self.clash.is_some() || matches!(self.to, Some(Err(_))) => Stand::Blocked,
+            () if right => Stand::Right,
+            () if self.item.found.is_none() => Stand::Read,
+            () => Stand::Ready,
+        }
+    }
+
+    /// In a few words, for a person.
+    pub fn says(&self) -> String {
+        match self.stand() {
+            Stand::Failed => self.done.as_ref().and_then(|d| d.as_ref().err()).cloned().unwrap_or_default(),
+            Stand::Looking => "Looking it up".into(),
+            Stand::Done => "Renamed".into(),
+            Stand::Doubt => format!("Odd data: {}", self.doubts[0].what),
+            Stand::Choose => self.why.clone().unwrap_or_default(),
+            Stand::Blocked => match (&self.clash, &self.to) {
+                (Some(c), _) => c.clone(),
+                (_, Some(Err(e))) => e.clone(),
+                _ => String::new(),
+            },
+            Stand::Right => "Has the right name".into(),
+            Stand::Read => "Named by its old name: not looked up".into(),
+            Stand::Ready => "Ready".into(),
+        }
+    }
+
+    pub fn goes(&self) -> bool {
+        self.item.picked && matches!(self.to, Some(Ok(_))) && matches!(self.stand(), Stand::Ready | Stand::Read)
+    }
+
+    pub fn edit(&mut self) -> &mut Item {
+        self.done = None;
+        Arc::make_mut(&mut self.item)
+    }
+}
+
+pub struct Toast {
+    pub text: String,
+    pub good: bool,
+    until: Instant,
+    /// A batch it offers to put back.
+    undo: Option<String>,
+}
+
+#[derive(Default)]
+pub struct Counts {
+    pub all: usize,
+    pub go: usize,
+    pub look: usize,
+    pub right: usize,
+    pub done: usize,
+    /// Ticked and able to be renamed.
+    pub ready: usize,
+    pub ticked: usize,
+    pub odd: usize,
+    pub unasked: usize,
+    /// New files that wait to be looked at.
+    pub held: usize,
+}
+
+/// What is typed about the selected file.
+#[derive(Default)]
+pub struct Form {
+    pub of: Option<Id>,
+    pub title: String,
+    pub year: String,
+    pub season: String,
+    pub episode: String,
+    pub name: String,
+    pub search: String,
+}
+
+pub struct App {
+    pub st: Settings,
+    pub work: Work,
+    pub tab: Tab,
+    pub rows: Vec<Row>,
+    next: Id,
+    pub view: Vec<usize>,
+    pub dirty: bool,
+    pub counts: Counts,
+    pub filter: Filter,
+    pub sort: (Sort, bool),
+    pub find: String,
+    pub focus_find: bool,
+    /// Go to the title in the side panel.
+    pub focus_title: bool,
+    /// The main button of this page was pressed on the keyboard.
+    pub go_now: bool,
+    pub show_keys: bool,
+    /// Something was being typed a moment ago: Escape then only ends that.
+    pub typing: bool,
+    /// Letters typed to jump to a name, and when.
+    pub jump: Option<(String, Instant)>,
+    pub sel: BTreeSet<Id>,
+    pub cursor: Option<Id>,
+    pub anchor: Option<Id>,
+    pub follow: bool,
+    pub scrolled: f32,
+    /// Where old names end, in each layout.
+    pub split: [f32; 3],
+    pub laid: Shape,
+    pub groups: crate::groups::Groups,
+    pub facets: crate::layout::Facets,
+    pub kind_only: Option<Kind>,
+    pub from_only: Option<PathBuf>,
+    pub weighed: ((usize, Option<Id>, usize), u64),
+    pub hint: Option<Kind>,
+    pub busy: HashMap<Lane, usize>,
+    pub progress: HashMap<Lane, (String, f32)>,
+    plan_at: Option<Instant>,
+    pub wait: Duration,
+    pub orders: HashMap<String, Arc<Vec<Order>>>,
+    pub numbering: HashMap<String, Numbering>,
+    pub action: Action,
+    pub form: Form,
+    pub preview: Preview,
+    pub network: Network,
+    save_at: Option<Instant>,
+    pub toasts: Vec<Toast>,
+    pub problems: Vec<String>,
+    show_problems: bool,
+    records: Option<(Vec<PathBuf>, usize, bool)>,
+    pub hide_odd: bool,
+    pub past: Vec<Past>,
+    pub past_all: i64,
+    pub past_find: String,
+    pub past_sel: Option<String>,
+    held: HashMap<String, Batch>,
+    pub last: Option<String>,
+    pub presets: Vec<Preset>,
+    pub preset: usize,
+    pub saving: crate::saves::Measuring,
+    /// The new file is looked at, not the old one.
+    pub see_new: Option<Id>,
+    pub into: (bool, bool),
+    closing: bool,
+    pub prefs: Prefs,
+    pub page: Page,
+    pub inside: Option<crate::inside::Inside>,
+    pub names: Option<crate::names::NamesWindow>,
+    setup: Option<Setup>,
+    tools_asked: bool,
+}
+
+impl App {
+    pub fn new(ctx: &egui::Context, st: Settings, open: Vec<PathBuf>, preview: Preview) -> App {
+        wmr_ui::theme::setup(ctx);
+        let wake = ctx.clone();
+        witty_sites(&st);
+        let (prefs, setup) = (Prefs::new(&st), (!st.set_up).then(Setup::new));
+        let mut a = App {
+            work: Work::new(move || wake.request_repaint()),
+            st,
+            tab: Tab::Rename,
+            rows: Vec::new(),
+            next: 0,
+            view: Vec::new(),
+            dirty: true,
+            counts: Counts::default(),
+            filter: Filter::All,
+            sort: (Sort::Added, false),
+            find: String::new(),
+            focus_find: false,
+            focus_title: false,
+            go_now: false,
+            show_keys: false,
+            typing: false,
+            jump: None,
+            sel: BTreeSet::new(),
+            cursor: None,
+            anchor: None,
+            follow: false,
+            scrolled: 0.0,
+            split: [0.43, 0.36, 0.55],
+            laid: Shape::Workbench,
+            groups: Default::default(),
+            facets: Default::default(),
+            kind_only: None,
+            from_only: None,
+            weighed: Default::default(),
+            hint: None,
+            busy: HashMap::new(),
+            progress: HashMap::new(),
+            plan_at: None,
+            wait: Duration::ZERO,
+            orders: HashMap::new(),
+            numbering: HashMap::new(),
+            action: Action::Move,
+            form: Form::default(),
+            preview,
+            network: Network::default(),
+            save_at: None,
+            toasts: Vec::new(),
+            problems: Vec::new(),
+            show_problems: false,
+            records: None,
+            hide_odd: false,
+            past: Vec::new(),
+            past_all: 0,
+            past_find: String::new(),
+            past_sel: None,
+            held: HashMap::new(),
+            last: None,
+            presets: convert::presets(),
+            preset: 0,
+            saving: Default::default(),
+            see_new: None,
+            into: (true, false),
+            closing: false,
+            prefs,
+            page: Page::General,
+            inside: None,
+            names: None,
+            setup,
+            tools_asked: false,
+        };
+
+        if !open.is_empty() {
+            a.add(open);
+        }
+        a
+    }
+
+    pub fn is_busy(&self, l: Lane) -> bool {
+        self.busy.get(&l).is_some_and(|n| *n > 0)
+    }
+
+    /// Files are being changed: nothing else may touch them.
+    pub fn held_up(&self) -> bool {
+        [Lane::Rename, Lane::Convert, Lane::Chapters, Lane::Subs, Lane::Extract].iter().any(|l| self.is_busy(*l))
+    }
+
+    /// Nothing runs and nothing waits to.
+    #[cfg(test)]
+    pub fn settled(&self) -> bool {
+        self.plan_at.is_none() && self.busy.values().all(|n| *n == 0)
+    }
+
+    pub fn start(&mut self, l: Lane) {
+        *self.busy.entry(l).or_default() += 1;
+    }
+
+    pub fn at(&self, id: Id) -> Option<usize> {
+        self.rows.binary_search_by_key(&id, |r| r.id).ok()
+    }
+
+    pub fn current(&self) -> Option<usize> {
+        self.cursor.filter(|c| self.sel.contains(c)).and_then(|c| self.at(c))
+    }
+
+    /// The selected files, or all that are ticked when there is one or none.
+    pub fn chosen(&self) -> Vec<(Id, Arc<Item>)> {
+        let many = self.sel.len() > 1;
+        self.rows.iter().filter(|r| if many { self.sel.contains(&r.id) } else { r.item.picked }).map(|r| (r.id, r.item.clone())).collect()
+    }
+
+    pub fn toast(&mut self, text: impl Into<String>, good: bool) {
+        self.toast_undo(text, good, None);
+    }
+
+    fn toast_undo(&mut self, text: impl Into<String>, good: bool, undo: Option<String>) {
+        let secs = if good && undo.is_none() { 5 } else { 12 };
+        self.toasts.push(Toast { text: text.into(), good, until: Instant::now() + Duration::from_secs(secs), undo });
+        if self.toasts.len() > 4 {
+            self.toasts.remove(0);
+        }
+    }
+
+    /// The settings changed: they are written a moment later, not for every letter.
+    pub fn changed(&mut self) {
+        self.save_at = Some(Instant::now() + Duration::from_millis(500));
+        self.plan();
+    }
+
+    pub fn plan(&mut self) {
+        self.dirty = true;
+        self.plan_at = Some(Instant::now() + Duration::from_millis(120));
+    }
+
+    pub fn save_now(&mut self) {
+        self.save_at = None;
+        if let Err(e) = self.st.save() {
+            log::failure("The settings couldn't be saved", &e.to_string());
+            self.toast(format!("The settings couldn't be saved: {e}"), false);
+        }
+    }
+
+    pub fn add(&mut self, paths: Vec<PathBuf>) {
+        if self.is_busy(Lane::Scan) {
+            return self.toast("Still reading the last folder: wait for it or stop it first", false);
+        }
+        self.start(Lane::Scan);
+        self.work.scan(paths, self.hint, &self.st);
+    }
+
+    pub fn look_up(&mut self, only_new: bool) {
+        if self.is_busy(Lane::Match) {
+            return;
+        }
+        let many = self.sel.len() > 1 || !only_new;
+        let list: Vec<_> = self
+            .rows
+            .iter()
+            .filter(|r| if many { self.sel.contains(&r.id) } else { r.item.picked && r.item.found.is_none() && r.done.is_none() })
+            .map(|r| (r.id, r.item.clone()))
+            .collect();
+        if list.is_empty() {
+            return self.toast("Every ticked file has been looked up", true);
+        }
+        self.start(Lane::Match);
+        self.work.find(list, self.st.clone(), self.numbering.clone());
+    }
+
+    pub fn rename(&mut self) {
+        if self.held_up() || self.is_busy(Lane::Match) || self.plan_at.is_some() || self.is_busy(Lane::Plan) {
+            return;
+        }
+        let list: Vec<(Item, PathBuf)> =
+            self.rows.iter().filter(|r| r.goes()).filter_map(|r| Some(((*r.item).clone(), r.to.as_ref()?.as_ref().ok()?.clone()))).collect();
+        if list.is_empty() {
+            return;
+        }
+        self.preview.stop();
+        self.start(Lane::Rename);
+        let orders = self.orders.iter().map(|(k, v)| (k.clone(), (**v).clone())).collect();
+        self.work.rename(list, self.st.clone(), Order2 { action: self.action, metadata: self.st.metadata }, orders);
+    }
+
+    pub fn undo(&mut self, id: String) {
+        if self.held_up() {
+            return self.toast("Wait until the running job is done", false);
+        }
+        self.preview.stop();
+        self.start(Lane::Rename);
+        self.work.undo(id.clone(), self.held.get(&id).cloned(), self.st.clone());
+    }
+
+    pub fn ask_past(&mut self) {
+        if !self.is_busy(Lane::History) {
+            self.start(Lane::History);
+            self.work.past(self.past_find.clone());
+        }
+    }
+
+    /// Gives the files of a show their numbers again, after another order was chosen.
+    pub fn renumber(&mut self, key: &str) {
+        let Some(orders) = self.orders.get(key).cloned() else { return };
+        let n = self.numbering.get(key).cloned().unwrap_or_default();
+        for r in &mut self.rows {
+            if let Some(f) = r.item.found.clone().filter(|f| job::show_key(f) == key) {
+                job::take(r.edit(), &f, &orders, &n);
+            }
+        }
+        self.form.of = None;
+        self.plan();
+    }
+
+    fn doubts(found: Option<&Found>, orders: &[Order]) -> Arc<Vec<Doubt>> {
+        Arc::new(found.map(|f| vet::title(f, orders)).unwrap_or_default())
+    }
+
+    fn hear(&mut self, ctx: &egui::Context, m: Msg) {
+        match m {
+            Msg::Found(items) => {
+                let have: std::collections::HashSet<PathBuf> = self.rows.iter().map(|r| r.item.path.clone()).collect();
+                for it in items.into_iter().filter(|i| !have.contains(&i.path)) {
+                    let id = self.next;
+                    self.next += 1;
+                    self.rows.push(Row { id, name: it.name(), item: Arc::new(it), ..Row::default() });
+                }
+                self.plan();
+            }
+            Msg::Records(dirs, n) => match self.st.import_records {
+                Remember::Always => {
+                    self.start(Lane::History);
+                    self.work.import(dirs);
+                }
+                Remember::Never => {}
+                Remember::Ask => match &mut self.records {
+                    Some((d, m, _)) => {
+                        d.extend(dirs);
+                        *m += n;
+                    }
+                    None => self.records = Some((dirs, n, false)),
+                },
+            },
+            Msg::Looking(ids) => {
+                for id in ids {
+                    if let Some(i) = self.at(id) {
+                        self.rows[i].looking = true;
+                    }
+                }
+                self.dirty = true;
+            }
+            Msg::Matched { items, all, orders, problem } => {
+                let doubts = Self::doubts(items.first().and_then(|(_, i)| i.found.as_ref()), orders.as_ref().map_or(&[], |o| &o.1));
+                if !doubts.is_empty() {
+                    log::info(&format!("{} sent odd data: {}", doubts[0].source, doubts.iter().map(|d| format!("{} ({})", d.what, d.value)).collect::<Vec<_>>().join("; ")));
+                }
+                if let Some((k, o)) = orders {
+                    self.orders.insert(k, Arc::new(o));
+                }
+                let all = Arc::new(all);
+                for (id, mut it) in items {
+                    let Some(i) = self.at(id) else { continue };
+                    let r = &mut self.rows[i];
+                    r.looking = false;
+                    // Ticked or moved while it was looked up.
+                    it.picked = r.item.picked;
+                    it.path = r.item.path.clone();
+                    it.chars = r.item.chars.clone();
+                    r.why = if it.found.is_some() { None } else { problem.clone() };
+                    r.doubts = doubts.clone();
+                    r.allowed = false;
+                    r.done = None;
+                    r.item = Arc::new(it);
+                    if !all.is_empty() {
+                        r.cands = all.clone();
+                    }
+                }
+                self.form.of = None;
+                self.plan();
+            }
+            Msg::Planned(p) => {
+                for r in &mut self.rows {
+                    r.clash = None;
+                    r.odd.clear();
+                }
+                for (id, to) in p.paths {
+                    let Some(i) = self.at(id) else { continue };
+                    let r = &mut self.rows[i];
+                    r.shown = to.as_ref().map(|t| parts_from(&r.item.path, t)).unwrap_or_default();
+                    r.to = Some(to);
+                    r.clash = p.clashes.get(&id).cloned();
+                }
+                for (id, o) in p.odd {
+                    if let Some(i) = self.at(id) {
+                        self.rows[i].odd = o;
+                    }
+                }
+                self.wait = p.wait;
+                self.dirty = true;
+            }
+            Msg::Progress(l, s, f) => {
+                self.progress.insert(l, (s, f));
+            }
+            Msg::Renamed(r) => match *r {
+                Err(e) => {
+                    self.problems.push(e.clone());
+                    self.toast(e, false);
+                }
+                Ok(o) => {
+                    let mut bad: HashMap<PathBuf, String> = o.failed.iter().map(|(s, e)| (s.from.clone(), e.clone())).collect();
+                    for r in &mut self.rows {
+                        if let Some(to) = o.moved.get(&r.item.path) {
+                            let it = Arc::make_mut(&mut r.item);
+                            it.path = to.clone();
+                            r.name = it.name();
+                            r.done = Some(Ok(()));
+                        } else if let Some(e) = bad.remove(&r.item.path) {
+                            r.done = Some(Err(e));
+                        }
+                    }
+                    self.problems.extend(o.failed.iter().map(|(s, e)| format!("{}: {e}", s.from.display())));
+                    self.problems.extend(o.notes);
+                    let (n, x) = (o.moved.len(), o.failed.len());
+                    let s = |n: usize| if n == 1 { "" } else { "s" };
+                    let text = match (n, x) {
+                        (n, 0) => format!("{n} file{} renamed", s(n)),
+                        (n, x) => format!("{n} file{} renamed, {x} not", s(n)),
+                    };
+                    let id = o.batch.id.clone();
+                    if !o.batch.steps.is_empty() {
+                        self.last = Some(id.clone());
+                        self.held.insert(id.clone(), o.batch);
+                    }
+                    let undo = self.last.clone().filter(|l| *l == id);
+                    self.toast_undo(text, x == 0, undo);
+                    self.plan();
+                }
+            },
+            Msg::Undone { id, back, failed, batch } => {
+                let to: HashMap<PathBuf, PathBuf> = back.into_iter().collect();
+                for r in &mut self.rows {
+                    if let Some(p) = to.get(&r.item.path) {
+                        let it = r.edit();
+                        it.path = p.clone();
+                        r.name = r.item.name();
+                    }
+                }
+                self.problems.extend(failed.iter().map(|(s, e)| format!("{}: {e}", s.from.display())));
+                if batch.undone {
+                    self.held.remove(&id);
+                    self.last = self.last.take().filter(|l| *l != id);
+                } else {
+                    self.held.insert(id, *batch);
+                }
+                let n = to.len();
+                self.toast(if failed.is_empty() { format!("{n} put back") } else { format!("{n} put back, {} not", failed.len()) }, failed.is_empty());
+                self.plan();
+            }
+            Msg::Subs(id, r) => {
+                if let Some(i) = self.at(id) {
+                    match r {
+                        Ok(v) => {
+                            self.rows[i].sub_note = v.is_empty().then(|| Err("None found".into())).or(Some(Ok(format!("{} found", v.len()))));
+                            self.rows[i].subs = v;
+                        }
+                        Err(e) => self.rows[i].sub_note = Some(Err(e)),
+                    }
+                }
+            }
+            Msg::SubNote(id, r) => {
+                if let Some(i) = self.at(id) {
+                    self.rows[i].sub_note = Some(r);
+                }
+            }
+            Msg::SubDoubt(id, sub) => {
+                if let Some(i) = self.at(id) {
+                    self.rows[i].sub_odd = Some(sub);
+                }
+            }
+            Msg::Chapters(id, sets, problems) => {
+                if let Some(i) = self.at(id) {
+                    self.rows[i].set_note = Some(if sets.is_empty() {
+                        Err(problems.first().cloned().unwrap_or_else(|| "None found".into()))
+                    } else {
+                        Ok(format!("{} list{}", sets.len(), if sets.len() == 1 { "" } else { "s" }))
+                    });
+                    // One that may not fit, or looks odd, waits for a person.
+                    self.rows[i].sets =
+                        sets.into_iter().map(|s| (s.fit != wmr_core::chapters::Fit::Title && vet::chapters(&s, None).is_empty(), s)).collect();
+                }
+            }
+            Msg::ChapterNote(id, r) => {
+                if let Some(i) = self.at(id) {
+                    self.rows[i].set_note = Some(r);
+                }
+            }
+            Msg::Convert(id, r) => {
+                if let Some(i) = self.at(id) {
+                    self.rows[i].conv = Some(r);
+                }
+            }
+            Msg::Made(id, h) => self.was_made(id, *h),
+            Msg::Settled(id, kept, r) => self.was_settled(id, kept, r),
+            Msg::Measured(id, of, m) => self.measured(id, of, m),
+            Msg::Names(id, there) => self.names_read(id, there),
+            Msg::Inside(id, r) => {
+                if let Some(w) = &mut self.inside {
+                    match r {
+                        Ok(v) => drop(w.parts.insert(id, v)),
+                        Err(e) => w.bad.push(e),
+                    }
+                }
+            }
+            Msg::Took(t) => {
+                if let Some(w) = &mut self.inside {
+                    w.took.made.extend(t.made);
+                    w.took.there += t.there;
+                    w.took.failed.extend(t.failed);
+                }
+            }
+            Msg::Past(v, n) => {
+                self.past = v;
+                self.past_all = n;
+            }
+            Msg::Said(Ok(s)) => self.toast(s, true),
+            Msg::Said(Err(s)) => {
+                self.problems.push(s.clone());
+                self.toast(s, false);
+            }
+            Msg::Token(r) => {
+                if let Ok(t) = &r {
+                    self.st.opensubtitles_token.clone_from(t);
+                    self.changed();
+                }
+                if let Some(s) = &mut self.setup {
+                    s.signed_in(r.clone());
+                }
+                self.prefs.signed_in(r);
+            }
+            Msg::Parts(p, v) => {
+                if let Some(s) = &mut self.setup {
+                    s.tools(p.clone(), v.clone());
+                }
+                self.prefs.tools(p, v);
+            }
+            Msg::Still(id, jpg) => {
+                if let (Some(i), Some(img)) = (self.at(id), jpg.and_then(|j| image::load_from_memory(&j).ok())) {
+                    let img = img.to_rgba8();
+                    let path = self.film_path(i);
+                    self.preview.still(ctx, &path, Some((img.width(), img.height(), img.into_raw())));
+                }
+            }
+            Msg::Done(l) => {
+                if let Some(n) = self.busy.get_mut(&l) {
+                    *n = n.saturating_sub(1);
+                }
+                if !self.is_busy(l) {
+                    self.progress.remove(&l);
+                    if l == Lane::Extract {
+                        self.took_out();
+                    }
+                    if l == Lane::Match {
+                        self.rows.iter_mut().for_each(|r| r.looking = false);
+                        self.dirty = true;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Everything that isn't drawing. Called before each picture.
+    pub fn tick(&mut self, ctx: &egui::Context) {
+        let begin = Instant::now();
+        // A flood of news can't freeze the window.
+        while begin.elapsed() < Duration::from_millis(10) {
+            let Ok(m) = self.work.rx.try_recv() else { break };
+            self.hear(ctx, m);
+            ctx.request_repaint();
+        }
+        if self.save_at.is_some_and(|t| t <= begin) {
+            self.save_now();
+        }
+        if let Some(t) = self.plan_at {
+            let free = ![Lane::Plan, Lane::Rename, Lane::Scan].iter().any(|l| self.is_busy(*l));
+            if free && t <= begin {
+                self.plan_at = None;
+                self.start(Lane::Plan);
+                self.work.plan(self.rows.iter().map(|r| (r.id, r.item.clone())).collect(), self.st.clone());
+            } else if free {
+                ctx.request_repaint_after(t - begin);
+            }
+        }
+        if let Some(t) = self.save_at {
+            ctx.request_repaint_after(t.saturating_duration_since(begin));
+        }
+        let before = self.toasts.len();
+        self.toasts.retain(|t| t.until > begin);
+        if let Some(t) = self.toasts.iter().map(|t| t.until).min() {
+            ctx.request_repaint_after(t.saturating_duration_since(begin));
+        }
+        if before != self.toasts.len() {
+            ctx.request_repaint();
+        }
+        if self.dirty {
+            self.dirty = false;
+            self.saving.over = false;
+            self.sift();
+        }
+        self.measure();
+        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| Some(f.path().to_path_buf())).collect());
+        if !dropped.is_empty() {
+            self.add(dropped);
+        }
+        if ctx.input(|i| i.viewport().close_requested()) && self.held_up() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.closing = true;
+        }
+        if self.closing && !self.held_up() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    pub fn sift(&mut self) {
+        let words: Vec<String> = self.find.to_lowercase().split_whitespace().map(str::to_owned).collect();
+        self.facets = self.facets();
+        // A choice that nothing is left of would hide everything.
+        self.kind_only = self.kind_only.filter(|k| self.facets.kinds.contains_key(k));
+        self.from_only = self.from_only.take().filter(|p| self.facets.places.iter().any(|x| x.0 == *p));
+        let mut c = Counts { all: self.rows.len(), ..Counts::default() };
+        let mut view = Vec::new();
+        for (i, r) in self.rows.iter().enumerate() {
+            let s = r.stand();
+            c.go += usize::from(Filter::Go.takes(s));
+            c.look += usize::from(Filter::Look.takes(s));
+            c.right += usize::from(s == Stand::Right);
+            c.done += usize::from(s == Stand::Done);
+            c.ready += usize::from(r.goes());
+            c.ticked += usize::from(r.item.picked);
+            c.odd += usize::from(!r.odd.is_empty() && !matches!(s, Stand::Done | Stand::Right));
+            c.held += usize::from(r.held.is_some());
+            c.unasked += usize::from(r.item.picked && r.item.found.is_none() && r.done.is_none());
+            let hit = words.is_empty() || {
+                let t = format!("{}\n{}", r.name, r.shown).to_lowercase();
+                words.iter().all(|w| t.contains(w))
+            };
+            let narrowed = self.kind_only.is_none_or(|k| r.item.info.kind == k) && self.from_only.as_ref().is_none_or(|p| r.item.path.starts_with(p));
+            if self.filter.takes(s) && hit && narrowed {
+                view.push(i);
+            }
+        }
+        let rows = &self.rows;
+        match self.sort.0 {
+            Sort::Added => {}
+            Sort::Name => view.sort_by_cached_key(|i| job::natural(&rows[*i].name)),
+            Sort::New => view.sort_by_cached_key(|i| job::natural(&rows[*i].shown)),
+            Sort::Stand => view.sort_by_key(|i| rows[*i].stand()),
+            Sort::Kind => view.sort_by_key(|i| rows[*i].item.info.kind),
+            Sort::Size => view.sort_by_key(|i| std::cmp::Reverse(rows[*i].item.size)),
+        }
+        if self.sort.1 {
+            view.reverse();
+        }
+        self.view = view;
+        self.counts = c;
+        if self.st.layout == Shape::Titles {
+            self.gather();
+        }
+    }
+
+    pub fn remove(&mut self, ids: &BTreeSet<Id>) {
+        let next = self.next_after(ids);
+        self.rows.retain(|r| !ids.contains(&r.id));
+        self.sel = next.into_iter().collect();
+        (self.cursor, self.anchor) = (next, next);
+        self.preview.stop();
+        // At once: the list is drawn before the next look at the rows.
+        self.sift();
+        self.plan();
+    }
+
+    pub fn tick_rows(&mut self, ids: &BTreeSet<Id>, on: bool) {
+        for r in self.rows.iter_mut().filter(|r| ids.contains(&r.id)) {
+            Arc::make_mut(&mut r.item).picked = on;
+        }
+        self.plan();
+    }
+
+    /// Selects the row at a place in the view.
+    pub fn pick(&mut self, at: usize, range: bool, toggle: bool) {
+        let Some(id) = self.view.get(at).map(|i| self.rows[*i].id) else { return };
+        if range {
+            if !toggle {
+                self.sel.clear();
+            }
+            let a = self.anchor.and_then(|a| self.view.iter().position(|i| self.rows[*i].id == a)).unwrap_or(at);
+            self.sel.extend(self.view[a.min(at)..=a.max(at)].iter().map(|i| self.rows[*i].id));
+            // Where a range began stays, so that the next Shift starts there too.
+            self.anchor = self.view.get(a).map(|i| self.rows[*i].id);
+        } else if toggle {
+            if !self.sel.remove(&id) {
+                self.sel.insert(id);
+            }
+            self.anchor = Some(id);
+        } else {
+            self.sel = [id].into();
+            self.anchor = Some(id);
+        }
+        self.cursor = Some(id);
+    }
+
+    pub fn modal_open(&self) -> bool {
+        self.setup.is_some() || self.inside.is_some() || self.names.is_some() || self.show_keys || self.network.open || self.records.is_some() || self.show_problems || self.closing
+    }
+
+    pub fn draw(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        ctx.set_theme(if self.st.light { egui::Theme::Light } else { egui::Theme::Dark });
+        if self.laid == Shape::Titles && !matches!(self.tab, Tab::Prefs | Tab::History) {
+            self.title_keys(&ctx);
+        }
+        self.keys(&ctx);
+        let k = colors(ui);
+        self.arrange(ui);
+        if let Some(mut s) = self.setup.take() {
+            let (asks, done) = s.show(&ctx, &mut self.st);
+            if !std::mem::replace(&mut self.tools_asked, true) {
+                self.check_tools();
+            }
+            self.answer(asks);
+            if done {
+                self.changed();
+            } else {
+                self.setup = Some(s);
+            }
+        }
+        let asked = self.network.show(&ctx, &mut self.st);
+        if asked.changed {
+            self.changed();
+        }
+        if !asked.add.is_empty() {
+            self.add(asked.add);
+        }
+        self.inside_window(&ctx);
+        self.names_window(&ctx);
+        self.keys_window(&ctx);
+        self.windows(&ctx);
+        self.show_toasts(&ctx);
+        if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
+            let r = ctx.content_rect().shrink(6.0);
+            let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop")));
+            p.rect(r, 8.0, k.accent.gamma_multiply(0.18), egui::Stroke::new(2.0, k.accent), egui::StrokeKind::Inside);
+            p.text(r.center(), egui::Align2::CENTER_CENTER, "Let go to add these", bold(18.0), k.text);
+        }
+    }
+
+    pub fn top(&mut self, ui: &mut Ui) {
+        let k = colors(ui);
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), egui::Sense::hover());
+            logo(ui.painter(), r);
+            ui.spacing_mut().item_spacing.x = 0.0;
+            for (t, c) in [("Witty", k.text), ("Media", k.accent_text), ("Renamer", k.text)] {
+                ui.label(RichText::new(t).font(bold(13.0)).color(c));
+            }
+            ui.add_space(12.0);
+            for (t, name) in [
+                (Tab::Rename, "Rename"),
+                (Tab::Subtitles, "Subtitles"),
+                (Tab::Chapters, "Chapters"),
+                (Tab::Convert, "Convert"),
+                (Tab::History, "History"),
+            ] {
+                let on = self.tab == t;
+                let g = ui.painter().layout_no_wrap(name.into(), if on { bold(12.5) } else { wmr_ui::theme::font(12.5) }, if on { k.text } else { k.dim });
+                let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0, 26.0), egui::Sense::click());
+                resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, name));
+                if resp.hovered() || resp.has_focus() {
+                    ui.painter().rect_filled(r, 5.0, k.hover);
+                }
+                if on {
+                    ui.painter().line_segment([r.left_bottom() + vec2(10.0, -1.0), r.right_bottom() + vec2(-10.0, -1.0)], egui::Stroke::new(2.0, k.accent));
+                }
+                ui.painter().galley(r.center() - g.size() / 2.0, g, k.text);
+                if resp.clicked() {
+                    self.tab = t;
+                    if t == Tab::History {
+                        self.ask_past();
+                    }
+                }
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                self.jobs(ui);
+            });
+        });
+    }
+
+    /// What is running, and the preferences.
+    fn jobs(&mut self, ui: &mut Ui) {
+        let k = colors(ui);
+        let on = self.tab == Tab::Prefs;
+        if wmr_ui::widgets::icon_button_in(ui, Icon::Gear, "Preferences", on.then_some(k.accent_text)).clicked() {
+            self.tab = if on { Tab::Rename } else { Tab::Prefs };
+            if !on {
+                self.check_tools();
+            }
+        }
+        self.lanes(ui, 190.0);
+    }
+
+    pub fn has_problems(&self) -> bool {
+        !self.problems.is_empty()
+    }
+
+    pub fn problem_button(&mut self, ui: &mut Ui, words: bool) {
+        let n = self.problems.len();
+        if n == 0 {
+            return;
+        }
+        let text = format!("{n} problem{}", if n == 1 { "" } else { "s" });
+        let c = colors(ui).bad;
+        let hit = if words {
+            ui.add(egui::Button::new(RichText::new(&text).color(c)).frame(false)).clicked()
+        } else {
+            wmr_ui::widgets::icon_button_in(ui, Icon::Warn, &text, Some(c)).clicked()
+        };
+        self.show_problems |= hit;
+    }
+
+    /// The work that is shown: which, what it says, and how far it is where that is known.
+    pub fn running(&self) -> Vec<(Lane, String, Option<f32>)> {
+        let mut lanes: Vec<Lane> = self.busy.iter().filter(|(l, n)| **n > 0 && !matches!(l, Lane::Plan)).map(|(l, _)| *l).collect();
+        lanes.sort();
+        let of = |l: Lane| {
+            let (s, f) = self.progress.get(&l).cloned().unwrap_or(("Working…".into(), 0.0));
+            (l, s, (!matches!(l, Lane::Other | Lane::History)).then_some(f))
+        };
+        lanes.into_iter().take(2).map(of).collect()
+    }
+
+    pub fn busy_now(&self) -> usize {
+        self.running().len()
+    }
+
+    fn windows(&mut self, ctx: &egui::Context) {
+        if let Some((dirs, n, mut keep)) = self.records.take() {
+            let mut open = true;
+            let m = egui::Modal::new(egui::Id::unique("records")).show(ctx, |ui| {
+                ui.set_width(420.0);
+                ui.label(RichText::new("Earlier renames were found").font(bold(14.0)));
+                note(ui, &format!("{} folder{} here keep a .wittymediarenamer file, with {n} renames your history doesn't have. Added to the history, they can be searched and put back.", dirs.len(), if dirs.len() == 1 { "" } else { "s" }));
+                egui::ScrollArea::vertical().max_height(90.0).show(ui, |ui| {
+                    for d in dirs.iter().take(200) {
+                        wmr_ui::widgets::cut(ui, RichText::new(d.display().to_string()).size(11.0).color(colors(ui).faint));
+                    }
+                });
+                ui.checkbox(&mut keep, "Do the same from now on, without asking");
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                    let yes = primary(ui, "Add to history", true).clicked();
+                    let no = ui.add(egui::Button::new("Leave them").min_size(vec2(0.0, 26.0))).clicked();
+                    if keep && (yes || no) {
+                        self.st.import_records = if yes { Remember::Always } else { Remember::Never };
+                        self.changed();
+                    }
+                    if yes {
+                        self.start(Lane::History);
+                        self.work.import(dirs.clone());
+                    }
+                    open = !(yes || no);
+                });
+            });
+            if open && !m.should_close() {
+                self.records = Some((dirs, n, keep));
+            }
+        }
+        if self.show_problems {
+            let m = egui::Modal::new(egui::Id::unique("problems")).show(ctx, |ui| {
+                ui.set_width((ctx.content_rect().width() - 80.0).min(680.0));
+                ui.label(RichText::new("What didn't work").font(bold(14.0)));
+                note(ui, &format!("The log explains each in more detail: {}", log::dir().display()));
+                ui.separator();
+                let h = 18.0;
+                egui::ScrollArea::vertical().max_height(300.0).auto_shrink([false, true]).show_rows(ui, h, self.problems.len(), |ui, r| {
+                    for p in &self.problems[r] {
+                        ui.allocate_ui(vec2(ui.available_width(), h), |ui| wmr_ui::widgets::cut(ui, p.as_str()));
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if ui.button("Copy all").clicked() {
+                        ctx.copy_text(self.problems.join("\n"));
+                    }
+                    if ui.button("Open the log folder").clicked() {
+                        open(&log::dir());
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if primary(ui, "Close", true).clicked() {
+                            self.show_problems = false;
+                        }
+                        if ui.button("Clear").clicked() {
+                            self.problems.clear();
+                            self.show_problems = false;
+                        }
+                    });
+                });
+            });
+            if m.should_close() {
+                self.show_problems = false;
+            }
+        }
+        if self.closing {
+            egui::Modal::new(egui::Id::unique("closing")).show(ctx, |ui| {
+                ui.set_width(340.0);
+                ui.label(RichText::new("A job is still running").font(bold(14.0)));
+                note(ui, "It can stop after the file it is at. Nothing is left half done, and what was renamed can be put back.");
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                    if primary(ui, "Stop and close", true).clicked() {
+                        [Lane::Rename, Lane::Convert, Lane::Chapters, Lane::Subs, Lane::Extract].iter().for_each(|l| self.work.stop(*l));
+                    }
+                    if ui.add(egui::Button::new("Keep working").min_size(vec2(0.0, 26.0))).clicked() {
+                        self.closing = false;
+                    }
+                });
+            });
+        }
+    }
+
+    fn show_toasts(&mut self, ctx: &egui::Context) {
+        let mut undo = None;
+        let mut gone = None;
+        egui::Area::new(egui::Id::unique("toasts")).anchor(egui::Align2::LEFT_BOTTOM, vec2(12.0, -84.0)).order(egui::Order::Foreground).show(ctx, |ui| {
+            let k = colors(ui);
+            for (i, t) in self.toasts.iter().enumerate() {
+                let c = if t.good { k.good } else { k.bad };
+                egui::Frame::new().fill(k.raised).stroke(egui::Stroke::new(1.0, c)).corner_radius(6).inner_margin(egui::Margin::symmetric(10, 5)).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(vec2(13.0, 13.0), egui::Sense::hover());
+                        wmr_ui::theme::icon(ui.painter(), r, if t.good { Icon::Check } else { Icon::Warn }, c);
+                        ui.add(egui::Label::new(&t.text).wrap_mode(egui::TextWrapMode::Extend));
+                        if let Some(id) = &t.undo && ui.button("Undo").clicked() {
+                            undo = Some(id.clone());
+                            gone = Some(i);
+                        }
+                        if icon_button(ui, Icon::Cross, "Hide").clicked() {
+                            gone = Some(i);
+                        }
+                    });
+                });
+            }
+        });
+        if let Some(i) = gone {
+            self.toasts.remove(i);
+        }
+        if let Some(id) = undo {
+            self.undo(id);
+        }
+    }
+
+    pub fn check_tools(&mut self) {
+        self.st.use_tools();
+        self.start(Lane::Other);
+        self.work.tools();
+    }
+
+    pub fn answer(&mut self, asks: Vec<Ask>) {
+        for a in asks {
+            match a {
+                Ask::Changed => self.changed(),
+                Ask::CheckTools => self.check_tools(),
+                Ask::SignIn { key, user, password } => {
+                    self.start(Lane::Other);
+                    self.work.sign_in(key, user, password);
+                }
+                Ask::OpenNetwork => self.network.open = true,
+                Ask::OpenFolder(p) => open(&p),
+                Ask::ImportFolder(p) => {
+                    self.start(Lane::History);
+                    self.work.import(vec![p]);
+                }
+                Ask::ClearHistory => {
+                    self.held.clear();
+                    self.last = None;
+                    self.start(Lane::History);
+                    self.work.clear_past();
+                }
+                Ask::RestartLog => {
+                    self.save_now();
+                    if let Some(why) = log::start(&self.st) {
+                        self.toast(why, false);
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn preview_asks(&mut self, id: Id, asks: Vec<preview::Ask>) {
+        for a in asks {
+            match a {
+                preview::Ask::Still(p) => self.work.still(id, p, 60.0),
+                preview::Ask::Outside(p) => open(&p),
+            }
+        }
+    }
+}
+
+fn witty_sites(st: &Settings) {
+    wmr_core::netfs::set_sites(st.sites.clone());
+}
+
+/// The new path without the folders it shares with the old one.
+fn parts_from(from: &std::path::Path, to: &std::path::Path) -> String {
+    let same = from.components().zip(to.components()).take_while(|(a, b)| a == b).count();
+    let rest: PathBuf = to.components().skip(same).collect();
+    if rest.as_os_str().is_empty() { to.file_name().unwrap_or_default().to_string_lossy().into_owned() } else { rest.to_string_lossy().into_owned() }
+}
+
+/// Opens a file or folder in the system's own way.
+pub fn open(p: &std::path::Path) {
+    let program = if cfg!(target_os = "macos") { "/usr/bin/open" } else if cfg!(windows) { "explorer" } else { "xdg-open" };
+    if let Err(e) = wmr_core::tools::command(std::path::Path::new(program)).arg(wmr_core::tools::arg_path(p)).spawn() {
+        log::failure(&format!("{} couldn't be opened", p.display()), &e.to_string());
+    }
+}
+
+impl eframe::App for App {
+    fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.tick(ctx);
+    }
+    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        self.draw(ui);
+    }
+    fn on_exit(&mut self) {
+        self.save_now();
+        log::end();
+    }
+}

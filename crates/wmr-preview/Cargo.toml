@@ -1,0 +1,16 @@
+[package]
+name = "wmr-preview"
+description = "Plays a video small, so a person can see what a file is"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# The only place that talks to a C library. It runs in a process of its own.
+[lints.rust]
+unsafe_code = "allow"
+
+[dependencies]
+libloading = "0.9"

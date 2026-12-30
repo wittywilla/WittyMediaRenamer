@@ -1,0 +1,209 @@
+//! The first run: a few short steps, each of which can be passed over.
+
+use eframe::egui::{self, Button, Id, RichText, ScrollArea, Ui, vec2};
+use wmr_core::convert::Parts;
+use wmr_core::metadata::Mode;
+use wmr_core::settings::{Settings, data_dir};
+use wmr_ui::theme::{bold, colors, logo};
+use wmr_ui::widgets::{cut, field, note, primary, section};
+
+use crate::parts::{Cx, Held, at_right, cell, dense};
+use crate::{Ask, Versions, files, general, keys, tools};
+
+const STEPS: [&str; 6] = ["Welcome", "Details", "Keys", "History", "FFmpeg", "Done"];
+
+/// The first-run pages, in one window over the rest.
+#[derive(Default)]
+pub struct Setup {
+    /// Made when first shown: the settings are needed.
+    held: Option<Held>,
+    step: usize,
+}
+
+impl Setup {
+    pub fn new() -> Setup {
+        Setup::default()
+    }
+
+    /// The answer to [`Ask::CheckTools`].
+    pub fn tools(&mut self, parts: Parts, versions: Versions) {
+        if let Some(h) = &mut self.held {
+            h.tools(parts, versions);
+        }
+    }
+
+    /// The answer to [`Ask::SignIn`]. It is put in the settings at the next `show`.
+    pub fn signed_in(&mut self, r: Result<String, String>) {
+        if let Some(h) = &mut self.held {
+            h.signed_in(r);
+        }
+    }
+
+    /// True when it is finished: `set_up` is set then, and `Changed` asked for.
+    pub fn show(&mut self, ctx: &egui::Context, st: &mut Settings) -> (Vec<Ask>, bool) {
+        let mut asks = Vec::new();
+        let mut done = false;
+        // There is room here, so the guides are open from the start.
+        let held = self.held.get_or_insert_with(|| Held { guide: true, ..Held::new(st) });
+        held.take_token(st, &mut asks);
+        let area = ctx.content_rect().size();
+        let frame = egui::Frame::popup(&ctx.global_style()).inner_margin(egui::Margin::symmetric(14, 11));
+        egui::Modal::new(Id::unique("setup")).frame(frame).show(ctx, |ui| {
+            ui.set_width((area.x - 60.0).clamp(480.0, 700.0));
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
+                logo(ui.painter(), r);
+                ui.label(RichText::new("Set up WittyMediaRenamer").font(bold(15.0)));
+                at_right(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    for (i, s) in STEPS.iter().enumerate().rev() {
+                        if ui.add(Button::selectable(self.step == i, *s)).clicked() {
+                            self.step = i;
+                        }
+                    }
+                });
+            });
+            ui.separator();
+            let h = (area.y - 150.0).clamp(240.0, 500.0);
+            let mut cx = Cx { st, asks: &mut asks, held };
+            ScrollArea::vertical().id_salt(self.step).auto_shrink(false).max_height(h).min_scrolled_height(h).show(
+                ui,
+                |ui| {
+                    egui::Frame::new().inner_margin(egui::Margin { right: 10, ..Default::default() }).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        step(ui, &mut cx, self.step);
+                    });
+                },
+            );
+            ui.separator();
+            ui.horizontal(|ui| {
+                let last = self.step + 1 == STEPS.len();
+                if !last
+                    && ui
+                        .button("Skip the rest")
+                        .on_hover_text("Keep what is set. All of it is in Preferences too.")
+                        .clicked()
+                {
+                    done = true;
+                }
+                at_right(ui, |ui| {
+                    if primary(ui, if last { "Finish" } else { "Next" }, true).clicked() {
+                        if last { done = true } else { self.step += 1 }
+                    }
+                    if self.step > 0 && ui.add(Button::new("Back").min_size(vec2(0.0, 26.0))).clicked() {
+                        self.step -= 1;
+                    }
+                });
+            });
+        });
+        if done {
+            st.set_up = true;
+            if !asks.contains(&Ask::Changed) {
+                asks.push(Ask::Changed);
+            }
+        }
+        (asks, done)
+    }
+}
+
+fn step(ui: &mut Ui, cx: &mut Cx<'_>, n: usize) {
+    match n {
+        0 => {
+            note(
+                ui,
+                "Renames movies, shows, music, games and downloads, and finds what belongs with them. It already works as it is: every step here can be passed over, and all of it is in Preferences.",
+            );
+            general::look(ui, cx);
+            general::subtitles(ui, cx);
+            section(ui, "Where everything is kept");
+            cut(ui, RichText::new(data_dir().display().to_string()).monospace());
+            note(ui, files::whereabouts(cx.held.portable));
+            note(ui, "Files are never replaced, and nothing is renamed before you have seen the new names.");
+        }
+        1 => {
+            general::details(ui, cx);
+            example(ui, cx);
+        }
+        2 => {
+            note(
+                ui,
+                "Every key is optional, and is kept only on this computer. Shows, movies, music and games are found without one.",
+            );
+            keys::tmdb(ui, cx);
+            keys::tvdb(ui, cx);
+            keys::opensubtitles(ui, cx);
+            keys::chapterdb(ui, cx);
+        }
+        3 => {
+            files::keeping(ui, cx);
+            ui.add_space(6.0);
+            files::found(ui, cx);
+        }
+        4 => tools::nonfree(ui, cx),
+        _ => summary(ui, cx),
+    }
+}
+
+/// What a folder looks like with the chosen details.
+fn example(ui: &mut Ui, cx: &mut Cx<'_>) {
+    section(ui, "A folder then looks like this");
+    let (m, art) = (cx.st.metadata, cx.st.artwork);
+    let witty = matches!(m, Mode::Witty | Mode::Both);
+    let standard = matches!(m, Mode::Standard | Mode::Both);
+    let k = colors(ui);
+    for (on, name, what) in [
+        (true, "Big Buck Bunny (2008).mkv", "The movie"),
+        (
+            witty,
+            "Big Buck Bunny (2008).wittyinfo",
+            if art { "Details and pictures in one file" } else { "Details in one file" },
+        ),
+        (standard, "Big Buck Bunny (2008).nfo", "Details"),
+        (standard && art, "Big Buck Bunny (2008)-poster.jpg", "Poster"),
+        (standard && art, "Big Buck Bunny (2008)-fanart.jpg", "Background"),
+    ] {
+        if on {
+            dense(ui, |ui| {
+                ui.horizontal(|ui| {
+                    cell(ui, 230.0, |ui| ui.label(RichText::new(name).monospace().color(k.accent_text)));
+                    note(ui, what);
+                })
+            });
+        }
+    }
+}
+
+fn summary(ui: &mut Ui, cx: &mut Cx<'_>) {
+    let st = &*cx.st;
+    section(ui, "Ready");
+    let yes = |b: bool| if b { "On" } else { "Off" };
+    let keys: Vec<&str> = [
+        ("TMDB", &st.tmdb_key),
+        ("TheTVDB", &st.tvdb_key),
+        ("OpenSubtitles", &st.opensubtitles_key),
+        ("ChapterDB", &st.chapterdb_key),
+    ]
+    .into_iter()
+    .filter(|k| !k.1.trim().is_empty())
+    .map(|k| k.0)
+    .collect();
+    let langs: Vec<String> = st.subtitle_languages.iter().map(|l| wmr_core::lang::name(l)).collect();
+    let or_none = |s: String| if s.is_empty() { "None".into() } else { s };
+    for (l, v) in [
+        ("Layout", st.layout.label().to_owned()),
+        ("Theme", if st.light { "Light" } else { "Dark" }.to_owned()),
+        ("Titles in", st.title_style.label().to_owned()),
+        ("Subtitles", or_none(langs.join(", "))),
+        ("Details files", st.metadata.label().to_owned()),
+        ("Pictures", yes(st.artwork && st.metadata != Mode::None).to_owned()),
+        ("Logos", yes(st.logos && st.metadata != Mode::None).to_owned()),
+        ("Keys", or_none(keys.join(", "))),
+        ("Rename history", yes(st.keep_history).to_owned()),
+        ("Record in each folder", yes(st.record_files).to_owned()),
+        ("Old name in Witty files", yes(st.keep_name).to_owned()),
+    ] {
+        field(ui, l, |ui| cut(ui, v));
+    }
+    ui.add_space(4.0);
+    note(ui, "Drop files or folders on the window to begin. Everything here can be changed in Preferences.");
+}

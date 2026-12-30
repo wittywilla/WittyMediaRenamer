@@ -1,0 +1,367 @@
+//! Settings, kept in a folder beside the app so that the whole of it can be carried on a stick.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use serde::{Deserialize, Serialize};
+
+use crate::metadata::Mode;
+use crate::template::Style;
+
+pub const DATA_FOLDER: &str = "WittyMediaRenamer-data";
+
+/// Which numbers and titles an anime or show is given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TitleStyle {
+    /// As the source gives it: usually the English one.
+    #[default]
+    English,
+    /// Japanese in Latin letters.
+    Romaji,
+    /// In its own script.
+    Original,
+}
+
+impl TitleStyle {
+    pub const ALL: [TitleStyle; 3] = [TitleStyle::English, TitleStyle::Romaji, TitleStyle::Original];
+    pub fn label(self) -> &'static str {
+        match self {
+            TitleStyle::English => "English (localized)",
+            TitleStyle::Romaji => "Japanese, in Latin letters",
+            TitleStyle::Original => "Original script",
+        }
+    }
+}
+
+/// How the window is laid out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Layout {
+    /// Tabs above, the list, and a panel beside it.
+    #[default]
+    Workbench,
+    /// Whole names over the full width, everything else below.
+    Wide,
+    /// Files gathered under their show, movie or album.
+    Titles,
+}
+
+impl Layout {
+    pub const ALL: [Layout; 3] = [Layout::Workbench, Layout::Wide, Layout::Titles];
+    pub fn label(self) -> &'static str {
+        match self {
+            Layout::Workbench => "Workbench",
+            Layout::Wide => "Wide list",
+            Layout::Titles => "By title",
+        }
+    }
+    pub fn about(self) -> &'static str {
+        match self {
+            Layout::Workbench => "One list, with the details beside it",
+            Layout::Wide => "Long names in full, with the details below",
+            Layout::Titles => "Files gathered under their show, movie or album",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Remember {
+    #[default]
+    Ask,
+    Always,
+    Never,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub tmdb_key: String,
+    pub tvdb_key: String,
+    /// Only a TheTVDB subscriber's key needs one.
+    pub tvdb_pin: String,
+    /// Whole chapter lists, from chapterdb.net.
+    pub chapterdb_key: String,
+    pub opensubtitles_key: String,
+    /// What OpenSubtitles gave after signing in. The password is never kept.
+    pub opensubtitles_token: String,
+    pub style: Style,
+    /// What becomes of characters in names that most systems can't store.
+    pub chars: crate::chars::Chars,
+    /// A person's own patterns, by kind.
+    pub patterns: BTreeMap<String, String>,
+    /// The video format stays in the name as the old one writes it.
+    pub keep_format: bool,
+    /// Witty files say what the file was called before.
+    pub keep_name: bool,
+    pub metadata: Mode,
+    pub artwork: bool,
+    /// Look for the logos of titles, networks, studios and labels, and keep them in the witty files.
+    pub logos: bool,
+    pub title_style: TitleStyle,
+    /// Titles in other languages, for the witty files.
+    pub other_titles: crate::titles::Others,
+    /// Ask the other services too what they call a film.
+    pub every_service: bool,
+    /// Two-letter codes. Names of episodes are only asked for in these.
+    pub title_languages: Vec<String>,
+    /// Two-letter codes.
+    pub subtitle_languages: Vec<String>,
+    pub hearing_impaired: bool,
+    /// Where renamed files go; empty for where they are.
+    pub output: String,
+    pub convert_output: String,
+    pub ffmpeg: String,
+    pub ffprobe: String,
+    pub handbrake: String,
+    pub read_streams: bool,
+    pub light: bool,
+    pub layout: Layout,
+    /// Keep the rename database.
+    pub keep_history: bool,
+    /// Write a `.wittymediarenamer` into each folder.
+    pub record_files: bool,
+    /// What to do with such files that are found.
+    pub import_records: Remember,
+    /// Where logs and crash reports go. Empty, or a folder that isn't there: beside the app.
+    pub log_dir: String,
+    /// Servers to reach by SMB, NFS, SFTP, FTP or WebDAV, with their passwords.
+    pub sites: Vec<witty_netfs::Site>,
+    /// How long to wait between files.
+    pub pace: crate::pace::Choice,
+    /// A person's own waits, by kind of place; the rest have [`crate::pace::Place::preset`].
+    pub paces: BTreeMap<crate::pace::Place, crate::pace::Pace>,
+    /// The first-run pages were seen.
+    pub set_up: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            tmdb_key: String::new(),
+            tvdb_key: String::new(),
+            tvdb_pin: String::new(),
+            chapterdb_key: String::new(),
+            opensubtitles_key: String::new(),
+            opensubtitles_token: String::new(),
+            style: Style::Witty,
+            chars: Default::default(),
+            patterns: BTreeMap::new(),
+            keep_format: false,
+            keep_name: true,
+            metadata: Mode::Witty,
+            artwork: true,
+            logos: true,
+            title_style: TitleStyle::English,
+            other_titles: Default::default(),
+            every_service: true,
+            title_languages: Vec::new(),
+            subtitle_languages: vec!["en".into()],
+            hearing_impaired: false,
+            output: String::new(),
+            convert_output: String::new(),
+            ffmpeg: String::new(),
+            ffprobe: String::new(),
+            handbrake: String::new(),
+            read_streams: true,
+            light: false,
+            layout: Layout::Workbench,
+            keep_history: true,
+            record_files: true,
+            import_records: Remember::Ask,
+            log_dir: String::new(),
+            sites: Vec::new(),
+            pace: Default::default(),
+            paces: BTreeMap::new(),
+            set_up: false,
+        }
+    }
+}
+
+fn writable(dir: &Path) -> bool {
+    let probe = dir.join(".write-test");
+    std::fs::create_dir_all(dir).is_ok() && std::fs::write(&probe, b"").is_ok() && {
+        let _ = std::fs::remove_file(&probe);
+        true
+    }
+}
+
+static DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Keeps everything in this folder instead. Only before anything else has asked.
+pub fn use_data_dir(dir: &Path) -> bool {
+    std::fs::create_dir_all(dir).is_ok() && DIR.set(dir.to_path_buf()).is_ok()
+}
+
+/// Where everything is kept: beside the app, or in the system's own place when that can't be written.
+pub fn data_dir() -> &'static Path {
+    DIR.get_or_init(|| {
+        if let Some(d) = std::env::var_os("WITTYMEDIARENAMER_DATA") {
+            let d = PathBuf::from(d);
+            let _ = std::fs::create_dir_all(&d);
+            return d;
+        }
+        let beside = crate::tools::home().join(DATA_FOLDER);
+        if writable(&beside) {
+            return beside;
+        }
+        let own = directories::ProjectDirs::from("com", "WittyWilla", "WittyMediaRenamer")
+            .map_or_else(|| std::env::temp_dir().join(DATA_FOLDER), |d| d.data_dir().to_path_buf());
+        let _ = std::fs::create_dir_all(&own);
+        own
+    })
+}
+
+pub fn is_portable() -> bool {
+    data_dir().starts_with(crate::tools::home())
+}
+
+/// Writes a file whole or not at all. With `private`, only its owner can read it.
+pub fn write_whole(path: &Path, data: &[u8], private: bool) -> std::io::Result<()> {
+    write_file(path, data, private, true)
+}
+
+/// The same, for a file that can be made again: the disk may take its time. [`flush`] sees that it is there.
+pub(crate) fn write_soon(path: &Path, data: &[u8], private: bool) -> std::io::Result<()> {
+    write_file(path, data, private, false)
+}
+
+/// Writes many files, each whole or not at all, and waits for the disk only once for each lot of them. Gives those that
+/// couldn't be written.
+pub(crate) fn write_many(files: impl Iterator<Item = (PathBuf, Vec<u8>)>) -> Vec<(PathBuf, std::io::Error)> {
+    let mut bad = Vec::new();
+    let mut lot: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let close = |lot: &mut Vec<(PathBuf, PathBuf)>, bad: &mut Vec<(PathBuf, std::io::Error)>| {
+        flush(&lot.iter().map(|(t, _)| t.clone()).collect::<Vec<_>>());
+        for (tmp, path) in lot.drain(..) {
+            if let Err(e) = std::fs::rename(&tmp, &path) {
+                let _ = std::fs::remove_file(&tmp);
+                bad.push((path, e));
+            }
+        }
+    };
+    for (path, data) in files {
+        if witty_netfs::is_remote(&path) {
+            bad.extend(crate::disk::write_whole(&path, &data).err().map(|e| (path, e)));
+            continue;
+        }
+        let tmp = half_name(&path);
+        match std::fs::write(&tmp, &data) {
+            Ok(()) => lot.push((tmp, path)),
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                bad.push((path, e));
+            }
+        }
+        if lot.len() >= 256 {
+            close(&mut lot, &mut bad);
+        }
+    }
+    close(&mut lot, &mut bad);
+    bad
+}
+
+/// Waits until files are on the disk itself. Each has to wait its turn there, so several are asked for at once.
+pub(crate) fn flush(files: &[PathBuf]) {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..files.len().min(8) {
+            s.spawn(|| {
+                while let Some(p) = files.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    if !witty_netfs::is_remote(p) {
+                        let f = std::fs::File::options().read(true).write(cfg!(windows)).open(p);
+                        let _ = f.and_then(|f| f.sync_all());
+                    }
+                }
+            });
+        }
+    });
+}
+
+const HALF: &str = ".wmr-half-";
+
+/// Takes away what a write that was cut short left in a folder.
+pub(crate) fn clear_halves(dir: &Path) {
+    if witty_netfs::is_remote(dir) {
+        return;
+    }
+    let own = format!("{HALF}{}-", std::process::id());
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if n.starts_with(HALF) && n.ends_with(".tmp") && !n.starts_with(&own) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// Short, however long the file's own name is, and another one for each write.
+fn half_name(path: &Path) -> PathBuf {
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    path.with_file_name(format!("{HALF}{}-{n}.tmp", std::process::id()))
+}
+
+fn write_file(path: &Path, data: &[u8], private: bool, sure: bool) -> std::io::Result<()> {
+    use std::io::Write;
+    if witty_netfs::is_remote(path) {
+        return crate::disk::write_whole(path, data);
+    }
+    let tmp = half_name(path);
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    let _ = private;
+    let done = o
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(data).and_then(|()| if sure { f.sync_all() } else { Ok(()) }))
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    done
+}
+
+impl Settings {
+    pub fn load() -> Settings {
+        let path = data_dir().join("settings.json");
+        let mut s: Settings = match std::fs::read(&path) {
+            Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|_| {
+                // Kept, so nothing typed is lost.
+                let _ = std::fs::rename(&path, path.with_extension("unreadable.json"));
+                Settings::default()
+            }),
+            Err(_) => Settings::default(),
+        };
+        for (slot, var) in [
+            (&mut s.tmdb_key, "TMDB_API_KEY"),
+            (&mut s.tvdb_key, "TVDB_API_KEY"),
+            (&mut s.opensubtitles_key, "OPENSUBTITLES_API_KEY"),
+        ] {
+            if slot.is_empty()
+                && let Ok(v) = std::env::var(var)
+            {
+                *slot = v;
+            }
+        }
+        s.use_tools();
+        s
+    }
+
+    pub fn use_tools(&self) {
+        crate::tools::choose("ffmpeg", &self.ffmpeg);
+        crate::tools::choose("ffprobe", &self.ffprobe);
+        crate::tools::choose("HandBrakeCLI", &self.handbrake);
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        self.use_tools();
+        let json = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
+        write_whole(&data_dir().join("settings.json"), &json, true)
+    }
+}

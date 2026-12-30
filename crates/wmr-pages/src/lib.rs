@@ -1,0 +1,267 @@
+//! Preferences, first-run setup and credits. Nothing here is slow or reaches outside: such things are asked for with
+//! [`Ask`], and the answers are given back with [`Prefs::tools`] and [`Prefs::signed_in`].
+
+mod credits;
+mod files;
+mod general;
+mod keys;
+mod names;
+mod pace;
+mod parts;
+mod setup;
+mod tools;
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use eframe::egui::{self, Align, Button, Key, Layout, Modifiers, RichText, ScrollArea, Ui, vec2};
+use wmr_core::convert::Parts;
+use wmr_core::settings::Settings;
+use wmr_ui::theme::colors;
+use wmr_ui::widgets::{edit, named, note};
+
+pub use setup::Setup;
+
+use parts::{Cx, Held, seek};
+
+/// The programs in use, by name (`ffmpeg`, `ffprobe`, `HandBrakeCLI`), each with its path and version.
+pub type Versions = BTreeMap<&'static str, Option<(PathBuf, String)>>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Page {
+    #[default]
+    General,
+    Keys,
+    Files,
+    Pace,
+    Tools,
+    Names,
+    Logs,
+    Credits,
+}
+
+impl Page {
+    pub const ALL: [Page; 8] =
+        [Page::General, Page::Keys, Page::Files, Page::Pace, Page::Tools, Page::Names, Page::Logs, Page::Credits];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Page::General => "General",
+            Page::Keys => "Keys",
+            Page::Files => "History and servers",
+            Page::Pace => "Pauses",
+            Page::Tools => "Tools",
+            Page::Names => "Names",
+            Page::Logs => "Logs",
+            Page::Credits => "Credits",
+        }
+    }
+}
+
+/// What the pages ask of the app.
+#[derive(Clone, PartialEq)]
+pub enum Ask {
+    /// The settings changed: save and use them. Comes with every key typed, and before anything else asked with it.
+    Changed,
+    /// Look for the programs again, then call `tools`.
+    CheckTools,
+    /// Sign in to OpenSubtitles, then call `signed_in`.
+    SignIn {
+        key: String,
+        user: String,
+        password: String,
+    },
+    /// Open the network servers window.
+    OpenNetwork,
+    /// Show a folder in the system's file manager.
+    OpenFolder(PathBuf),
+    /// Add the renames recorded in this folder to the history.
+    ImportFolder(PathBuf),
+    ClearHistory,
+    /// The log folder changed: call `log::start` with the settings.
+    RestartLog,
+}
+
+impl std::fmt::Debug for Ask {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Ask::Changed => f.write_str("Changed"),
+            Ask::CheckTools => f.write_str("CheckTools"),
+            // Never the key or the password.
+            Ask::SignIn { .. } => f.write_str("SignIn"),
+            Ask::OpenNetwork => f.write_str("OpenNetwork"),
+            Ask::OpenFolder(p) => f.debug_tuple("OpenFolder").field(p).finish(),
+            Ask::ImportFolder(p) => f.debug_tuple("ImportFolder").field(p).finish(),
+            Ask::ClearHistory => f.write_str("ClearHistory"),
+            Ask::RestartLog => f.write_str("RestartLog"),
+        }
+    }
+}
+
+/// Every setting, with the words it is found by besides its own.
+const INDEX: &[(Page, &str, &str)] = &[
+    (Page::General, "Layout", "workbench wide list by title window arrange interface groups"),
+    (Page::General, "Theme", "light dark look color appearance"),
+    (Page::General, "Titles in", "language english romaji japanese original"),
+    (Page::General, "Titles in other languages", "translation alternative names localized"),
+    (Page::General, "Names at every service", "tmdb tvdb wikidata alternative scraper"),
+    (Page::General, "Details files", "metadata wittyinfo nfo standard kodi jellyfin plex both none"),
+    (Page::General, "Pictures", "artwork poster fanart cover logo network studio label distributor publisher channel"),
+    (Page::General, "Subtitle languages", "subs translation"),
+    (Page::General, "Hearing impaired", "subtitles sdh deaf"),
+    (Page::General, "Renamed files go to", "output folder destination"),
+    (Page::General, "Converted files go to", "output folder destination convert"),
+    (Page::General, "Read video quality", "resolution codec ffprobe streams"),
+    (Page::Keys, "TMDB", "api key movies the movie database"),
+    (Page::Keys, "TheTVDB", "api key pin tv shows subscriber"),
+    (Page::Keys, "OpenSubtitles", "api key sign in password account login subtitles"),
+    (Page::Keys, "ChapterDB", "api key chapters"),
+    (
+        Page::Keys,
+        "No key needed",
+        "tvmaze wikidata anilist musicbrainz youtube introdb aniskip sponsorblock libretro sources",
+    ),
+    (Page::Files, "Rename history", "database undo keep privacy"),
+    (Page::Files, "Record in each folder", "wittymediarenamer file undo privacy"),
+    (Page::Files, "Old name in Witty files", "wittyinfo wittyaudio wittyplay original file name preserve keep privacy"),
+    (Page::Files, "Record files that are found", "import ask always never"),
+    (Page::Files, "Import a folder", "record history"),
+    (Page::Files, "Clear history", "delete remove privacy"),
+    (Page::Files, "Network servers", "smb nfs sftp ftp webdav nas"),
+    (Page::Pace, "Pauses between files", "wait pace speed slow automatic off drive"),
+    (Page::Pace, "Pauses by place", "ssd hard disk usb smb nfs sftp ftp webdav wait rest preset"),
+    (Page::Tools, "FFmpeg", "program path version convert"),
+    (Page::Tools, "ffprobe", "program path version"),
+    (Page::Tools, "HandBrake", "program path version convert"),
+    (Page::Tools, "Nonfree parts", "ffmpeg fdk aac license build"),
+    (Page::Names, "Naming style", "plex jellyfin emby kodi pattern folders"),
+    (Page::Names, "Video format", "codec x264 x265 h264 h265 hevc av1 keep preserve string"),
+    (Page::Names, "Odd characters", "special colon question mark slash quote replace windows plain look-alike keep"),
+    (Page::Names, "Patterns", "own custom template movie episode music game"),
+    (Page::Names, "Words", "title year season values fields"),
+    (Page::Logs, "Log folder", "crash report path troubleshooting"),
+    (Page::Logs, "Settings folder", "data portable where"),
+    (Page::Credits, "License", "agpl source"),
+    (Page::Credits, "License texts", "third party open source libraries credits"),
+];
+
+fn hits(words: &str) -> Vec<(Page, &'static str)> {
+    let w = words.to_lowercase();
+    let of = |(p, l, more): &(Page, &'static str, &str)| {
+        let all = format!("{} {l} {more}", p.label()).to_lowercase();
+        // "subtitles" also finds "subtitle".
+        w.split_whitespace().all(|x| all.contains(x.strip_suffix('s').unwrap_or(x))).then_some((*p, *l))
+    };
+    INDEX.iter().filter_map(of).collect()
+}
+
+/// The Preferences: a list of pages, the page, and a search.
+pub struct Prefs {
+    held: Held,
+    find: String,
+}
+
+impl Prefs {
+    pub fn new(st: &Settings) -> Prefs {
+        Prefs { held: Held::new(st), find: String::new() }
+    }
+
+    /// The answer to [`Ask::CheckTools`].
+    pub fn tools(&mut self, parts: Parts, versions: Versions) {
+        self.held.tools(parts, versions);
+    }
+
+    /// The answer to [`Ask::SignIn`]: what OpenSubtitles gave, or why not. It is put in the settings at the next `show`.
+    pub fn signed_in(&mut self, r: Result<String, String>) {
+        self.held.signed_in(r);
+    }
+
+    /// Fills what it is given.
+    pub fn show(&mut self, ui: &mut Ui, st: &mut Settings, page: &mut Page) -> Vec<Ask> {
+        let mut asks = Vec::new();
+        self.held.take_token(st, &mut asks);
+        let size = ui.available_size();
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            ui.allocate_ui_with_layout(vec2(164.0, size.y), Layout::top_down_justified(Align::Min), |ui| {
+                ui.set_width(164.0);
+                self.list(ui, page);
+            });
+            let k = colors(ui);
+            let (line, _) = ui.allocate_exact_size(vec2(1.0, size.y), egui::Sense::hover());
+            ui.painter().rect_filled(line, 0.0, k.line);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.set_height(size.y);
+                let mut cx = Cx { st, asks: &mut asks, held: &mut self.held };
+                body(ui, &mut cx, *page);
+            });
+        });
+        asks
+    }
+
+    fn list(&mut self, ui: &mut Ui, page: &mut Page) {
+        let r = ui.add(edit(&mut self.find).align(egui::Align2::LEFT_CENTER).hint_text("Find a setting"));
+        named(&r, "Find a setting");
+        if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
+            r.request_focus();
+        }
+        ui.add_space(4.0);
+        ui.spacing_mut().item_spacing.y = 1.0;
+        let row = vec2(0.0, 26.0);
+        if self.find.trim().is_empty() {
+            for p in Page::ALL {
+                if ui.add(Button::selectable(*page == p, (p.label(), egui::Atom::grow())).min_size(row)).clicked() {
+                    *page = p;
+                }
+            }
+            return;
+        }
+        let all = hits(&self.find);
+        if all.is_empty() {
+            note(ui, "No setting has these words.");
+        }
+        let first = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        let mut go = all.first().copied().filter(|_| first);
+        ScrollArea::vertical().id_salt("hits").auto_shrink(false).show(ui, |ui| {
+            let mut last = None;
+            for (p, l) in all {
+                if last != Some(p) {
+                    last = Some(p);
+                    let c = colors(ui).faint;
+                    ui.label(RichText::new(p.label()).size(11.0).color(c));
+                }
+                if ui.add(Button::selectable(false, (l, egui::Atom::grow())).min_size(row).truncate()).clicked() {
+                    go = Some((p, l));
+                }
+            }
+        });
+        if let Some((p, l)) = go {
+            *page = p;
+            seek(ui, l);
+        }
+    }
+}
+
+fn body(ui: &mut Ui, cx: &mut Cx<'_>, page: Page) {
+    match page {
+        // These two scroll by themselves.
+        Page::Names => return names::page(ui, cx),
+        Page::Credits => return credits::page(ui, cx),
+        _ => {}
+    }
+    ScrollArea::vertical().id_salt(page.label()).auto_shrink(false).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin { right: 12, ..Default::default() }).show(ui, |ui| match page {
+            Page::General => general::page(ui, cx),
+            Page::Keys => keys::page(ui, cx),
+            Page::Files => files::page(ui, cx),
+            Page::Pace => pace::page(ui, cx),
+            Page::Tools => tools::page(ui, cx),
+            Page::Logs => files::logs(ui, cx),
+            Page::Names | Page::Credits => {}
+        });
+    });
+}
+
+#[cfg(test)]
+mod tests;
