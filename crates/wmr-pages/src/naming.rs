@@ -1,6 +1,6 @@
 //! Choosing and changing how files are named, for the preferences and for the main window.
 
-use crate::parts::{cell, edged};
+use crate::parts::cell;
 use eframe::egui::{self, ComboBox, RichText, TextEdit, Ui, vec2};
 use wmr_core::model::{Info, Kind};
 use wmr_core::settings::Settings;
@@ -153,7 +153,7 @@ pub fn editor(ui: &mut Ui, st: &mut Settings, t: &mut Typed, info: &Info, old: &
         ui.label(RichText::new("Choose how a file is called").font(bold(13.0)));
         for p in choices {
             let text = like(st, p).unwrap_or_else(|e| e);
-            if edged(ui, |ui| ui.radio(*p == t.name, text).clicked()) && *p != t.name {
+            if wmr_ui::widgets::choice(ui, *p == t.name, text).clicked() && *p != t.name {
                 (*p).clone_into(&mut t.name);
                 hit = true;
             }

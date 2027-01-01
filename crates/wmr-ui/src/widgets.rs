@@ -15,9 +15,8 @@ pub fn primary(ui: &mut Ui, text: &str, on: bool) -> Response {
     ui.add_enabled(on, egui::Button::new(t).fill(fill).min_size(vec2(0.0, 26.0)))
 }
 
-/// With an edge around the box or ring, so that an empty one is seen.
 /// Boxes and rings to tick whose edge is plain to see, also when empty.
-pub fn edged(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> Response) -> Response {
+pub fn edged<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let k = colors(ui);
     ui.scope(|ui| {
         let w = &mut ui.visuals_mut().widgets.inactive;
@@ -28,8 +27,24 @@ pub fn edged(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> Response) -> Response {
     .inner
 }
 
+/// A box that is filled when it is on, whether the pointer is over it or not.
+pub fn ticked<R>(ui: &mut Ui, on: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let k = colors(ui);
+    edged(ui, |ui| {
+        if on {
+            let v = ui.visuals_mut();
+            // The label would take the tick's color.
+            v.override_text_color = Some(k.text);
+            for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active] {
+                (w.bg_fill, w.bg_stroke, w.fg_stroke) = (k.accent, Stroke::NONE, Stroke::new(1.75, k.on_accent));
+            }
+        }
+        add(ui)
+    })
+}
+
 pub fn check<'a>(ui: &mut Ui, on: &'a mut bool, label: impl egui::IntoAtoms<'a>) -> Response {
-    edged(ui, |ui| ui.checkbox(on, label))
+    ticked(ui, *on, |ui| ui.checkbox(on, label))
 }
 
 pub fn choice<'a>(ui: &mut Ui, on: bool, label: impl egui::IntoAtoms<'a>) -> Response {

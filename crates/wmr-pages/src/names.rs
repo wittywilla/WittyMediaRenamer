@@ -10,7 +10,7 @@ use wmr_ui::theme::{Icon, bold, colors};
 use wmr_ui::widgets::{cut, edit, icon_button, named};
 
 use crate::naming;
-use crate::parts::{Cx, card, cell, edged, heading, note, section, spot, wide};
+use crate::parts::{Cx, card, cell, heading, note, section, spot, wide};
 
 const LABEL: f32 = 112.0;
 
@@ -200,7 +200,7 @@ fn presets(ui: &mut Ui, cx: &mut Cx<'_>) {
         }
         ui.add_space(8.0);
         spot(ui, "Video format", |ui| {
-            let r = edged(ui, |ui| ui.checkbox(&mut cx.st.keep_format, "Keep the video format"));
+            let r = wmr_ui::widgets::check(ui, &mut cx.st.keep_format, "Keep the video format");
             if r.on_hover_text("x264, x.265 or HEVC, as the old name writes it. Added at the end").changed() {
                 cx.changed();
             }
@@ -286,7 +286,7 @@ fn odd(ui: &mut Ui, cx: &mut Cx<'_>) {
         ui.horizontal(|ui| {
             label(ui, "Instead of them");
             for way in Way::ALL {
-                let r = cell(ui, w, |ui| edged(ui, |ui| ui.radio(c.way == way, way.label())));
+                let r = cell(ui, w, |ui| wmr_ui::widgets::choice(ui, c.way == way, way.label()));
                 if r.on_hover_text(way.about()).clicked() {
                     c.way = way;
                 }

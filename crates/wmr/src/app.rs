@@ -316,6 +316,8 @@ pub struct App {
     pub held: HashMap<String, Batch>,
     pub last: Option<String>,
     pub presets: Vec<Preset>,
+    /// Presets being fetched from HandBrake: macOS may be asking about it meanwhile.
+    pub fetching: Option<std::sync::mpsc::Receiver<Result<Vec<Preset>, String>>>,
     /// What was last taken off the list, and where it was.
     gone: Vec<(usize, Row)>,
     pub preset: usize,
@@ -427,6 +429,7 @@ impl App {
             held: HashMap::new(),
             last: None,
             presets: convert::presets(),
+            fetching: None,
             gone: Vec::new(),
             preset: crate::saves::first(),
             saving: Default::default(),

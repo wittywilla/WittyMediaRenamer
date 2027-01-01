@@ -210,7 +210,7 @@ pub fn scan(root: &Path, mut on: impl FnMut(usize) -> bool) -> Result<Vec<Owner>
         let (mut files, mut below) = (Vec::new(), Vec::new());
         for e in disk::read_dir(&dir).into_iter().flatten().flatten() {
             let p = e.path();
-            if name_of(&p).starts_with('.') {
+            if name_of(&p).starts_with('.') || crate::detect::is_apps_own(&p) {
                 continue;
             }
             match e.file_type() {

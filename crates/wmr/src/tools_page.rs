@@ -693,7 +693,7 @@ impl App {
         let name = x.what.label();
         let could = go != Go::Leave || t.off.contains(&at) || (x.state == State::Differs && t.side.contains_key(&at));
         let mut on = go != Go::Leave;
-        let r = wmr_ui::widgets::edged(ui, |ui| ui.add_enabled(could, egui::Checkbox::without_text(&mut on)));
+        let r = wmr_ui::widgets::ticked(ui, on, |ui| ui.add_enabled(could, egui::Checkbox::without_text(&mut on)));
         named(&r, &name);
         if r.changed() && !t.off.remove(&at) {
             t.off.insert(at);
@@ -999,7 +999,7 @@ impl App {
                 }
                                 let mut ui = ui.new_child(egui::UiBuilder::new().id_salt(i).max_rect(r.shrink2(vec2(10.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
                 let mut tick = on;
-                let c = wmr_ui::widgets::edged(&mut ui, |ui| ui.add(egui::Checkbox::without_text(&mut tick)));
+                let c = wmr_ui::widgets::ticked(&mut ui, on, |ui| ui.add(egui::Checkbox::without_text(&mut tick)));
                 named(&c, &format!("Select {}", x.title));
                 if c.changed() {
                     if !t.ticked.remove(&i) {

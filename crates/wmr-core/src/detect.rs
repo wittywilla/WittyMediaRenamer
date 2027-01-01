@@ -146,6 +146,12 @@ pub fn is_media(path: &Path) -> bool {
         || (e == "chd" || e == "cue")
 }
 
+/// Folders of the Mac itself and of other apps in someone's home. There is nothing to rename in them, and macOS warns
+/// of a program that looks.
+pub fn is_apps_own(dir: &Path) -> bool {
+    cfg!(target_os = "macos") && std::env::home_dir().is_some_and(|h| dir == h.join("Library"))
+}
+
 /// Whether a video is a sample or a bonus that belongs to another.
 pub fn is_extra(path: &Path) -> bool {
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();

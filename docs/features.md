@@ -170,7 +170,7 @@ How to read it:
 | Feature | Where it was | Where it is now |
 | --- | --- | --- |
 | Ready choices for FFmpeg and HandBrake | Convert, bar at the foot | Three choices above the list: "Make smaller", "Plays everywhere", "Only change the file type". All others under "More options" |
-| Import a preset saved in HandBrake | "Import…" | "More options", "Add a HandBrake preset…" |
+| Import a preset saved in HandBrake | "Import…" | "More options", "Add a HandBrake preset…". On a Mac also "Get my presets from HandBrake", which used to happen unasked |
 | An estimate for each file and for all | List and bar at the foot | In the list, with a bar that compares the sizes, and at the foot |
 | Where converted files go | Convert, "Into", and Preferences | "More options", "Folder", and Preferences, Details |
 | Results that look wrong are held back: keep, try again with better quality, or delete | A strip above the list, and in the details | In orange lines in the list, and in the details, for one or for all |
