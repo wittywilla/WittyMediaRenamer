@@ -123,6 +123,44 @@ impl App {
                 self.presets.extend(more);
             }
         }
+        self.handbrakes_own(ui);
+    }
+
+    /// On a Mac, HandBrake keeps its presets where other apps may only look when told to.
+    fn handbrakes_own(&mut self, ui: &mut Ui) {
+        if !cfg!(target_os = "macos") {
+            return;
+        }
+        let about = "Brings in the presets you made in HandBrake. macOS may ask whether this app may look at HandBrake's files";
+        let free = self.fetching.is_none();
+        if ui.add_enabled(free, egui::Button::new("Get my presets from HandBrake")).on_hover_text(about).clicked() {
+            let (tell, told) = std::sync::mpsc::channel();
+            let ctx = ui.ctx().clone();
+            std::thread::spawn(move || {
+                let _ = tell.send(wmr_core::convert::bring_in_handbrake());
+                ctx.request_repaint();
+            });
+            self.fetching = Some(told);
+        }
+        let Some(got) = self.fetching.as_ref().map(|r| r.try_recv()) else { return };
+        match got {
+            Ok(Ok(more)) => {
+                // Those brought in before are replaced, and nothing in the list before them moves.
+                let from = more.first().and_then(|p| p.file.clone());
+                let now = self.presets.get(self.preset).map(|p| (p.name.clone(), p.file.clone()));
+                self.presets.retain(|p| p.file.is_none() || p.file != from);
+                let n = more.len();
+                self.presets.extend(more);
+                let same = |p: &wmr_core::convert::Preset| now.as_ref().is_some_and(|(n, f)| p.name == *n && p.file == *f);
+                self.preset = self.presets.iter().position(same).unwrap_or_else(crate::saves::first);
+                self.saving.preset = None;
+                self.toast(if n == 1 { "1 preset of yours added".into() } else { format!("{n} presets of yours added") }, true);
+            }
+            Ok(Err(why)) => self.toast(why, false),
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(_) => self.toast("HandBrake's presets couldn't be read", false),
+        }
+        self.fetching = None;
     }
 
     /// Asks for the measures that are missing. Called before each picture.

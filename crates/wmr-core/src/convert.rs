@@ -181,15 +181,42 @@ pub fn presets() -> Vec<Preset> {
     v
 }
 
+/// Where presets brought in from HandBrake on a Mac are kept.
+fn brought_in() -> PathBuf {
+    crate::settings::data_dir().join("handbrake-mine.json")
+}
+
+/// HandBrake's own folder on a Mac is private to it: looking there makes macOS ask, or say that it blocked this app.
+/// So that is only done when someone asks for it, and what was found is kept.
+pub fn bring_in_handbrake() -> Result<Vec<Preset>, String> {
+    let home = directories::BaseDirs::new().ok_or("Your home folder wasn't found")?;
+    bring_in_from(&home.home_dir().join("Library/Containers/fr.handbrake.HandBrake/Data/Library/Application Support/HandBrake/UserPresets.json"), &brought_in())
+}
+
+fn bring_in_from(theirs: &Path, ours: &Path) -> Result<Vec<Preset>, String> {
+    use std::io::ErrorKind::{NotFound, PermissionDenied};
+    // Opened first: only that says why it can't be read.
+    if let Err(e) = std::fs::File::open(theirs) {
+        return Err(match e.kind() {
+            NotFound => "HandBrake has no presets of your own on this Mac".into(),
+            PermissionDenied => "macOS didn't allow it. Save the preset to a file in HandBrake, then use “Add a HandBrake preset…”".into(),
+            _ => format!("HandBrake's presets couldn't be read: {e}"),
+        });
+    }
+    if read_handbrake(theirs).is_empty() {
+        return Err("HandBrake has no presets of your own on this Mac".into());
+    }
+    let b = crate::probe::read_small(theirs, 8 << 20).ok_or("HandBrake's presets couldn't be read")?;
+    crate::settings::write_whole(ours, &b, false).map_err(|e| format!("The presets couldn't be kept: {e}"))?;
+    Ok(read_handbrake(ours))
+}
+
 /// Presets a person made in HandBrake or exported from it.
 fn own_handbrake() -> Vec<Preset> {
-    let mut files = vec![crate::settings::data_dir().join("handbrake-presets.json")];
+    let mut files = vec![crate::settings::data_dir().join("handbrake-presets.json"), brought_in()];
     if let Some(h) = directories::BaseDirs::new() {
         files.push(h.config_dir().join("HandBrake/UserPresets.json"));
         files.push(h.config_dir().join("ghb/presets.json"));
-        files.push(h.home_dir().join(
-            "Library/Containers/fr.handbrake.HandBrake/Data/Library/Application Support/HandBrake/UserPresets.json",
-        ));
     }
     files.iter().flat_map(|f| read_handbrake(f)).collect()
 }
@@ -564,4 +591,38 @@ pub fn frame(input: &Path, at: f64, width: u32) -> Result<Vec<u8>, String> {
         ]);
     let out = tools::run(&mut c, Duration::from_secs(60), 64 << 20).map_err(|e| e.to_string())?;
     if out.stdout.is_empty() { Err("This moment can't be shown".into()) } else { Ok(out.stdout) }
+}
+
+#[cfg(test)]
+mod own_tests {
+    use super::*;
+
+    #[test]
+    fn handbrakes_presets_are_kept_when_asked_for() {
+        let d = tempfile::tempdir().unwrap();
+        let (theirs, ours) = (d.path().join("UserPresets.json"), d.path().join("ours.json"));
+        assert!(bring_in_from(&theirs, &ours).unwrap_err().contains("no presets of your own"));
+        std::fs::write(&theirs, r#"{"PresetList":[{"PresetName":"Porch projector","Type":1,"FileFormat":"av_mkv"}]}"#).unwrap();
+        let got = bring_in_from(&theirs, &ours).unwrap();
+        assert_eq!((got.len(), got[0].name.as_str(), got[0].file.as_deref()), (1, "Porch projector", Some(ours.as_path())));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn says_what_to_do_when_it_isnt_allowed() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let theirs = d.path().join("UserPresets.json");
+        std::fs::write(&theirs, "{}").unwrap();
+        std::fs::set_permissions(&theirs, std::fs::Permissions::from_mode(0o0)).unwrap();
+        if std::fs::File::open(&theirs).is_err() {
+            assert!(bring_in_from(&theirs, &d.path().join("x")).unwrap_err().contains("Add a HandBrake preset"));
+        }
+    }
+
+    /// Nothing in another app's folder is opened unless someone asks.
+    #[test]
+    fn the_list_leaves_other_apps_alone() {
+        assert!(presets().iter().filter_map(|p| p.file.as_ref()).all(|f| !f.to_string_lossy().contains("/Containers/")));
+    }
 }

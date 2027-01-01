@@ -533,3 +533,34 @@ fn pictures_light_small() {
 fn pictures_light_large() {
     pictures(true, (1280.0, 800.0));
 }
+
+/// What is on looks on, also when the pointer is somewhere else.
+#[test]
+fn a_tick_is_seen_without_the_pointer() {
+    for light in [false, true] {
+        let drawn = |on: bool, over: bool| {
+            let mut h = Harness::builder()
+                .with_size(egui::vec2(200.0, 40.0))
+                .with_theme(if light { egui::Theme::Light } else { egui::Theme::Dark })
+                .with_context_setup(wmr_ui::theme::setup)
+                .build_ui(move |ui| {
+                    let mut on = on;
+                    parts::tick(ui, &mut on, "Studios");
+                });
+            if over {
+                h.get_by_role_and_label(Role::CheckBox, "Studios").hover();
+            }
+            h.run();
+            let k = wmr_ui::theme::colors_of(&h.ctx.global_style().visuals);
+            let near = |p: &image::Rgba<u8>, c: egui::Color32| (0..3).all(|i| p.0[i].abs_diff(c.to_array()[i]) < 12);
+            let img = h.render().unwrap();
+            let count = |c| img.pixels().filter(|p| near(p, c)).count();
+            (count(k.accent), count(k.text))
+        };
+        let (on, label) = drawn(true, false);
+        assert!(on > 80, "only {on} points are filled");
+        assert!(label > 20, "the label can't be read");
+        assert_eq!(drawn(true, true).0, on);
+        assert_eq!(drawn(false, false).0, 0);
+    }
+}

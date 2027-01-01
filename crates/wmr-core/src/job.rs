@@ -75,6 +75,7 @@ pub fn scan(roots: &[PathBuf], stop: &AtomicBool, mut on: impl FnMut(PathBuf)) -
                 .flatten()
                 .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
                 .map(|e| e.path())
+                .filter(|p| !detect::is_apps_own(p))
                 .collect();
             // A video's seek previews go with it, and hold nothing to rename.
             inside.retain(|p| !rename::is_previews(p) || disk::seen(p).is_ok_and(|m| m.is_file()));

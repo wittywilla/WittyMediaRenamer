@@ -329,29 +329,9 @@ pub fn pick_and<T: PartialEq + Copy>(
     .inner
 }
 
-/// Boxes and rings to tick, with an edge that is seen when they are empty.
-pub fn edged<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let k = colors(ui);
-    ui.scope(|ui| {
-        let w = &mut ui.visuals_mut().widgets.inactive;
-        w.bg_fill = k.bg;
-        w.bg_stroke = Stroke::new(1.0, k.faint);
-        add(ui)
-    })
-    .inner
-}
-
 pub fn tick(ui: &mut Ui, on: &mut bool, label: &str) -> bool {
-    let k = colors(ui);
-    edged(ui, |ui| {
-        if *on {
-            let w = &mut ui.visuals_mut().widgets;
-            for w in [&mut w.inactive, &mut w.hovered, &mut w.active] {
-                (w.bg_fill, w.bg_stroke, w.fg_stroke) = (k.accent, Stroke::NONE, Stroke::new(1.5, k.on_accent));
-            }
-        }
-        wmr_ui::widgets::check(ui, on, RichText::new(label).size(14.0).color(k.text)).changed()
-    })
+    let c = colors(ui).text;
+    wmr_ui::widgets::check(ui, on, RichText::new(label).size(14.0).color(c)).changed()
 }
 
 /// Rows of small text, closer together than rows of controls.

@@ -200,7 +200,7 @@ fn entries(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
     for e in disk::read_dir(dir).into_iter().flatten().flatten() {
         let p = e.path();
         match e.file_type() {
-            _ if name_of(&p).starts_with('.') => {}
+            _ if name_of(&p).starts_with('.') || detect::is_apps_own(&p) => {}
             Ok(t) if t.is_dir() => dirs.push(p),
             Ok(t) if t.is_file() => files.push(p),
             _ => {}
